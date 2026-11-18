@@ -1,0 +1,34 @@
+# Third‑party code, assets and dependencies
+
+Tracker is MIT‑licensed. Everything listed here must be MIT‑compatible (MIT, BSD, zlib, Boost, public domain/CC0). **No GPL/LGPL.** See PLAN.md §5.1.
+
+Add a row in the same change that brings anything in. Code copied from a reference project keeps its original licence header.
+
+## In the repository
+
+| What | Where | Author | Licence |
+|---|---|---|---|
+| Torrent pixel font | `assets/fonts/Torrent.ttf`, generated `assets/fonts/torrent_6x7.h` | NoxBright | CC0 |
+
+## Dependencies (fetched at build time, pinned versions)
+
+*(none yet — added in M0.2)*
+
+Planned, each to be added when its task lands:
+
+| What | Task | Licence |
+|---|---|---|
+| SDL3 | M0.2 | zlib |
+| doctest | M0.7 | MIT |
+| stb_image_write (PNG dump for golden‑screen tests) | M0.4 | Public domain / MIT |
+| dr_wav (WAV loading) | M1.4 | Public domain / MIT‑0 |
+
+## Code adapted from reference projects
+
+*(none yet)* When code is adapted from `reference/`, list it here as: our file → source file, project, licence.
+
+| Project | Licence | Copyright |
+|---|---|---|
+| LittleGPTracker | BSD‑3‑Clause | Discodirt |
+| OpenMPT | BSD‑3‑Clause | OpenMPT Project Developers and Contributors; Olivier Lapicque |
+| Trackerboy | MIT | stoneface |

@@ -1,0 +1,14 @@
+# Decision records
+
+One file per decision. Written once, never edited; a reversal is a new record that supersedes the old one. Template and rules: PLAN.md §4.
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](0001-hybrid-sound-identity.md) | Hybrid sound identity | accepted |
+| [0002](0002-cpp20-and-sdl3.md) | C++20 and SDL3 | accepted |
+| [0003](0003-eight-tracks.md) | Eight monophonic tracks | accepted |
+| [0004](0004-torrent-font-and-layout.md) | Torrent font and 39×25 centre panel | accepted |
+| [0005](0005-renoise-style-commands.md) | Renoise‑style CMD column | accepted |
+| [0006](0006-phrase-row-and-rack.md) | Phrase row with FX column and per‑track rack | accepted |
+| [0007](0007-model-mirroring.md) | Model mirroring with edit ops | accepted |
+| [0008](0008-mit-licence.md) | MIT licence | accepted |

@@ -1,0 +1,274 @@
+# Tracker — Development Plan (v0.1)
+
+[DESIGN.md](DESIGN.md) says **what** we are building and the rules it must obey.
+This document says **in what order**, **how we decide what gets in**, and **how we know a piece is done**.
+[BACKLOG.md](BACKLOG.md) holds every good idea that is *not* in the current plan.
+
+---
+
+## 1. The documents and who may change them
+
+| Document | Holds | Changes when |
+|---|---|---|
+| `DESIGN.md` | Pillars, constraints, decided architecture | Only through a decision record (§4). Rarely. |
+| `PLAN.md` | v1 scope, milestones, tasks, exit criteria, process | At a milestone review (§3.4), or through a decision record |
+| `BACKLOG.md` | Parked ideas, each with the reason it was parked | Any time. Adding an idea here costs nothing and commits to nothing |
+| `docs/decisions/NNNN-title.md` | One decision each: context, options, choice, consequences | Written once, never edited. A reversal is a *new* record that supersedes the old one |
+| `docs/MANUAL.md` (from M2) | How to use the tracker | Whenever behaviour the user sees changes |
+
+If code and a document disagree, that is a bug in one of them. Fix it in the same change.
+
+---
+
+## 2. What v1.0 is — and is not
+
+### 2.1 v1.0 in one sentence
+
+> A controller‑driven, 8‑track hybrid tracker in which you can write, mix and export a complete song using samples and built‑in chip‑style instruments, with no keyboard or mouse, without a single audio glitch.
+
+### 2.2 In scope for v1.0 (the complete list)
+
+- 8 tracks; Song → Chain → Phrase → Table; grooves; tempo
+- Phrase row `Note | Inst | Vol | FX | CMD`; the v1 command table (frozen at the end of M2)
+- Instruments: Sample, Pulse, Wave, Noise, MIDI out
+- Per‑track rack: channel strip + 8 slots; v1 effects: filter, drive, bit‑crush, EQ, compressor, chorus, short delay
+- 2 send busses (delay, reverb); master EQ + limiter
+- Screens: Project, Song, Chain, Phrase, Instrument, Sample, Table, Groove, Rack, Mixer, Settings, File browser
+- Selection, copy/paste, undo/redo
+- Save/load, autosave, backups
+- WAV export: full mix and per‑track stems
+- MIDI clock in/out; live mode (queue chains per track)
+- Palettes/themes; controller and keyboard mapping
+- Windows and macOS builds
+
+### 2.3 Explicitly **not** in v1.0
+
+Each of these is a reasonable idea, so each is written down to stop it sneaking in. They live in `BACKLOG.md`.
+
+- VST/CLAP plugin hosting
+- Authentic Game Boy APU mode
+- Recording audio input / resampling inside the tracker
+- Polyphony within a track (chords are made with arpeggio commands or extra tracks)
+- FM or other new synthesis types
+- A sample editor beyond trim, loop, slice, reverse, normalise
+- Mouse‑driven UI
+- Importing .mod/.xm/.it/Renoise songs
+- Chasing FX/commands when starting playback mid‑song
+- Linux, handheld or mobile builds (the architecture keeps them possible; we just don't do them)
+- Online features of any kind
+
+---
+
+## 3. Rules against feature creep
+
+1. **Trace or park.** Every task must name the v1 scope line (§2.2) it serves. If it serves none, it goes to `BACKLOG.md`. No exceptions for "small" things.
+2. **One milestone at a time.** Work happens only on the current milestone's task list. A task from a later milestone may start early only if the current milestone is blocked on it.
+3. **Frozen milestone scope.** A milestone's task list is fixed when it starts. To add a task mid‑milestone, you must remove or defer one of similar size (a *scope swap*) and note it in the milestone's log.
+4. **Milestone review.** When a milestone's exit criteria pass: play the demo, write a short retro in §8, re‑read `BACKLOG.md`, and promote at most **three** items into later milestones. Only then does the next milestone start.
+5. **Vertical slices.** Every milestone ends with something you can *play*, not just code that compiles. If an exit criterion can't be shown on screen or heard, rewrite it until it can.
+6. **Constraints are expensive.** Changing anything in `DESIGN.md` needs a decision record (§4), even if the change feels obvious.
+7. **No speculative generality.** Build for the next milestone's needs, not imagined future ones. Fixed‑size pools and plain data are the default; abstraction appears only when the second real use shows up.
+8. **Fix before you add.** A known audio glitch, crash or data‑loss bug blocks new feature work until it is fixed (pillar 1).
+
+---
+
+## 4. Decision records
+
+A decision record is needed when a choice changes `DESIGN.md`, changes the file format, adds a dependency, or reverses an earlier decision. Template (`docs/decisions/NNNN-short-title.md`):
+
+```markdown
+# NNNN. Title
+Date: YYYY-MM-DD · Status: accepted | superseded by NNNN
+
+## Context
+What forces the decision. One paragraph.
+
+## Options
+1. … — pros / cons
+2. … — pros / cons
+
+## Decision
+What we chose, in one sentence.
+
+## Consequences
+What becomes easier, what becomes harder, what must change (docs, code, file format).
+```
+
+**Seed records** (written in M0.1 so the history is complete): 0001 hybrid sound, 0002 C++20 + SDL3, 0003 8 tracks, 0004 Torrent font and the 39×25 layout, 0005 Renoise‑style CMD column, 0006 phrase row with FX column and per‑track rack, 0007 model mirroring with edit ops.
+
+---
+
+## 5. How work is done
+
+### 5.1 Workflow
+
+- **Git from day one.** `main` always builds and passes tests. Each task is a short‑lived branch `mN/short-name`, merged when its Definition of Done is met.
+- **Small commits** with messages that say *why*. One task ≈ one merge.
+- **CI** builds and runs the tests on Windows (MSVC) and macOS (Clang) for every merge. A red `main` is fixed before anything else.
+- **Third‑party code** is pinned to an exact version. Code borrowed from the reference projects keeps its licence header and is listed in `THIRD_PARTY.md`.
+- **Licence: MIT.** Every dependency and every piece of borrowed code must be MIT‑compatible: MIT, BSD, zlib, Boost, public domain/CC0 are fine (SDL3 is zlib; LGPT and OpenMPT are BSD‑3; Trackerboy is MIT; Torrent is CC0). **GPL/LGPL code is not allowed**, because it would force the whole project to change licence.
+
+### 5.2 Definition of Done (every task)
+
+A task is done only when **all** of these hold:
+
+1. Builds with no warnings on MSVC and Clang (`/W4`, `-Wall -Wextra`).
+2. Has tests at the right level (§5.3), and all tests pass.
+3. Adds no allocation, lock or I/O on the audio thread (the debug allocation hook stays silent).
+4. Respects the layer rule: `engine/` and `ui/` include no SDL headers.
+5. Keeps the file format backwards‑compatible, or bumps the version with a loader for the old one.
+6. Updates the docs it affects (DESIGN, MANUAL, command table).
+7. Has been *used* with a real controller for at least a few minutes, if the user can see it.
+
+### 5.3 Testing levels
+
+| Level | What | Tool |
+|---|---|---|
+| Unit | Data model, edit ops, undo, sequencer timing, file round‑trips, DSP maths | doctest |
+| Golden audio | Render a fixture song headless; compare against a stored reference WAV | `tracker-render` + compare script |
+| Golden screen | Replay a recorded input script; compare the 320×180 framebuffer to a stored PNG | test runner + PNG dump |
+| Soak | Play a heavy song for 30 min with live editing; count underruns (must be 0) | manual + counter in debug overlay |
+| Benchmark | Engine CPU per block on the stress song; must stay under budget (DESIGN §5.4) | benchmark target |
+
+**Determinism note:** floating‑point results can differ slightly between MSVC and Clang. Golden audio is compared **bit‑exact on the same platform** and **within a tiny tolerance across platforms**, with one reference per platform if needed.
+
+---
+
+## 6. Milestones
+
+Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of evenings, **L** ≈ several weeks. No dates: a milestone ends when its exit criteria pass.
+
+### M0 — Foundation
+*Goal: the machine is assembled and every layer talks to the next. No music yet.*
+
+| ID | Task | Size |
+|---|---|---|
+| M0.1 | Repo setup: `git init`, move the 3 reference projects into `reference/` (ignored by the build), `.gitignore`, `README.md`, seed decision records (incl. 0008 MIT licence), `THIRD_PARTY.md` | S |
+| M0.2 | CMake + presets; SDL3 pinned via FetchContent; empty `engine`, `ui`, `platform`, `app` targets with the layer rule enforced | S |
+| M0.3 | Window, 320×180 indexed framebuffer, palette, integer scaling with letterbox, fullscreen toggle | M |
+| M0.4 | Text renderer from `torrent_6x7.h`; cursor highlight; first hand‑drawn extra glyphs (▶, arrows, block); PNG framebuffer dump | M |
+| M0.5 | Virtual pad: gamepad + keyboard mapping, key repeat, chord detection, input record/replay | M |
+| M0.6 | Audio device, SPSC queues, test tone, underrun counter, debug overlay (CPU %, buffer, underruns) | M |
+| M0.7 | doctest harness, golden‑screen test, CI on Windows + macOS | S |
+
+**Exit criteria**
+- A static mock Phrase screen in the full layout (side panels, bezels, decode line) renders correctly at 4×, 6× and fullscreen.
+- A real controller moves the cursor; SELECT+D‑pad switches between two placeholder screens.
+- START toggles a test tone; **0 underruns in a 10‑minute run**.
+- A golden‑screen test passes in CI on both platforms.
+
+### M1 — First playable
+*Goal: write and hear a real song with samples, using only the controller.*
+
+| ID | Task | Size |
+|---|---|---|
+| M1.1 | Data model: POD pools at DESIGN §4 sizes, with `static_assert`s on size and layout | S |
+| M1.2 | Edit ops: define, apply, invert; UI→engine queue; engine mirror | M |
+| M1.3 | Sequencer: tick clock (24 PPQN), default groove, Song→Chain→Phrase walk, transpose, note on/off, OFF | L |
+| M1.4 | Sample instrument v0: WAV load (dr_wav), cubic interpolation, start/end/loop, Volume column | M |
+| M1.5 | Voices + release tails (de‑click), channel strip (vol, pan), master bus | M |
+| M1.6 | Screens: Song, Chain, Phrase, Instrument (sample basics), Project (tempo, save, load) with the full input grammar | L |
+| M1.7 | File format v1: chunked binary, atomic save, project folder with `samples/` | M |
+| M1.8 | `tracker-render` headless CLI + first golden‑audio test | S |
+
+**Exit criteria**
+- A 1‑minute, 8‑track sample song made **entirely with a controller**, saved, closed, reopened, and played back identically.
+- `tracker-render` output of that song matches its golden WAV.
+- Live editing during playback causes no glitches (soak test passes).
+
+### M2 — Expressive
+*Goal: the tracker becomes a writing instrument, not just a sequencer.*
+
+| ID | Task | Size |
+|---|---|---|
+| M2.1 | CMD column + v1 command table (pitch, volume, timing, flow): implement, document, **freeze** | L |
+| M2.2 | Tables (per‑tick, own Vol/Transpose/FX/CMD) + Table screen | M |
+| M2.3 | Grooves + Groove screen | S |
+| M2.4 | Selection, copy, paste, clone (LSDJ‑style deep/shallow) | M |
+| M2.5 | Undo/redo built on edit ops | M |
+| M2.6 | Decode line for CMD cells; play modes (song / chain / phrase preview) | S |
+| M2.7 | File browser + sample import | M |
+| M2.8 | `docs/MANUAL.md` first draft: screens, grammar, command table | S |
+
+**Exit criteria**
+- A demo song using arpeggios, slides, retriggers, a table and a swing groove.
+- 100 random edit+undo sequences in a test leave the song byte‑identical to the start.
+- The command table in MANUAL matches the code (checked by a test that reads both).
+
+### M3 — Sound
+*Goal: the hybrid sound identity is complete.*
+
+| ID | Task | Size |
+|---|---|---|
+| M3.1 | Pulse, Wave, Noise instruments (band‑limited) + shared envelope | L |
+| M3.2 | Rack framework: 8 slots, parameter metadata, smoothing, off‑thread effect swap | M |
+| M3.3 | v1 effects: filter, drive, bit‑crush, EQ, compressor, chorus, short delay | L |
+| M3.4 | FX column + decode line for FX cells + Rack screen | M |
+| M3.5 | Send busses (delay, reverb), master EQ + limiter, Mixer screen | M |
+| M3.6 | Better resampler (windowed sinc, adapted from OpenMPT) as a sample‑instrument option | S |
+| M3.7 | Wave and Sample screens (draw/choose waveforms; trim, loop, slice, reverse, normalise) | M |
+
+**Exit criteria**
+- A demo song mixing chip and sample tracks, each with rack effects and sends, automated from the FX column.
+- Benchmark: stress song (8 tracks, all 8 slots busy) stays under the CPU budget.
+- No zipper noise on a full‑range filter sweep (listening test + measured).
+
+### M4 — Production
+*Goal: it fits into a real workflow.*
+
+| ID | Task | Size |
+|---|---|---|
+| M4.1 | Offline export: full mix + per‑track stems, faster than real time | M |
+| M4.2 | MIDI clock in/out (24 PPQN), start/stop/continue | M |
+| M4.3 | MIDI out instrument | S |
+| M4.4 | Live mode: per‑track chain queueing (adapted from LGPT) | M |
+| M4.5 | Autosave + rotating backups; crash‑recovery prompt | S |
+| M4.6 | Settings screen: audio device and buffer, mapping, scale, palette | M |
+
+**Exit criteria**
+- Export of a demo song is bit‑identical to its real‑time playback capture.
+- Tracker stays in sync with a DAW over MIDI clock for 10 minutes, as master and as slave.
+- Killing the app mid‑edit loses at most the last autosave interval.
+
+### M5 — v1.0
+*Goal: finished, shippable, pleasant.*
+
+| ID | Task | Size |
+|---|---|---|
+| M5.1 | Themes/palettes; complete custom glyph set | S |
+| M5.2 | Performance and latency pass on both platforms | M |
+| M5.3 | MANUAL complete; 3 demo songs shipped with the app | M |
+| M5.4 | Packaging: Windows zip/installer, macOS app bundle (signed if possible) | M |
+| M5.5 | Bug bash: everything in §2.2 exercised from a clean install, with a controller only | M |
+
+**Exit criteria:** every line of §2.2 works on both platforms from a clean install, with a controller only, and no open bug is tagged *glitch*, *crash* or *data loss*.
+
+---
+
+## 7. Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Controller grammar feels wrong in practice | High: it's the core of the product | Playtest from M0.5 on; keep all bindings in data; adjust before M1 screens multiply |
+| Audio latency or underruns on Windows shared mode | High | Underrun counter from M0.6; audio backend behind an interface so WASAPI exclusive/miniaudio can replace it |
+| Feature creep | High | §3 rules; BACKLOG; milestone reviews |
+| Gamepad mappings differ across devices | Medium | SDL3 Gamepad API + controller DB; mapping in config; test with Xbox, PlayStation and Nintendo‑layout pads |
+| Cross‑compiler float differences break golden audio | Medium | Per‑platform references + tolerance (§5.3) |
+| Command table keeps growing | Medium | Freeze at end of M2; new commands after that need a decision record |
+| Losing momentum on long L tasks | Medium | Split any L task into S/M pieces before starting it |
+
+---
+
+## 8. Milestone log
+
+Write one entry per finished milestone: date, what shipped, scope swaps, what surprised us, items promoted from the backlog.
+
+*(empty — M0 not started)*
+
+---
+
+## 9. Questions settled before M0
+
+1. ~~Project name~~ — **working name: Tracker** (repo `Tracker`, binary `tracker`, project file `.trk`). A final name can replace it any time before v1.0; renaming is a decision record plus a search‑and‑replace.
+2. ~~Project licence~~ — **decided: MIT** (see §5.1 for what it means for dependencies).
+3. ~~Git hosting~~ — **decided: private GitHub repository**, with CI on GitHub Actions (Windows + macOS runners). Created in M0.1.
