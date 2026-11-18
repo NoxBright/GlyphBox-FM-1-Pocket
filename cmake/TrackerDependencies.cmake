@@ -15,3 +15,12 @@ FetchContent_Declare(SDL3
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SYSTEM)
 FetchContent_MakeAvailable(SDL3)
+
+# doctest (MIT). Single header, used only by the unit-test executable.
+FetchContent_Declare(doctest
+    URL      https://raw.githubusercontent.com/doctest/doctest/v2.5.3/doctest/doctest.h
+    URL_HASH SHA256=cfd518a3ef90f67e1f3ba514df23fb3627437de1a2feeba78cf5062a40021421
+    DOWNLOAD_NO_EXTRACT TRUE)
+FetchContent_MakeAvailable(doctest)
+add_library(tracker_doctest INTERFACE)
+target_include_directories(tracker_doctest SYSTEM INTERFACE "${doctest_SOURCE_DIR}")

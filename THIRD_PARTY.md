@@ -15,12 +15,12 @@ Add a row in the same change that brings anything in. Code copied from a referen
 | What | Version | How | Used by | Licence |
 |---|---|---|---|---|
 | SDL3 | 3.4.20 (SHA‑256 `f3bb06f5…8581f`) | CMake FetchContent, static | `tracker_platform` only | zlib |
+| doctest | 2.5.3 (SHA‑256 `cfd518a3…21421`) | CMake FetchContent, single header | `tracker_unit_tests` only | MIT |
 
 Planned, each to be added when its task lands:
 
 | What | Task | Licence |
 |---|---|---|
-| doctest | M0.7 | MIT |
 | stb_image_write (PNG dump for golden‑screen tests) | M0.4 | Public domain / MIT |
 | dr_wav (WAV loading) | M1.4 | Public domain / MIT‑0 |
 

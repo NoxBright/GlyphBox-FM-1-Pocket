@@ -27,8 +27,8 @@ When two goals conflict, the higher pillar wins.
 |---|---|
 | Logical resolution | **320 × 180** (16:9) |
 | Pixel format | 8‑bit palette index; palette resolved at present time |
-| Scaling | Integer only, nearest neighbour, letterboxed. 4× = 1280×720, 6× = 1080p, 8× = 1440p, 12× = 4K |
-| Frame rate | Fixed 60 Hz UI, full redraw every frame (320×180 is ~57 KB — redraw is free) |
+| Scaling | Integer only, nearest neighbour, letterboxed (bars use palette index 0). 4× = 1280×720, 6× = 1080p, 8× = 1440p, 12× = 4K. The window opens at the largest scale that fits the display; resizing keeps the largest whole‑number scale that fits. On Windows 11 the window asks for square corners so corner pixels are not clipped |
+| Frame rate | Fixed 60 Hz UI, full redraw every frame (320×180 is ~57 KB — redraw is free). Vsync on to avoid tearing; the loop paces itself to 60 Hz even on faster displays |
 | Rendering | **CPU‑drawn** into the framebuffer, uploaded as one streaming texture. No GPU UI. |
 
 CPU rendering is deliberate: it makes the UI trivially portable and lets tests compare screenshots byte‑for‑byte.

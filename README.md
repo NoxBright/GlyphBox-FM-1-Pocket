@@ -3,7 +3,7 @@
 An LSDJ‑inspired music tracker for desktop, played with a game controller.
 8 tracks · samples and chip‑style instruments · per‑track effect racks · 320×180 pixel display.
 
-**Status:** pre‑alpha. Milestone M0 (Foundation) in progress. The app builds and prints its version; no window yet.
+**Status:** pre‑alpha. Milestone M0 (Foundation) in progress. The app opens its 320×180 window and shows a layout test screen; no tracker screens yet.
 
 ## Documents
 
@@ -48,6 +48,8 @@ ctest --preset ninja-debug
 ```
 
 The executable is `build/<preset>/app/<Config>/tracker` (`.exe` on Windows).
+
+Options: `--scale N` (start at N×), `--fullscreen`, `--no-vsync`, `--frames N` (quit after N frames). Toggle fullscreen with **F11** or **Alt+Enter**.
 
 ## Licence
 

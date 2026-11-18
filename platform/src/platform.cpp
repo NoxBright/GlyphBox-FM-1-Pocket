@@ -6,6 +6,24 @@
 
 namespace tracker::platform {
 
+Runtime::Runtime()
+{
+    SDL_SetMainReady();
+    SDL_SetAppMetadata("Tracker", nullptr, "tracker");
+    if (!SDL_Init(SDL_INIT_EVENTS)) {
+        error_ = SDL_GetError();
+        return;
+    }
+    ok_ = true;
+}
+
+Runtime::~Runtime()
+{
+    if (ok_) {
+        SDL_Quit();
+    }
+}
+
 std::string sdlVersion()
 {
     const int v = SDL_GetVersion();
@@ -14,16 +32,8 @@ std::string sdlVersion()
            std::to_string(SDL_VERSIONNUM_MICRO(v));
 }
 
-bool smokeTest(std::string& error)
-{
-    // Tracker defines its own main(); tell SDL it does not need SDL_main.
-    SDL_SetMainReady();
-    if (!SDL_Init(SDL_INIT_EVENTS)) {
-        error = SDL_GetError();
-        return false;
-    }
-    SDL_Quit();
-    return true;
-}
+std::uint64_t nowNs() noexcept { return SDL_GetTicksNS(); }
+
+void sleepNs(std::uint64_t ns) noexcept { SDL_DelayPrecise(ns); }
 
 } // namespace tracker::platform
