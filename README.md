@@ -3,7 +3,7 @@
 An LSDJ‑inspired music tracker for desktop, played with a game controller.
 8 tracks · samples and chip‑style instruments · per‑track effect racks · 320×180 pixel display.
 
-**Status:** pre‑alpha. Milestone M0 (Foundation) in progress. Nothing to run yet.
+**Status:** pre‑alpha. Milestone M0 (Foundation) in progress. The app builds and prints its version; no window yet.
 
 ## Documents
 
@@ -18,12 +18,36 @@ An LSDJ‑inspired music tracker for desktop, played with a game controller.
 ## Layout
 
 ```
-app/  platform/  ui/  engine/   source (from M0.2)
+engine/  ui/  platform/  app/   source: one CMake target per layer
+cmake/                          warning flags, pinned dependencies
+tests/                          CTest tests
 assets/                         fonts, palettes, default kit
 tools/                          build-time asset scripts
 docs/                           decision records, manual
 reference/                      reference trackers (local only, not committed)
 ```
+
+## Building
+
+Needs CMake ≥ 3.25 and a C++20 compiler. SDL3 is downloaded automatically on first configure.
+
+**Windows** (Visual Studio 2026 or its Build Tools). Run these in *Developer PowerShell for VS 2026*, which puts the bundled CMake on the PATH:
+
+```powershell
+cmake --preset msvc
+cmake --build --preset msvc-debug
+ctest --preset msvc-debug
+```
+
+**macOS** (Xcode command-line tools + Ninja):
+
+```sh
+cmake --preset ninja
+cmake --build --preset ninja-debug
+ctest --preset ninja-debug
+```
+
+The executable is `build/<preset>/app/<Config>/tracker` (`.exe` on Windows).
 
 ## Licence
 

@@ -12,13 +12,14 @@ Add a row in the same change that brings anything in. Code copied from a referen
 
 ## Dependencies (fetched at build time, pinned versions)
 
-*(none yet — added in M0.2)*
+| What | Version | How | Used by | Licence |
+|---|---|---|---|---|
+| SDL3 | 3.4.20 (SHA‑256 `f3bb06f5…8581f`) | CMake FetchContent, static | `tracker_platform` only | zlib |
 
 Planned, each to be added when its task lands:
 
 | What | Task | Licence |
 |---|---|---|
-| SDL3 | M0.2 | zlib |
 | doctest | M0.7 | MIT |
 | stb_image_write (PNG dump for golden‑screen tests) | M0.4 | Public domain / MIT |
 | dr_wav (WAV loading) | M1.4 | Public domain / MIT‑0 |

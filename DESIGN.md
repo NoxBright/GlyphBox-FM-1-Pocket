@@ -201,7 +201,7 @@ Each command is 4 characters: a 2‑character code then 2 hex digits, e.g. `0A37
 ### 5.1 Layers and dependency rule
 
 ```
-  app/        SDL3 main loop, window, config, wiring
+  app/        entry point, main loop, config, wiring (talks to SDL only through platform)
    │
    ├── platform/  audio device, gamepad/keyboard, filesystem, clock   (only layer that includes SDL)
    ├── ui/        framebuffer, font, views, input‑action mapping      (no SDL, no audio code)
@@ -211,6 +211,7 @@ Each command is 4 characters: a 2‑character code then 2 hex digits, e.g. `0A37
 ```
 
 - Arrows point one way: `ui` and `engine` never include `platform` or `app`.
+- **Enforced twice:** SDL is linked `PRIVATE` to `tracker_platform`, so other targets have no SDL include path and a stray `#include <SDL3/…>` fails to compile; and the `layer_rule` test (`tools/check_layers.py`) rejects forbidden includes between layers.
 - `engine` builds as a standalone static library with a command‑line renderer (`tracker-render song.trk out.wav`). If it can't run headless, the layering is broken.
 - **No singletons, no global mutable state.** (LGPT's biggest structural problem.) Dependencies are passed in.
 
