@@ -24,3 +24,14 @@ FetchContent_Declare(doctest
 FetchContent_MakeAvailable(doctest)
 add_library(tracker_doctest INTERFACE)
 target_include_directories(tracker_doctest SYSTEM INTERFACE "${doctest_SOURCE_DIR}")
+# Use real <ostream> etc. so doctest can print std::string_view values in failure messages.
+target_compile_definitions(tracker_doctest INTERFACE DOCTEST_CONFIG_USE_STD_HEADERS)
+
+# stb_image_write v1.16 (public domain / MIT). Single header, PNG encoding in memory.
+FetchContent_Declare(stb_image_write
+    URL      https://raw.githubusercontent.com/nothings/stb/cd941c531007b8d530cbdcded6e933c8a1e54de3/stb_image_write.h
+    URL_HASH SHA256=158a962aeaa13064470cc741dee03c7815b4c9ec45c12b115de4899074ebc38a
+    DOWNLOAD_NO_EXTRACT TRUE)
+FetchContent_MakeAvailable(stb_image_write)
+add_library(tracker_stb_image_write INTERFACE)
+target_include_directories(tracker_stb_image_write SYSTEM INTERFACE "${stb_image_write_SOURCE_DIR}")

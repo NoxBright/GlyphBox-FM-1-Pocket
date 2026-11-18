@@ -42,7 +42,7 @@ void drawLayoutTestScreen(Framebuffer& fb) noexcept
         for (int col = 0; col < 22; ++col) {
             const bool gap = col == 2 || col == 6 || col == 9 || col == 12 || col == 17;
             if (!gap) {
-                fb.fillRect({cellX(col), cellY(row) + 1, 5, 5}, col < 2 ? Colour::TextDim : Colour::Text);
+                fb.fillRect({cellX(col), cellY(row) + 1, 5, 5}, col < 2 ? Colour::Label : Colour::Text);
             }
         }
     }
@@ -54,19 +54,19 @@ void drawLayoutTestScreen(Framebuffer& fb) noexcept
     // Palette swatches: every colour role in the left panel.
     for (int i = 0; i < kColourRoleCount; ++i) {
         const auto c = static_cast<Colour>(i);
-        fb.rectOutline({kLeftPanel.x + 3, kLeftPanel.y + 3 + i * 10, 14, 9}, Colour::TextDim);
-        fb.fillRect({kLeftPanel.x + 4, kLeftPanel.y + 4 + i * 10, 12, 7}, c);
+        fb.rectOutline({kLeftPanel.x + 3, kLeftPanel.y + 3 + i * 7, 14, 7}, Colour::Label);
+        fb.fillRect({kLeftPanel.x + 4, kLeftPanel.y + 4 + i * 7, 12, 5}, c);
     }
 
     // Pixel-perfect checks: 1-px checkerboards in the right panel and a bezel corner.
     checkerboard(fb, {kRightPanel.x + 4, kRightPanel.y + 4, kRightPanel.w - 8, 32},
-                 Colour::TextBright, Colour::Void);
-    checkerboard(fb, {0, kBottomBezel.y, 16, kBottomBezel.h}, Colour::TextBright, Colour::Void);
+                 Colour::Value, Colour::Void);
+    checkerboard(fb, {0, kBottomBezel.y, 16, kBottomBezel.h}, Colour::Value, Colour::Void);
 
     // Outline each region so every edge is visible.
     fb.rectOutline(kCentre, Colour::Accent);
-    fb.rectOutline(kLeftPanel, Colour::TextDim);
-    fb.rectOutline(kRightPanel, Colour::TextDim);
+    fb.rectOutline(kLeftPanel, Colour::Label);
+    fb.rectOutline(kRightPanel, Colour::Label);
 
     // Screen corners: one bright pixel each, to confirm nothing is cropped.
     fb.set(0, 0, Colour::Warn);

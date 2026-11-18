@@ -3,7 +3,10 @@
 An LSDJ‑inspired music tracker for desktop, played with a game controller.
 8 tracks · samples and chip‑style instruments · per‑track effect racks · 320×180 pixel display.
 
-**Status:** pre‑alpha. Milestone M0 (Foundation) in progress. The app opens its 320×180 window and shows a layout test screen; no tracker screens yet.
+**Status:** pre‑alpha. Milestone M0 (Foundation) in progress. The app opens its 320×180 window and shows static mocks of the Phrase and Song screens in the Torrent font; nothing is interactive yet.
+
+![Mock Phrase screen](docs/images/m0.4-phrase-mock.png)
+![Mock Song screen](docs/images/m0.4-song-mock.png)
 
 ## Documents
 
@@ -49,7 +52,7 @@ ctest --preset ninja-debug
 
 The executable is `build/<preset>/app/<Config>/tracker` (`.exe` on Windows).
 
-Options: `--scale N` (start at N×), `--fullscreen`, `--no-vsync`, `--frames N` (quit after N frames). Toggle fullscreen with **F11** or **Alt+Enter**.
+Options: `--screen phrase|song|layout`, `--scale N` (start at N×), `--fullscreen`, `--no-vsync`, `--frames N` (quit after N frames), `--screenshot FILE` with `--shot-scale N` (save the first frame as PNG). Keys: **F11** or **Alt+Enter** toggles fullscreen, **F12** saves `screenshot-NNN.png` at 4×.
 
 ## Licence
 

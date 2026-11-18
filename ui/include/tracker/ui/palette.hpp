@@ -1,7 +1,7 @@
 #pragma once
 
-// 8-bit palette (DESIGN.md §2.1). The framebuffer stores indices; colours are
-// resolved only when the frame is presented, so a theme is just a palette.
+// 8-bit palette (DESIGN.md §2.1, §2.4). The framebuffer stores indices; colours
+// are resolved only when the frame is presented, so a theme is just a palette.
 
 #include <array>
 #include <cstdint>
@@ -9,23 +9,31 @@
 namespace tracker::ui {
 
 // Colour roles. Views draw with roles, never with RGB values.
+// Text follows a strict hierarchy (DESIGN.md §2.4):
+//   Empty < Label < Text < Value, with Name and Title as accents.
 enum class Colour : std::uint8_t {
     Void = 0,   // outside the layout, and the letterbox bars
     Bezel,      // top/bottom bezel
     SidePanel,  // side panel background
     Panel,      // centre panel background
-    Grid,       // faint guides
-    TextDim,
-    Text,
-    TextBright,
+    Grid,       // faint guides and separators
+    Empty,      // empty cells ("---", "--"): nearly invisible
+    Label,      // labels, column headers, row numbers
+    Text,       // ordinary text
+    Value,      // values the user entered: the brightest text
+    Name,       // named values (OFF, TRI, SAMPLE), file names
+    Title,      // screen titles, current track, current mini-map letter
     Cursor,     // cursor box
-    CursorText, // glyph drawn inside the cursor
-    Accent,     // FX address half, headings
+    CursorText, // glyphs drawn inside the cursor
+    Selection,  // copy/paste selection block
+    Accent,     // FX address half
     Accent2,    // FX value half
-    Play,       // play position
+    Play,       // play markers
     Warn,       // clipping, errors
-    Meter,
-    MeterPeak,
+    Meter,      // meter, low range
+    MeterMid,   // meter, middle range
+    MeterPeak,  // meter, top range and peak hold
+    Scope,      // oscilloscope trace, value bars
     Count
 };
 

@@ -40,12 +40,12 @@ CPU rendering is deliberate: it makes the UI trivially portable and lets tests c
 | Font | **Torrent**, **CC0**, designed specifically for this project. Source: `assets/fonts/Torrent.ttf` |
 | Cell | **6 × 7 px**. One glyph = one cell, monospaced |
 | Glyph body | Most characters are 5 × 5, in rows 1–5 and columns 0–4. Column 5 is spacing; rows 0 and 6 are used only by tall marks (`( ) [ ] { } / \ | $ ;`) |
-| Character set | ASCII 0x20–0x7E. **Uppercase only**: lowercase letters draw as capitals, so all UI text is caps |
+| Character set | ASCII 0x20–0x7E. **Uppercase only**: the text renderer maps a–z to A–Z, so all UI text is caps (the font's own `q` matches `9`, so it must never appear) |
 | Hex readability | Built for hex. `0` is slashed so it never reads as `O`. `B` carries a deliberate one‑pixel notch on its right edge that separates it from `8`. The full‑width `-` makes `C-4` and `---` read as clean, continuous lines |
 
 Rules:
 - **No TTF at runtime.** `tools/ttf_to_glyphs.py` rasterises the font into `assets/fonts/torrent_6x7.h` (a 1‑bit table, MSB = left pixel), which the UI compiles in. `assets/fonts/torrent_preview.txt` shows every glyph for checking. Re‑run the tool if the font changes; never edit the header by hand.
-- **Extra glyphs** the tracker needs (play ▶, loop, arrows, cursor, meter blocks, box lines, tiny icons) go in code points 0x80–0xFF of our own table, drawn by hand in the same 5×5 style.
+- **Extra glyphs** the tracker needs go in code points 0x80–0xFF of our own table (`ui/src/font.cpp`), drawn in the same 5×5 style. Present since M0.4: ▶ play, → ← ↑ ↓ arrows, ■ block, full cell, · dot, ‖ pause. These are first drafts, open to redesign by the font's author; a test checks that every glyph keeps column 5 clear.
 - **Cursor highlight** is a 7 × 7 box starting 1 px left of the cell, so the inverted glyph has a 1 px margin on every side. It uses the previous cell's spacing column.
 - No proportional text anywhere in the centre panel.
 
@@ -76,10 +76,44 @@ What fits: phrase row 22 of 39 columns, 8‑track song row 26 of 39. 25 rows = t
  └─────┴──────────────────────────────────┴─────┘ 180
 ```
 
+**Side panel contents** (decision 0009)
+
+| Left panel (top → bottom) | Right panel (top → bottom) |
+|---|---|
+| Oscilloscope of the master output | Tempo `T▶128` |
+| Stereo output meter (low / mid / peak colours) | **Track note monitor**: `1 C-4` … `8 ---`, what every track is playing, current track in Title colour |
+| *(free space, reserved)* | Song position |
+| Mini‑map (§3.3), at the bottom | |
+
 **Rules for the side panels**
-- The centre panel is **self‑sufficient**: nothing needed to edit lives only in a side panel. Side panels are a HUD (screen map, track activity, VU/scope, tempo, play position, battery‑style status) and may be hidden.
+- The centre panel is **self‑sufficient**: nothing needed to edit lives only in a side panel. Side panels are a HUD and may be hidden.
 - Side panels may draw free pixel graphics (scopes, LFO shapes); the centre panel stays on the cell grid.
 - Layout values (cell size, panel origin and size) are constants in one header, so a later font or layout change is a one‑line edit.
+
+### 2.4 Visual language (decision 0009)
+
+**Colour roles.** Views draw with roles (`ui/include/tracker/ui/palette.hpp`), never RGB, so a theme is just a palette. Text follows a strict brightness hierarchy so the eye lands on data first:
+
+| Role | Used for |
+|---|---|
+| **Empty** | empty cells `---`, `--`: nearly invisible |
+| **Label** | labels, column headers, row numbers |
+| **Text** | ordinary text, every 4th row number |
+| **Value** | values the user entered: the brightest text |
+| **Name** | named values (`OFF`, `TRI`, `SAMPLE`) |
+| **Title** | screen titles, current track, current mini‑map letter |
+| Cursor / CursorText | the cursor block and the glyphs inside it |
+| **Selection** | copy/paste block, drawn behind its cells |
+| Accent / Accent2 | FX address half / FX value half |
+| Play | play markers |
+| Meter / MeterMid / MeterPeak | level meters by range |
+| Scope | oscilloscope trace and value bars |
+
+**Value bars.** On parameter screens every `00`–`FF` value is drawn as hex followed by a horizontal bar (3 px tall, level with the middle of the glyphs) whose length is proportional to the value: `CUT 5E ▬▬▬`. A value too small for one pixel shows a 1‑px tick, so zero is still visible. Widgets: `drawParam` / `drawValueBar` in `ui/widgets.hpp`.
+
+**Play markers.** Every track plays independently, so the Song screen shows a ▶ in front of *each* track's current chain, not one marker per row. The Phrase and Chain screens show one ▶ in the marker column after the step number.
+
+**Spacing.** A blank row separates the title from the column labels, and parameter screens group settings into blocks separated by blank rows. Dense, never crammed.
 
 ---
 
@@ -111,7 +145,9 @@ Constraints:
 
 ### 3.3 Screen map
 
-Screens are arranged on a 2D grid; SELECT+D‑pad moves between neighbours (shown in the left side panel).
+Screens are arranged on a 2D grid; SELECT+D‑pad moves between neighbours.
+
+**Mini‑map** (bottom of the left panel): one row of letters for the main screens, `SCPIT`, with the current one in Title colour. Directly above and below the current letter, one letter each names the screen reachable with SELECT+Up / SELECT+Down from here (on Phrase: `F` above, `R` below). Nothing else is shown, so it stays 5 cells wide.
 
 ```
             PROJECT   FILE
@@ -145,11 +181,14 @@ Fixed‑capacity pools, hex‑indexed, plain data (no pointers, no heap inside t
 Four kinds of column, each with one job: **what plays** (note, instrument), **how loud** (volume), **how it's processed** (FX → the track's rack), **how it moves** (CMD → pitch/time behaviour).
 
 ```
-RR NOT IN VL FX   CMD
-0F C-4 01 60 125E 0A37      ← 22 of 39 cells
-10 --- -- -- 0280 ----
-11 E-4 01 40 ---- 0U04
+S▶NOT IN VL FX   CMD
+0 C-4 01 60 125E 0A37       ← 21 of 39 cells
+1 --- -- -- 0280 ----
+2▶E-4 01 40 ---- 0U04       ← ▶ = this step is playing
 ```
+
+- **Step number:** one hex digit `0`–`F` (a phrase has 16 steps), followed directly by the play marker column (decision 0009).
+- **Screen rows:** 0 title · 1 blank · 2 column labels · 3–18 steps · 19 blank · 20–22 context (instrument, key parameters with value bars) · 23 blank · 24 decode line.
 
 | Column | Chars | Stored as | Meaning |
 |---|---|---|---|
@@ -159,7 +198,7 @@ RR NOT IN VL FX   CMD
 | FX | 4 | u8 address + u8 value | Sets one parameter in this track's rack (§4.2) |
 | CMD | 4 | u8 id + u8 value | Renoise‑style command (§4.3) |
 
-The 17 spare cells leave room for a play‑position marker, a second CMD column later if needed, or a mini view of a neighbouring track.
+The 18 spare cells leave room for a second CMD column later if needed, or a mini view of a neighbouring track.
 
 ### 4.2 FX column — slot · parameter · value
 
@@ -360,5 +399,7 @@ Any change to this document needs a decision record in `docs/decisions/` (PLAN �
 5. ~~Language/platform~~ — **decided: C++20 + SDL3** (§8).
 
 6. ~~Phrase row~~ — **decided: Note | Inst | Vol | FX | CMD**, FX = slot·param·value, full parameter detail on the RACK screen and the decode line (§4.1–4.2).
+
+7. ~~Screen structure~~ — **decided: single‑digit steps with inline ▶, per‑track ▶ in Song, colour‑role hierarchy, value bars, side‑panel contents and letter mini‑map** (decision 0009, §2.3–2.4, §3.3, §4.1).
 
 All v0.1 decisions are settled. From now on, new decisions are written as decision records (PLAN §4); this list is kept only as a summary.

@@ -12,3 +12,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0006](0006-phrase-row-and-rack.md) | Phrase row with FX column and per‑track rack | accepted |
 | [0007](0007-model-mirroring.md) | Model mirroring with edit ops | accepted |
 | [0008](0008-mit-licence.md) | MIT licence | accepted |
+| [0009](0009-screen-structure.md) | Screen structure, informed by the Dirtywave M8 | accepted |

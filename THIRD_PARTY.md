@@ -16,12 +16,12 @@ Add a row in the same change that brings anything in. Code copied from a referen
 |---|---|---|---|---|
 | SDL3 | 3.4.20 (SHA‑256 `f3bb06f5…8581f`) | CMake FetchContent, static | `tracker_platform` only | zlib |
 | doctest | 2.5.3 (SHA‑256 `cfd518a3…21421`) | CMake FetchContent, single header | `tracker_unit_tests` only | MIT |
+| stb_image_write | v1.16, commit `cd941c53` (SHA‑256 `158a962a…ebc38a`) | CMake FetchContent, single header | `tracker_ui` (PNG encoding) | Public domain / MIT |
 
 Planned, each to be added when its task lands:
 
 | What | Task | Licence |
 |---|---|---|
-| stb_image_write (PNG dump for golden‑screen tests) | M0.4 | Public domain / MIT |
 | dr_wav (WAV loading) | M1.4 | Public domain / MIT‑0 |
 
 ## Code adapted from reference projects

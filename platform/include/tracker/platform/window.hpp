@@ -24,6 +24,7 @@ struct WindowConfig {
 // are handled inside the window; game input arrives with the virtual pad (M0.5).
 struct WindowEvents {
     bool quitRequested = false;
+    bool screenshotRequested = false; // F12
 };
 
 class Window {
