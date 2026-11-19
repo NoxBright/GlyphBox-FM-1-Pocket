@@ -229,3 +229,72 @@ TEST_CASE("table: copy every row and paste into another table")
     r.act(ActionType::Paste);
     CHECK(r.doc.song().tables[1] == r.doc.song().tables[0]);
 }
+
+// --- M2.7: File screen --------------------------------------------------------------
+
+namespace {
+
+struct FolderStore : ProjectStore {
+    std::vector<std::string> imports; // "folder|file|slot"
+    StoreResult save(int) override { return {}; }
+    StoreResult load(int) override { return {}; }
+    StoreResult newProject() override { return {}; }
+    bool exists(int) const override { return false; }
+    bool modified() const override { return false; }
+    int currentSlot() const override { return -1; }
+    std::string samplesFolder() const override { return "/lib"; }
+    bool listFolder(const std::string& folder, std::vector<FileEntry>& out) const override
+    {
+        out.clear();
+        if (folder == "/lib") {
+            out = {{"drums", true, 0}, {"bass.wav", false, 2048}};
+        } else {
+            out = {{"kick.wav", false, 100}};
+        }
+        return true;
+    }
+    StoreResult importSample(const std::string& folder, const std::string& file, int slot) override
+    {
+        imports.push_back(folder + "|" + file + "|" + std::to_string(slot));
+        return {true, "IMPORTED"};
+    }
+};
+
+} // namespace
+
+TEST_CASE("file: SELECT+Up from Phrase; open folders, go back, import for the cursor instrument")
+{
+    Rig r(AppShell::Phrase);
+    FolderStore store;
+    r.ctx.store = &store;
+    r.put(0, 0, 48); // instrument 01 (SNARE, slot 01)
+    r.act(ActionType::NavScreen, Direction::Up);
+    REQUIRE(r.shell.screen() == AppShell::File);
+    FileScreen& f = r.shell.fileScreen();
+    CHECK(f.folder() == "/lib");
+    CHECK(f.instrument() == 0x01);
+    CHECK(f.targetSlot(r.doc.song()) == 0x01);
+
+    r.move(Direction::Down); // ".." is row 0, drums/ row 1
+    r.act(ActionType::Confirm);
+    CHECK(f.folder() != "/lib"); // inside drums
+    r.act(ActionType::Back);
+    CHECK(f.folder() == "/lib");
+
+    r.move(Direction::Down, 2); // bass.wav
+    r.act(ActionType::Confirm);
+    REQUIRE(store.imports.size() == 1);
+    CHECK(store.imports[0] == "/lib|bass.wav|1");
+
+    // An empty instrument imports into its own slot number and becomes a Sample instrument.
+    r.act(ActionType::NextItem, Direction::Up, 8); // instrument 09
+    CHECK(f.targetSlot(r.doc.song()) == 0x09);
+    r.act(ActionType::Confirm);
+    CHECK(store.imports.back() == "/lib|bass.wav|9");
+    const Instrument& inst = r.doc.song().instruments[9];
+    CHECK(inst.type == InstrumentType::Sample);
+    CHECK(std::string(inst.name.data(), 4) == "BASS");
+
+    r.act(ActionType::NavScreen, Direction::Down);
+    CHECK(r.shell.screen() == AppShell::Phrase);
+}

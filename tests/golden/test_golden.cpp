@@ -59,6 +59,7 @@ constexpr Case kCases[] = {
     {"phrase_commands", Start::Phrase, "phrase_commands.log"},
     {"phrase_select", Start::Phrase, "phrase_select.log"},
     {"undo_empty", Start::Phrase, "undo_empty.log"},
+    {"file_browse", Start::Phrase, "file_browse.log"},
     {"shell_navigation", Start::Phrase, "nav_demo.log"},
     {"song_new_project", Start::Song, nullptr},
     {"chain_edit", Start::Song, "chain_edit.log"},
@@ -95,6 +96,15 @@ struct MemoryStore : ProjectStore {
         return {true, text};
     }
     StoreResult load(int) override { return {false, "NOT IN GOLDEN TESTS"}; }
+    std::string samplesFolder() const override { return "/SAMPLES"; }
+    bool listFolder(const std::string&, std::vector<FileEntry>& out) const override
+    {
+        out = {{"DRUMS", true, 0},
+               {"LOOPS", true, 0},
+               {"BASS 01.WAV", false, 48 * 1024},
+               {"PAD_WARM_SLOW_ATTACK_WITH_LONG_TAIL.WAV", false, 3 * 1024 * 1024}};
+        return true;
+    }
     StoreResult newProject() override { return {false, "NOT IN GOLDEN TESTS"}; }
     bool exists(int slot) const override { return slots[slot]; }
     bool modified() const override { return doc.editsMade() != clean; }

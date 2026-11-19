@@ -1,0 +1,238 @@
+#include "tracker/ui/screens/file_screen.hpp"
+
+#include "tracker/engine/model/edit.hpp"
+#include "tracker/engine/sample/sample_params.hpp"
+#include "tracker/ui/font.hpp"
+#include "tracker/ui/layout.hpp"
+#include "tracker/ui/screens/screen_util.hpp"
+#include "tracker/ui/text.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+
+namespace tracker::ui {
+
+namespace {
+
+using namespace layout;
+using namespace engine::model;
+
+constexpr int kFirstRow = 2;
+constexpr int kNameCol = 2;
+constexpr int kNameWidth = 28;
+constexpr int kDecodeRow = kRows - 1;
+
+// Folder paths are UTF-8 strings; std::filesystem only joins and splits them here (no OS calls).
+std::filesystem::path pathOf(const std::string& s) { return std::filesystem::path(std::u8string(s.begin(), s.end())); }
+
+std::string textOf(const std::filesystem::path& p)
+{
+    const std::u8string u = p.u8string();
+    return std::string(u.begin(), u.end());
+}
+
+std::string parentOf(const std::string& folder) { return textOf(pathOf(folder).parent_path()); }
+
+// The last part of a path, for the title (at most `width` characters).
+std::string tail(const std::string& path, std::size_t width)
+{
+    return path.size() <= width ? path : "..." + path.substr(path.size() - (width - 3));
+}
+
+std::string sizeText(std::uint64_t bytes)
+{
+    char b[16];
+    if (bytes < 1024 * 1024) {
+        std::snprintf(b, sizeof(b), "%lluK", static_cast<unsigned long long>((bytes + 1023) / 1024));
+    } else {
+        std::snprintf(b, sizeof(b), "%lluM", static_cast<unsigned long long>((bytes + (1 << 19)) >> 20));
+    }
+    return b;
+}
+
+} // namespace
+
+int FileScreen::targetSlot(const Song& song) const noexcept
+{
+    const Instrument& inst = song.instruments[static_cast<std::size_t>(instrument_)];
+    if (inst.type == InstrumentType::Sample) {
+        return std::min<int>(engine::readSampleParams(inst).sampleSlot, kSampleSlots - 1);
+    }
+    return std::min(instrument_, kSampleSlots - 1);
+}
+
+bool FileScreen::hasParent() const
+{
+    if (folder_.empty()) {
+        return false;
+    }
+    const std::string parent = parentOf(folder_);
+    return !parent.empty() && parent != folder_;
+}
+
+void FileScreen::setRow(int row) noexcept
+{
+    row_ = std::clamp(row, 0, std::max(0, count() - 1));
+    if (row_ < top_) {
+        top_ = row_;
+    } else if (row_ >= top_ + kVisibleRows) {
+        top_ = row_ - kVisibleRows + 1;
+    }
+}
+
+void FileScreen::enter(const std::string& folder, ScreenContext& ctx)
+{
+    folder_ = folder;
+    entries_.clear();
+    readable_ = ctx.store != nullptr && ctx.store->listFolder(folder_, entries_);
+    row_ = 0;
+    top_ = 0;
+}
+
+void FileScreen::open(int instrument, ScreenContext& ctx)
+{
+    instrument_ = std::clamp(instrument, 0, kInstrumentCount - 1);
+    if (folder_.empty() && ctx.store != nullptr) {
+        enter(ctx.store->samplesFolder(), ctx);
+    }
+}
+
+void FileScreen::handle(const Action& a, ScreenContext& ctx)
+{
+    message_.clear();
+    const int parentRows = hasParent() ? 1 : 0;
+    switch (a.type) {
+    case ActionType::Move:
+        if (a.dir == Direction::Up) {
+            setRow(row_ - 1);
+        } else if (a.dir == Direction::Down) {
+            setRow(row_ + 1);
+        }
+        break;
+    case ActionType::PageJump:
+        if (a.dir == Direction::Up) {
+            setRow(row_ - kVisibleRows);
+        } else if (a.dir == Direction::Down) {
+            setRow(row_ + kVisibleRows);
+        }
+        break;
+    case ActionType::PrevItem: instrument_ = std::max(0, instrument_ - 1); break;
+    case ActionType::NextItem: instrument_ = std::min(kInstrumentCount - 1, instrument_ + 1); break;
+    case ActionType::Back:
+        if (hasParent()) {
+            enter(parentOf(folder_), ctx);
+        }
+        break;
+    case ActionType::Confirm: {
+        if (ctx.store == nullptr) {
+            break;
+        }
+        if (parentRows == 1 && row_ == 0) {
+            enter(parentOf(folder_), ctx);
+            break;
+        }
+        const int index = row_ - parentRows;
+        if (index < 0 || index >= static_cast<int>(entries_.size())) {
+            break;
+        }
+        const FileEntry e = entries_[static_cast<std::size_t>(index)];
+        if (e.folder) {
+            enter(textOf(pathOf(folder_) / pathOf(e.name)), ctx);
+            break;
+        }
+        // Import: the instrument plays the slot (an empty instrument becomes a Sample instrument).
+        const int slot = targetSlot(ctx.doc.song());
+        const StoreResult r = ctx.store->importSample(folder_, e.name, slot);
+        message_ = r.message;
+        messageOk_ = r.ok;
+        if (r.ok && ctx.doc.song().instruments[static_cast<std::size_t>(instrument_)].type != InstrumentType::Sample) {
+            // Named after the file (upper case, as the font shows it).
+            std::string name = textOf(pathOf(e.name).stem());
+            for (char& c : name) {
+                c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 32 : c);
+            }
+            const Instrument inst = engine::makeSampleInstrument(static_cast<std::uint8_t>(slot), name);
+            ctx.doc.edit(setInstrument(ctx.doc.song(), instrument_, inst));
+        }
+        break;
+    }
+    default: break;
+    }
+}
+
+void FileScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
+{
+    const Song& song = ctx.doc.song();
+    drawTextAt(fb, 0, 0, "FILE", Colour::Title);
+    drawTextAt(fb, 5, 0, tail(folder_, 34), Colour::Name);
+
+    if (ctx.store == nullptr) {
+        drawTextAt(fb, 0, kFirstRow, "NO STORAGE", Colour::Warn);
+    } else if (!readable_) {
+        drawTextAt(fb, 0, kFirstRow, "THIS FOLDER CANNOT BE READ", Colour::Warn);
+    }
+
+    const bool parent = hasParent();
+    std::string cursorText;
+    for (int i = 0; i < kVisibleRows; ++i) {
+        const int index = top_ + i;
+        if (index >= count()) {
+            break;
+        }
+        const int r = kFirstRow + i;
+        std::string name;
+        Colour colour = Colour::Value;
+        if (parent && index == 0) {
+            name = "../";
+            colour = Colour::Name;
+        } else {
+            const FileEntry& e = entries_[static_cast<std::size_t>(index - (parent ? 1 : 0))];
+            name = e.folder ? e.name + "/" : e.name;
+            colour = e.folder ? Colour::Name : Colour::Value;
+            if (!e.folder) {
+                const std::string size = sizeText(e.bytes);
+                drawTextAt(fb, kCols - static_cast<int>(size.size()), r, size, Colour::Label);
+            }
+        }
+        if (name.size() > kNameWidth) {
+            name = name.substr(0, kNameWidth - 1) + "~";
+        }
+        drawTextAt(fb, kNameCol, r, name, colour);
+        if (index == row_) {
+            cursorText = name;
+        }
+    }
+    if (count() > 0) {
+        drawCursor(fb, kNameCol, kFirstRow + row_ - top_, cursorText);
+    } else if (readable_ && ctx.store != nullptr) {
+        drawTextAt(fb, kNameCol, kFirstRow, "NO FOLDERS OR WAV FILES", Colour::Empty);
+    }
+
+    // What an import does.
+    const int slot = targetSlot(song);
+    const int infoRow = kFirstRow + kVisibleRows + 1;
+    const Instrument& inst = song.instruments[static_cast<std::size_t>(instrument_)];
+    drawTextAt(fb, 0, infoRow, "IMPORT FOR INS", Colour::Label);
+    drawTextAt(fb, 15, infoRow, hex2(static_cast<std::uint8_t>(instrument_)).view(), Colour::Value);
+    drawTextAt(fb, 18, infoRow, "SLOT", Colour::Label);
+    drawTextAt(fb, 23, infoRow, hex2(static_cast<std::uint8_t>(slot)).view(), Colour::Value);
+    const std::string_view current = screen_util::fixedText(song.samples[static_cast<std::size_t>(slot)].file);
+    drawTextAt(fb, 26, infoRow, current.empty() ? std::string_view("EMPTY") : current.substr(0, 13),
+               current.empty() ? Colour::Empty : Colour::Name);
+    if (inst.type != InstrumentType::Sample) {
+        drawTextAt(fb, 0, infoRow + 1, "THE INSTRUMENT BECOMES A SAMPLE", Colour::Empty);
+    }
+
+    fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);
+    if (!message_.empty()) {
+        drawTextAt(fb, 0, kDecodeRow, message_, messageOk_ ? Colour::Text : Colour::Warn);
+    } else if (parent && row_ == 0) {
+        drawTextAt(fb, 0, kDecodeRow, "A: THE FOLDER ABOVE", Colour::Text);
+    } else if (count() > 0) {
+        const FileEntry& e = entries_[static_cast<std::size_t>(row_ - (parent ? 1 : 0))];
+        drawTextAt(fb, 0, kDecodeRow, e.folder ? "A: OPEN THIS FOLDER" : "A: IMPORT INTO THE SLOT", Colour::Text);
+    }
+}
+
+} // namespace tracker::ui

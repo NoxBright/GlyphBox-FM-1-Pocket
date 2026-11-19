@@ -34,6 +34,9 @@ std::string sdlVersion();
 // macOS. Created if missing. Empty if the OS gives none.
 std::filesystem::path userDataDir();
 
+// The user's home folder (where the File screen starts by default). Empty if unknown.
+std::filesystem::path homeDir();
+
 // Monotonic clock in nanoseconds, and a precise sleep.
 std::uint64_t nowNs() noexcept;
 void sleepNs(std::uint64_t ns) noexcept;

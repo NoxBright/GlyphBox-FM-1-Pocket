@@ -2,6 +2,8 @@
 //
 //   tracker_golden_audio --write-demo OUT.trk     writes the fixture song
 //   tracker_golden_audio --compare REF.wav ACTUAL.wav
+//   tracker_golden_audio --write-sample-project DIR   project.trk + samples/tone.wav
+//   tracker_golden_audio --expect-sound FILE.wav      fails if FILE.wav is silent
 //
 // --compare passes when both have the same format and length and no sample
 // differs by more than kToleranceLsb (16-bit units). Renders on one platform
@@ -11,6 +13,9 @@
 #include "demo_song.hpp"
 
 #include "tracker/engine/io/project_format.hpp"
+#include "tracker/engine/io/wav_writer.hpp"
+#include "tracker/engine/model/edit.hpp"
+#include "tracker/engine/sample/sample_params.hpp"
 #include "tracker/engine/sample/sample_data.hpp"
 #include "tracker/platform/files.hpp"
 
@@ -19,6 +24,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -67,6 +73,56 @@ int writeDemo(const char* path)
     }
     std::printf("demo song written: %s (%zu bytes)\n", path, file.size());
     return 0;
+}
+
+// A project whose only sound is an imported sample (M2.7): instrument 00 plays
+// samples/tone.wav, a 440 Hz sine, on track 1.
+int writeSampleProject(const char* dir)
+{
+    using namespace tracker::engine::model;
+    auto song = std::make_unique<Song>();
+    for (const EditOp& op : setSampleFile(*song, 0x10, "tone.wav")) {
+        apply(*song, op);
+    }
+    for (const EditOp& op : setInstrument(*song, 0, tracker::engine::makeSampleInstrument(0x10, "TONE"))) {
+        apply(*song, op);
+    }
+    PhraseStep step;
+    step.note = 48;
+    step.instrument = 0;
+    apply(*song, setPhraseStep(*song, 0, 0, step));
+    apply(*song, setChainStep(*song, 0, 0, ChainStep{0, 0}));
+    apply(*song, setSongCell(*song, 0, 0, 0));
+
+    std::vector<float> tone(48000);
+    for (std::size_t i = 0; i < tone.size(); ++i) {
+        tone[i] = 0.5f * static_cast<float>(std::sin(6.283185307179586 * 440.0 * static_cast<double>(i) / 48000.0));
+    }
+    const std::filesystem::path root(dir);
+    std::string error;
+    if (!tracker::platform::writeFileAtomic(root / "project.trk", tracker::engine::io::encodeProject(*song), error) ||
+        !tracker::platform::writeFileAtomic(root / "samples" / "tone.wav", tracker::engine::io::encodeWav16(tone, 1, 48000),
+                                            error)) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+        return 1;
+    }
+    std::printf("sample project written: %s\n", dir);
+    return 0;
+}
+
+int expectSound(const char* path)
+{
+    std::vector<std::uint8_t> bytes;
+    std::shared_ptr<const tracker::engine::SampleData> wav;
+    if (!load(path, bytes, wav)) {
+        return 1;
+    }
+    float peak = 0.0f;
+    for (float v : wav->pcm) {
+        peak = std::max(peak, std::fabs(v));
+    }
+    std::printf("%s: peak %.3f\n", path, static_cast<double>(peak));
+    return peak > 0.1f ? 0 : 1;
 }
 
 int compare(const char* refPath, const char* actualPath)
@@ -132,6 +188,12 @@ int main(int argc, char** argv)
     }
     if (argc == 4 && std::strcmp(argv[1], "--compare") == 0) {
         return compare(argv[2], argv[3]);
+    }
+    if (argc == 3 && std::strcmp(argv[1], "--write-sample-project") == 0) {
+        return writeSampleProject(argv[2]);
+    }
+    if (argc == 3 && std::strcmp(argv[1], "--expect-sound") == 0) {
+        return expectSound(argv[2]);
     }
     std::fprintf(stderr, "usage: tracker_golden_audio --write-demo OUT.trk | --compare REF.wav ACTUAL.wav\n");
     return 2;

@@ -167,3 +167,13 @@ TEST_CASE("the allocation guard really counts allocations on a real-time thread"
     auto notCounted = std::make_unique<int>(1); // outside ScopedRealtime: fine
     CHECK(rt::allocationsInRealtime() == before);
 }
+
+TEST_CASE("a new engine reports nothing sounding before its first block")
+{
+    auto e = std::make_unique<Engine>(48000);
+    for (int t = 0; t < tracker::engine::model::kTrackCount; ++t) {
+        CHECK(e->soundingNote(t) == tracker::engine::model::kEmpty);
+        CHECK(e->playPosition(t).table == tracker::engine::model::kEmpty);
+        CHECK(e->playPosition(t).chain == tracker::engine::model::kEmpty);
+    }
+}

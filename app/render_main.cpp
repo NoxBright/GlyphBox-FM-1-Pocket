@@ -5,18 +5,22 @@
 // Plays the song from row R (default 00) for S seconds (default 10) at HZ
 // (default 48000) through the same engine as the app, as fast as possible,
 // and writes 16-bit stereo PCM. Starter kit samples (KIT:<NAME>) are
-// regenerated; other sample files arrive with sample import (M2.7).
+// regenerated; other samples are read from the samples/ folder next to the
+// project file.
 // Exit code: 0 ok, 1 failure, 2 bad arguments.
 #include "tracker/engine/io/project_format.hpp"
 #include "tracker/engine/io/wav_writer.hpp"
 #include "tracker/engine/render/offline.hpp"
+#include "tracker/engine/sample/sample_data.hpp"
 #include "tracker/engine/version.hpp"
 #include "tracker/platform/files.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -71,10 +75,25 @@ int main(int argc, char** argv)
     for (const std::string& w : project.warnings) {
         std::fprintf(stderr, "warning: %s\n", w.c_str());
     }
-    std::vector<std::string> missing;
-    const engine::SampleBank bank = engine::kitSamplesFor(*project.song, rate, &missing);
-    for (const std::string& m : missing) {
-        std::fprintf(stderr, "warning: sample %s not loaded (sample import arrives in M2.7)\n", m.c_str());
+    engine::SampleBank bank = engine::kitSamplesFor(*project.song, rate);
+    const std::filesystem::path samples = std::filesystem::path(paths[0]).parent_path() / "samples";
+    for (std::size_t i = 0; i < bank.size(); ++i) {
+        const auto& file = project.song->samples[i].file;
+        const std::string name(file.data(),
+                               static_cast<std::size_t>(std::find(file.begin(), file.end(), '\0') - file.begin()));
+        if (bank[i] || name.empty()) {
+            continue;
+        }
+        std::vector<std::uint8_t> wav;
+        std::string why;
+        if (platform::readFile(samples / std::filesystem::path(std::u8string(name.begin(), name.end())), wav, why)) {
+            engine::DecodeResult d = engine::decodeWav(wav, name);
+            bank[i] = d.sample;
+            why = d.error;
+        }
+        if (!bank[i]) {
+            std::fprintf(stderr, "warning: sample %s not loaded: %s\n", name.c_str(), why.c_str());
+        }
     }
 
     const auto frames = static_cast<std::uint64_t>(seconds * rate + 0.5);

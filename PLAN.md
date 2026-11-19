@@ -189,7 +189,7 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 | M2.4 | Selection, copy, paste, clone (LSDJ‑style deep/shallow) — done | M |
 | M2.5 | Undo/redo built on edit ops — done (B+L / B+R; exit test: 100 random sequences) | M |
 | M2.6 | Decode line for CMD cells; play modes (song / chain / phrase preview) — done | S |
-| M2.7 | File browser + sample import | M |
+| M2.7 | File browser + sample import — done (projects stay in numbered slots) | M |
 | M2.8 | `docs/MANUAL.md` first draft: screens, grammar, command table | S |
 
 **Exit criteria**

@@ -6,7 +6,9 @@
 #include "tracker/engine/document.hpp"
 #include "tracker/engine/engine.hpp"
 #include "tracker/engine/io/project_format.hpp"
+#include "tracker/engine/io/wav_writer.hpp"
 #include "tracker/engine/model/edit.hpp"
+#include "tracker/engine/sample/sample_data.hpp"
 #include "tracker/engine/sample/sample_library.hpp"
 #include "tracker/engine/sample/starter_kit.hpp"
 #include "tracker/platform/files.hpp"
@@ -205,7 +207,7 @@ TEST_CASE("loading in a fresh session regenerates the starter kit from the slot 
     }
 }
 
-TEST_CASE("samples that are not kit sounds load as empty slots, with a warning each")
+TEST_CASE("unreadable or missing sample files load as empty slots, with a warning each")
 {
     SessionRig r;
     REQUIRE(r.doc.edit(setSampleFile(r.doc.song(), 0x10, "LOOP.WAV")));
@@ -218,7 +220,8 @@ TEST_CASE("samples that are not kit sounds load as empty slots, with a warning e
     CHECK(l.ok);
     CHECK(l.message == "LOADED SLOT 01 (2 WARNINGS)");
     REQUIRE(r.session.warnings().size() == 2);
-    CHECK(r.session.warnings()[0] == "LOOP.WAV: sample import arrives in M2.7");
+    CHECK(r.session.warnings()[0].starts_with("LOOP.WAV: "));
+    CHECK(r.session.warnings()[0] != "LOOP.WAV: missing from samples/");
     CHECK(r.session.warnings()[1] == "GONE.WAV: missing from samples/");
     CHECK(r.library.get(0x10) == nullptr);
     CHECK(r.library.get(0) != nullptr); // the kit is untouched
@@ -394,4 +397,123 @@ TEST_CASE("project screen: without storage, the file actions do nothing")
     CHECK(screen.pending() == -1);
     ui::Framebuffer fb;
     screen.draw(fb, ctx); // draws "NO STORAGE" without touching a store
+}
+
+// --- M2.7: sample import ------------------------------------------------------------
+
+namespace {
+
+// A short mono WAV of `frames` frames, written to `file`.
+void writeWav(const fs::path& file, int frames, float level = 0.5f)
+{
+    std::vector<float> pcm(static_cast<std::size_t>(frames), level);
+    std::string error;
+    REQUIRE(platform::writeFileAtomic(file, engine::io::encodeWav16(pcm, 1, 44100), error));
+}
+
+std::string slotText(const Song& s, int slot)
+{
+    const auto& f = s.samples[static_cast<std::size_t>(slot)].file;
+    return std::string(f.data(), static_cast<std::size_t>(std::find(f.begin(), f.end(), '\0') - f.begin()));
+}
+
+std::string utf8(const fs::path& p)
+{
+    const std::u8string u = p.u8string();
+    return std::string(u.begin(), u.end());
+}
+
+} // namespace
+
+TEST_CASE("the folder listing shows sub-folders first, then WAV files, and hides the rest")
+{
+    SessionRig r;
+    TempDir lib;
+    fs::create_directories(lib.path / "drums");
+    fs::create_directories(lib.path / ".hidden");
+    writeWav(lib.path / "b.wav", 10);
+    writeWav(lib.path / "A.WAV", 10);
+    std::string error;
+    REQUIRE(platform::writeFileAtomic(lib.path / "notes.txt", bytes("x"), error));
+    std::vector<ui::FileEntry> list;
+    REQUIRE(r.session.listFolder(utf8(lib.path), list));
+    REQUIRE(list.size() == 3);
+    CHECK(list[0].name == "drums");
+    CHECK(list[0].folder);
+    CHECK(list[1].name == "A.WAV");
+    CHECK(list[2].name == "b.wav");
+    CHECK(list[2].bytes == 44 + 20);
+    CHECK_FALSE(r.session.listFolder(utf8(lib.path / "nope"), list));
+}
+
+TEST_CASE("import puts a WAV in a slot; undo and redo bring the old and new audio back")
+{
+    SessionRig r;
+    TempDir lib;
+    writeWav(lib.path / "loop.wav", 300);
+    const ui::StoreResult ok = r.session.importSample(utf8(lib.path), "loop.wav", 0x10);
+    CHECK(ok.ok);
+    CHECK(ok.message == "IMPORTED LOOP.WAV TO SLOT 10");
+    CHECK(slotText(r.doc.song(), 0x10) == "loop.wav");
+    REQUIRE(r.library.get(0x10) != nullptr);
+    CHECK(r.library.get(0x10)->frames == 300);
+    CHECK(r.library.get(0x10)->sampleRate == 44100);
+
+    // Replace a kit sound, then undo: the kit sound comes back.
+    REQUIRE(r.session.importSample(utf8(lib.path), "loop.wav", 0x00).ok);
+    CHECK(r.library.get(0)->frames == 300);
+    REQUIRE(r.doc.undo());
+    r.session.sync();
+    CHECK(slotText(r.doc.song(), 0) == "KIT:KICK");
+    CHECK(r.library.get(0)->frames != 300);
+    REQUIRE(r.doc.redo());
+    r.session.sync();
+    CHECK(r.library.get(0)->frames == 300);
+
+    // A different file with the same name gets its own name.
+    TempDir other;
+    writeWav(other.path / "loop.wav", 50);
+    REQUIRE(r.session.importSample(utf8(other.path), "loop.wav", 0x11).ok);
+    CHECK(slotText(r.doc.song(), 0x11) == "loop~2.wav");
+    CHECK(r.library.get(0x11)->frames == 50);
+
+    // Not a WAV: nothing changes.
+    std::string error;
+    REQUIRE(platform::writeFileAtomic(lib.path / "bad.wav", bytes("nope"), error));
+    const auto edits = r.doc.editsMade();
+    const ui::StoreResult bad = r.session.importSample(utf8(lib.path), "bad.wav", 0x12);
+    CHECK_FALSE(bad.ok);
+    CHECK(bad.message.starts_with("CANNOT IMPORT"));
+    CHECK(r.doc.editsMade() == edits);
+}
+
+TEST_CASE("saving copies imported samples into the project; a fresh session loads them")
+{
+    TempDir lib;
+    writeWav(lib.path / "pad.wav", 1234);
+    TempDir projects;
+    {
+        engine::Document doc;
+        engine::SampleLibrary library;
+        app::ProjectSession session(doc, library, projects.path);
+        session.newProject();
+        REQUIRE(session.importSample(utf8(lib.path), "pad.wav", 0x20).ok);
+        REQUIRE(session.save(4).ok);
+        CHECK(fs::is_regular_file(session.folder(4) / "samples" / "pad.wav"));
+    }
+    fs::remove(lib.path / "pad.wav"); // the project no longer needs the original
+
+    engine::Document doc;
+    engine::SampleLibrary library;
+    app::ProjectSession session(doc, library, projects.path);
+    session.newProject();
+    const ui::StoreResult l = session.load(4);
+    CHECK(l.ok);
+    CHECK(session.warnings().empty());
+    REQUIRE(library.get(0x20) != nullptr);
+    CHECK(library.get(0x20)->frames == 1234);
+
+    // Saving again to another slot copies from the project folder.
+    REQUIRE(session.save(5).ok);
+    CHECK(fs::is_regular_file(session.folder(5) / "samples" / "pad.wav"));
 }

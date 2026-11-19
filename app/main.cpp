@@ -18,6 +18,7 @@
 //   --tone              start with the M0 test tone playing (diagnostic)
 //   --no-audio          do not open an audio device
 //   --projects DIR      where project slots live (default: the user data folder)
+//   --samples DIR       where the File screen opens (default: the home folder)
 // Keys: F12 saves screenshot-NNN.png (4x). Default pad keys: arrows, X = A, Z = B,
 // A = L, S = R, Shift = SELECT, Return/Space = START.
 #include "tracker/engine/document.hpp"
@@ -68,6 +69,7 @@ struct Options {
     bool audio = true;
     bool realtime = false;
     std::string projectsDir;
+    std::string samplesDir;
 };
 
 bool parseOptions(int argc, char** argv, Options& out)
@@ -91,6 +93,8 @@ bool parseOptions(int argc, char** argv, Options& out)
             out.replayPath = argv[++i];
         } else if (std::strcmp(a, "--projects") == 0 && hasValue) {
             out.projectsDir = argv[++i];
+        } else if (std::strcmp(a, "--samples") == 0 && hasValue) {
+            out.samplesDir = argv[++i];
         } else if (std::strcmp(a, "--screen") == 0 && hasValue) {
             const char* name = argv[++i];
             if (std::strcmp(name, "phrase") == 0) {
@@ -288,7 +292,8 @@ int main(int argc, char** argv)
         const std::filesystem::path data = platform::userDataDir();
         projectsDir = data.empty() ? std::filesystem::path("projects") : data / "projects";
     }
-    app::ProjectSession session(doc, library, projectsDir, kSampleRate);
+    const std::filesystem::path samplesDir = opts.samplesDir.empty() ? platform::homeDir() : std::filesystem::path(opts.samplesDir);
+    app::ProjectSession session(doc, library, projectsDir, kSampleRate, samplesDir);
     session.newProject();
     std::printf("  projects: %s\n", projectsDir.string().c_str());
 
@@ -390,6 +395,7 @@ int main(int argc, char** argv)
             ui::drawLayoutTestScreen(fb);
         } else {
             shell.update(grammar.update(held), held, ctx);
+            session.sync();    // sample audio follows the slot names (imports, undo)
             doc.flush();       // send this frame's edits to the engine
             library.collect(); // free samples the engine handed back
             shell.draw(fb, ctx);

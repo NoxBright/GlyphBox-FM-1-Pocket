@@ -1,6 +1,7 @@
 #include "session.hpp"
 
 #include "tracker/engine/io/project_format.hpp"
+#include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/sample/starter_kit.hpp"
 #include "tracker/platform/files.hpp"
 
@@ -10,6 +11,7 @@
 #include <memory>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 namespace tracker::app {
 
@@ -51,10 +53,42 @@ std::string hexLabel(int slot)
 
 bool validSlot(int slot) { return slot >= 0 && slot < ui::ProjectStore::kSlotCount; }
 
+fs::path fromUtf8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
+
+std::string toUtf8(const fs::path& p)
+{
+    const std::u8string u = p.u8string();
+    return std::string(u.begin(), u.end());
+}
+
+std::string lower(std::string s)
+{
+    for (char& c : s) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return s;
+}
+
+bool isWav(const fs::path& p) { return lower(toUtf8(p.extension())) == ".wav"; }
+
+// A sample slot holds at most kSampleFileLength - 1 bytes of name.
+std::string fitName(const std::string& name)
+{
+    constexpr std::size_t kMax = engine::model::kSampleFileLength - 1;
+    if (name.size() <= kMax) {
+        return name;
+    }
+    const std::size_t dot = name.rfind('.');
+    const std::string ext = dot == std::string::npos ? std::string() : name.substr(dot);
+    return name.substr(0, kMax - ext.size() - 1) + "~" + ext;
+}
+
 } // namespace
 
-ProjectSession::ProjectSession(engine::Document& doc, engine::SampleLibrary& library, fs::path root, int sampleRate)
-    : doc_(doc), library_(library), root_(std::move(root)), sampleRate_(sampleRate)
+ProjectSession::ProjectSession(engine::Document& doc, engine::SampleLibrary& library, fs::path root, int sampleRate,
+                               fs::path samplesFolder)
+    : doc_(doc), library_(library), root_(std::move(root)), sampleRate_(sampleRate),
+      samplesFolder_(std::move(samplesFolder))
 {
     markClean();
 }
@@ -79,9 +113,37 @@ ui::StoreResult ProjectSession::save(int slot)
         return {false, screenText("SAVE FAILED: " + error)};
     }
     std::error_code ec;
-    fs::create_directories(folder(slot) / "samples", ec); // where imported samples will go (M2.7)
+    const fs::path samples = folder(slot) / "samples";
+    fs::create_directories(samples, ec);
+    // Every sample the song uses goes into samples/ (kit sounds are made from their names).
+    int missing = 0;
+    for (const auto& s : doc_.song().samples) {
+        const std::string name(slotName(s));
+        if (name.empty() || name.starts_with(engine::kKitPrefix)) {
+            continue;
+        }
+        const auto it = cache_.find(name);
+        const fs::path dest = samples / fromUtf8(name);
+        if (it == cache_.end() || it->second.source.empty()) {
+            missing += fs::exists(dest, ec) ? 0 : 1;
+            continue;
+        }
+        if (fs::exists(dest, ec) && fs::equivalent(it->second.source, dest, ec)) {
+            continue;
+        }
+        fs::copy_file(it->second.source, dest, fs::copy_options::overwrite_existing, ec);
+        if (ec) {
+            std::fprintf(stderr, "save: cannot copy %s: %s\n", name.c_str(), ec.message().c_str());
+            ++missing;
+        } else {
+            it->second.source = dest;
+        }
+    }
     slot_ = slot;
     markClean();
+    if (missing > 0) {
+        return {true, "SAVED, " + std::to_string(missing) + (missing == 1 ? " SAMPLE MISSING" : " SAMPLES MISSING")};
+    }
     return {true, "SAVED TO SLOT " + slotLabel(slot)};
 }
 
@@ -103,20 +165,28 @@ ui::StoreResult ProjectSession::load(int slot)
         return {false, screenText(r.error)};
     }
     warnings_ = std::move(r.warnings);
+    // A loaded project starts a fresh sample cache from its own samples/ folder.
+    cache_.clear();
     const fs::path samples = folder(slot) / "samples";
     for (const auto& s : r.song->samples) {
-        const std::string_view name = slotName(s);
-        if (name.empty() || name.starts_with(engine::kKitPrefix)) {
+        const std::string name(slotName(s));
+        if (name.empty() || name.starts_with(engine::kKitPrefix) || cache_.count(name) != 0) {
             continue;
         }
         std::error_code ec;
-        warnings_.push_back(std::string(name) + (fs::exists(samples / std::string(name), ec)
-                                                     ? ": sample import arrives in M2.7"
-                                                     : ": missing from samples/"));
+        const fs::path f = samples / fromUtf8(name);
+        if (!fs::exists(f, ec)) {
+            warnings_.push_back(name + ": missing from samples/");
+            continue;
+        }
+        std::string why;
+        if (!decodeInto(name, f, why)) {
+            warnings_.push_back(name + ": " + why);
+        }
     }
-    syncSamples(*r.song);
     doc_.replaceSong(*r.song);
     slot_ = slot;
+    sync();
     markClean();
     for (const std::string& w : warnings_) {
         std::fprintf(stderr, "load %s: warning: %s\n", file(slot).string().c_str(), w.c_str());
@@ -135,39 +205,138 @@ ui::StoreResult ProjectSession::newProject()
     for (const engine::model::EditOp& op : engine::starterProjectEdits(*song)) {
         engine::model::apply(*song, op);
     }
-    syncSamples(*song);
+    cache_.clear();
     doc_.replaceSong(*song);
     slot_ = -1;
+    sync();
     markClean();
     return {true, "NEW PROJECT"};
 }
 
-// Gives every sample slot the audio its new name calls for. Slots whose name
-// does not change keep their audio (no needless regeneration or engine traffic).
-void ProjectSession::syncSamples(const Song& target)
+bool ProjectSession::decodeInto(const std::string& name, const fs::path& file, std::string& error)
 {
-    const Song& current = doc_.song();
-    for (int i = 0; i < engine::model::kSampleSlots; ++i) {
-        const std::string_view want = slotName(target.samples[static_cast<std::size_t>(i)]);
-        const std::string_view have = slotName(current.samples[static_cast<std::size_t>(i)]);
-        if (want == have && (want.empty() || library_.get(i) != nullptr)) {
-            continue;
+    std::vector<std::uint8_t> bytes;
+    if (!platform::readFile(file, bytes, error)) {
+        return false;
+    }
+    engine::DecodeResult d = engine::decodeWav(bytes, name);
+    if (!d.sample) {
+        error = d.error;
+        return false;
+    }
+    cache_[name] = Cached{d.sample, file};
+    return true;
+}
+
+// The audio a slot name calls for, or null.
+std::shared_ptr<const engine::SampleData> ProjectSession::resolve(const std::string& name)
+{
+    if (name.empty()) {
+        return nullptr;
+    }
+    if (const auto it = cache_.find(name); it != cache_.end()) {
+        return it->second.data;
+    }
+    if (name.starts_with(engine::kKitPrefix)) {
+        auto data = engine::makeKitSound(name, sampleRate_);
+        if (data) {
+            cache_[name] = Cached{data, {}};
         }
-        std::shared_ptr<const engine::SampleData> data;
-        if (want.starts_with(engine::kKitPrefix)) {
-            data = engine::makeKitSound(want, sampleRate_);
-            if (!data) {
-                warnings_.push_back(std::string(want) + ": not a starter kit sound");
-            }
-        }
-        if (data == nullptr && library_.get(i) == nullptr) {
-            continue;
-        }
-        if (!library_.assign(i, std::move(data))) {
-            library_.collect();
-            warnings_.push_back("sample slot " + hexLabel(i) + " is busy; reload to retry");
+        return data;
+    }
+    if (slot_ >= 0) { // a name typed or pasted in: try the project's samples/ folder
+        std::error_code ec;
+        const fs::path f = folder(slot_) / "samples" / fromUtf8(name);
+        std::string why;
+        if (fs::exists(f, ec) && decodeInto(name, f, why)) {
+            return cache_[name].data;
         }
     }
+    return nullptr;
+}
+
+void ProjectSession::sync()
+{
+    const auto& slots = doc_.song().samples;
+    for (int i = 0; i < engine::model::kSampleSlots; ++i) {
+        const std::string want(slotName(slots[static_cast<std::size_t>(i)]));
+        std::string& have = synced_[static_cast<std::size_t>(i)];
+        if (want == have) {
+            continue;
+        }
+        if (!library_.assign(i, resolve(want))) {
+            library_.collect(); // too many swaps in flight: this slot catches up next frame
+            continue;
+        }
+        have = want;
+    }
+}
+
+std::string ProjectSession::samplesFolder() const { return toUtf8(samplesFolder_); }
+
+bool ProjectSession::listFolder(const std::string& folder, std::vector<ui::FileEntry>& out) const
+{
+    out.clear();
+    std::error_code ec;
+    fs::directory_iterator it(fromUtf8(folder), fs::directory_options::skip_permission_denied, ec);
+    if (ec) {
+        return false;
+    }
+    constexpr std::size_t kMaxEntries = 2000;
+    for (const fs::directory_entry& e : it) {
+        if (out.size() >= kMaxEntries) {
+            break;
+        }
+        std::error_code e2;
+        const std::string name = toUtf8(e.path().filename());
+        if (name.empty() || name[0] == '.' || name[0] == '$') {
+            continue; // hidden and system entries
+        }
+        if (e.is_directory(e2)) {
+            out.push_back({name, true, 0});
+        } else if (e.is_regular_file(e2) && isWav(e.path())) {
+            out.push_back({name, false, e.file_size(e2)});
+        }
+    }
+    std::sort(out.begin(), out.end(), [](const ui::FileEntry& a, const ui::FileEntry& b) {
+        if (a.folder != b.folder) {
+            return a.folder;
+        }
+        return lower(a.name) < lower(b.name);
+    });
+    return true;
+}
+
+ui::StoreResult ProjectSession::importSample(const std::string& folder, const std::string& file, int slot)
+{
+    if (slot < 0 || slot >= engine::model::kSampleSlots) {
+        return {false, "NO SUCH SAMPLE SLOT"};
+    }
+    const fs::path source = fromUtf8(folder) / fromUtf8(file);
+
+    // The slot's name: the file name, made unique if another file already uses it.
+    const std::string base = fitName(file);
+    std::string name = base;
+    for (int n = 2;; ++n) {
+        const auto it = cache_.find(name);
+        std::error_code ec;
+        if (it == cache_.end() || (!it->second.source.empty() && fs::equivalent(it->second.source, source, ec))) {
+            break;
+        }
+        const std::size_t dot = base.rfind('.');
+        const std::string suffix = "~" + std::to_string(n);
+        name = fitName(dot == std::string::npos ? base + suffix : base.substr(0, dot) + suffix + base.substr(dot));
+    }
+    std::string error;
+    if (!decodeInto(name, source, error)) {
+        std::fprintf(stderr, "import %s: %s\n", toUtf8(source).c_str(), error.c_str());
+        return {false, screenText("CANNOT IMPORT: " + error)};
+    }
+    for (const engine::model::EditOp& op : engine::model::setSampleFile(doc_.song(), slot, name)) {
+        doc_.edit(op);
+    }
+    sync();
+    return {true, screenText("IMPORTED " + name + " TO SLOT " + hexLabel(slot))};
 }
 
 } // namespace tracker::app

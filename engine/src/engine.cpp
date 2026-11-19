@@ -20,6 +20,12 @@ Engine::Engine(int sampleRate)
       sequencer_(sampleRate_)
 {
     gainStep_ = kToneAmplitude / (kFadeSeconds * static_cast<float>(sampleRate_));
+    // Nothing is sounding until the audio thread says otherwise (0 would read as note C-0).
+    for (std::size_t i = 0; i < trackInfo_.size(); ++i) {
+        trackInfo_[i].store((std::uint32_t{model::kEmpty} << 16) | (std::uint32_t{model::kEmpty} << 8) | model::kEmpty,
+                            std::memory_order_relaxed);
+        chainInfo_[i].store(model::kEmpty, std::memory_order_relaxed);
+    }
 }
 
 void Engine::applySampleSwaps() noexcept

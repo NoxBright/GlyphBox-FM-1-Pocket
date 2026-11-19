@@ -64,6 +64,17 @@ add_test(NAME golden_audio
 set_tests_properties(golden_audio_fixture PROPERTIES FIXTURES_SETUP demo_trk)
 set_tests_properties(golden_audio_render PROPERTIES FIXTURES_REQUIRED demo_trk FIXTURES_SETUP demo_wav)
 set_tests_properties(golden_audio PROPERTIES FIXTURES_REQUIRED demo_wav)
+# tracker-render reads imported samples from the project's samples/ folder (M2.7).
+add_test(NAME render_samples_fixture
+         COMMAND tracker_golden_audio --write-sample-project ${TRACKER_AUDIO_OUT}/sample_project)
+add_test(NAME render_samples
+         COMMAND tracker_render ${TRACKER_AUDIO_OUT}/sample_project/project.trk ${TRACKER_AUDIO_OUT}/sample_project.wav
+                 --seconds 0.5)
+add_test(NAME render_samples_sound
+         COMMAND tracker_golden_audio --expect-sound ${TRACKER_AUDIO_OUT}/sample_project.wav)
+set_tests_properties(render_samples_fixture PROPERTIES FIXTURES_SETUP sample_trk)
+set_tests_properties(render_samples PROPERTIES FIXTURES_REQUIRED sample_trk FIXTURES_SETUP sample_wav)
+set_tests_properties(render_samples_sound PROPERTIES FIXTURES_REQUIRED sample_wav)
 
 # --- Structural checks -----------------------------------------------------
 find_package(Python3 COMPONENTS Interpreter)

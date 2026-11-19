@@ -44,6 +44,16 @@ std::filesystem::path userDataDir()
     return out;
 }
 
+std::filesystem::path homeDir()
+{
+    const char* path = SDL_GetUserFolder(SDL_FOLDER_HOME); // owned by SDL
+    if (path == nullptr) {
+        return {};
+    }
+    const std::string utf8(path);
+    return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
+}
+
 std::uint64_t nowNs() noexcept { return SDL_GetTicksNS(); }
 
 void sleepNs(std::uint64_t ns) noexcept { SDL_DelayPrecise(ns); }

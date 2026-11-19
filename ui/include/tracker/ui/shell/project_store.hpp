@@ -4,13 +4,22 @@
 // The app implements it with project folders on disk; tests use a fake.
 // Until the file browser (M2.7), projects live in numbered slots.
 
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace tracker::ui {
 
 struct StoreResult {
     bool ok = false;
     std::string message; // one line for the screen, upper case, at most 39 characters
+};
+
+// One line of the File screen (M2.7).
+struct FileEntry {
+    std::string name;   // UTF-8
+    bool folder = false;
+    std::uint64_t bytes = 0;
 };
 
 class ProjectStore {
@@ -28,6 +37,19 @@ public:
     virtual bool modified() const = 0;
     // The slot the open project was loaded from or saved to; -1 if none yet.
     virtual int currentSlot() const = 0;
+
+    // Sample import (M2.7). Folders are UTF-8 paths.
+    // Where the File screen opens.
+    virtual std::string samplesFolder() const { return {}; }
+    // Sub-folders first, then WAV files, each sorted by name. False if unreadable.
+    virtual bool listFolder(const std::string& /*folder*/, std::vector<FileEntry>& /*out*/) const { return false; }
+    // Decodes `file` in `folder` and puts it in sample slot `slot` (the slot is
+    // renamed through the document, so undo covers it). The file is copied into
+    // the project's samples/ folder when the project is saved.
+    virtual StoreResult importSample(const std::string& /*folder*/, const std::string& /*file*/, int /*slot*/)
+    {
+        return {false, "NO STORAGE"};
+    }
 };
 
 } // namespace tracker::ui
