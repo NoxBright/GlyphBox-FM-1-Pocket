@@ -4,6 +4,7 @@
 // actions to the current one and draws the frame around it.
 
 #include "tracker/engine/document.hpp"
+#include "tracker/engine/sample/sample_library.hpp"
 #include "tracker/ui/framebuffer.hpp"
 #include "tracker/ui/input/pad_grammar.hpp"
 #include "tracker/ui/shell/telemetry.hpp"
@@ -17,6 +18,7 @@ struct ScreenContext {
     engine::Document& doc;
     Transport& transport;
     const Telemetry& telemetry;
+    const engine::SampleLibrary* samples = nullptr; // read-only: names, lengths, waveforms
 };
 
 class Screen {

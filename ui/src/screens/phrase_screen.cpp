@@ -105,6 +105,15 @@ void PhraseScreen::open(int phrase, int track) noexcept
     track_ = std::clamp(track, 0, kTrackCount - 1);
 }
 
+namespace {
+std::uint8_t instrumentFor(const Phrase& p, int row, std::uint8_t fallback) noexcept;
+}
+
+std::uint8_t PhraseScreen::instrumentAtCursor(const Song& song) const noexcept
+{
+    return instrumentFor(song.phrases[static_cast<std::size_t>(phrase_)], row_, lastInstrument_);
+}
+
 void PhraseScreen::remember(const PhraseStep& s) noexcept
 {
     if (s.note < kNoteCount) {

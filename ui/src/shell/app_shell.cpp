@@ -50,11 +50,24 @@ AppShell::AppShell()
     auto phrase = std::make_unique<PhraseScreen>();
     phrase_ = phrase.get();
     screens_[Phrase] = std::move(phrase);
-    screens_[Instrument] = std::make_unique<PlaceholderScreen>("INSTRUMENT", "M1.6C");
+    auto instrument = std::make_unique<InstrumentScreen>();
+    instrument_ = instrument.get();
+    screens_[Instrument] = std::move(instrument);
+    project_ = std::make_unique<ProjectScreen>();
     screens_[Table] = std::make_unique<PlaceholderScreen>("TABLE", "M2.2");
 }
 
-void AppShell::setScreen(int id) noexcept { current_ = std::clamp(id, 0, ScreenCount - 1); }
+void AppShell::setScreen(int id) noexcept { current_ = id == Project ? Project : std::clamp(id, 0, ScreenCount - 1); }
+
+Screen& AppShell::active() noexcept
+{
+    return current_ == Project ? *project_ : *screens_[static_cast<std::size_t>(current_)];
+}
+
+const Screen& AppShell::active() const noexcept
+{
+    return current_ == Project ? *project_ : *screens_[static_cast<std::size_t>(current_)];
+}
 
 // Moving right follows the cursor (LSDJ-style): a song cell opens its chain on
 // that track; a chain step opens its phrase, previewing on the chain's track.
@@ -68,8 +81,12 @@ void AppShell::navigateRight(const ScreenContext& ctx) noexcept
     } else if (current_ == Chain) {
         const std::uint8_t phrase = chain_->phraseAtCursor(song);
         phrase_->open(phrase < engine::model::kPhraseCount ? phrase : phrase_->phrase(), chain_->currentTrack());
+    } else if (current_ == Phrase) {
+        const std::uint8_t inst = phrase_->instrumentAtCursor(song);
+        instrument_->open(inst < engine::model::kInstrumentCount ? inst : instrument_->instrument(),
+                          phrase_->currentTrack());
     }
-    setScreen(current_ + 1);
+    setScreen(std::min(current_ + 1, ScreenCount - 1)); // the main row ends at Table: never step into Project
 }
 
 void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ctx)
@@ -80,21 +97,27 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
         last_ = a.type;
         switch (a.type) {
         case ActionType::NavScreen:
-            if (a.dir == Direction::Left) {
+            if (current_ == Project) {
+                if (a.dir == Direction::Down) {
+                    setScreen(Chain); // back under it
+                }
+            } else if (a.dir == Direction::Left) {
                 setScreen(current_ - 1);
             } else if (a.dir == Direction::Right) {
                 navigateRight(ctx);
+            } else if (a.dir == Direction::Up && current_ == Chain) {
+                setScreen(Project);
             }
-            // Up/Down: the screens above and below arrive with them (Project, Groove, Rack, ...).
+            // Other Up/Down neighbours (File, Groove, Rack, Wave) arrive with their screens.
             break;
         case ActionType::PlayStop:
-            if (ctx.telemetry.anyPlaying()) {
-                ctx.transport.stop();
+            if (ctx.telemetry.anySound()) {
+                ctx.transport.stop(); // also ends an instrument preview that is still ringing
             } else {
-                screens_[static_cast<std::size_t>(current_)]->play(ctx);
+                active().play(ctx);
             }
             break;
-        default: screens_[static_cast<std::size_t>(current_)]->handle(a, ctx); break;
+        default: active().handle(a, ctx); break;
         }
     }
 }
@@ -102,14 +125,15 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
 void AppShell::draw(Framebuffer& fb, const ScreenContext& ctx) const
 {
     PanelState panels;
-    panels.map = MiniMap{kMainRow, current_, kAbove[current_], kBelow[current_]};
-    panels.currentTrack = screens_[static_cast<std::size_t>(current_)]->currentTrack();
+    const int column = mapColumn();
+    panels.map = MiniMap{kMainRow, column, kAbove[column], kBelow[column], current_ == Project ? -1 : 0};
+    panels.currentTrack = active().currentTrack();
     panels.tempo = ctx.doc.song().project.tempo;
     panels.telemetry = &ctx.telemetry;
     panels.held = held_;
     panels.lastAction = hasLast_ ? actionShortName(last_) : std::string_view{};
     drawFrame(fb, panels);
-    screens_[static_cast<std::size_t>(current_)]->draw(fb, ctx);
+    active().draw(fb, ctx);
 }
 
 } // namespace tracker::ui

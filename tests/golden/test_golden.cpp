@@ -11,6 +11,7 @@
 // A failing case writes <name>.actual.png into the build folder.
 
 #include "tracker/engine/document.hpp"
+#include "tracker/engine/sample/sample_library.hpp"
 #include "tracker/engine/sample/starter_kit.hpp"
 #include "tracker/ui/shell/app_shell.hpp"
 #include "tracker/ui/framebuffer.hpp"
@@ -42,7 +43,7 @@ using namespace tracker::ui;
 
 namespace {
 
-enum class Start { Phrase, Song, LayoutTest };
+enum class Start { Phrase, Song, Instrument, Project, LayoutTest };
 
 struct Case {
     const char* name;
@@ -58,6 +59,9 @@ constexpr Case kCases[] = {
     {"song_new_project", Start::Song, nullptr},
     {"chain_edit", Start::Song, "chain_edit.log"},
     {"song_arrangement", Start::Song, "song_arrangement.log"},
+    {"instrument_kick", Start::Instrument, nullptr},
+    {"instrument_bass", Start::Instrument, "instrument_bass.log"},
+    {"project_edit", Start::Project, "project_edit.log"},
 };
 
 // Playback requests are ignored: golden screens are about what is drawn.
@@ -128,12 +132,20 @@ Framebuffer render(const Case& c)
     for (const engine::model::EditOp& op : engine::starterProjectEdits(doc.song())) {
         REQUIRE(doc.edit(op));
     }
+    engine::SampleLibrary library; // the starter kit, for the Instrument screen's waveform
+    const auto kit = engine::makeStarterKit();
+    for (std::size_t i = 0; i < kit.size(); ++i) {
+        library.assign(static_cast<int>(i), kit[i]);
+    }
     NullTransport transport;
     const Telemetry telemetry; // stopped, no audio: deterministic panels
-    ScreenContext ctx{doc, transport, telemetry};
+    ScreenContext ctx{doc, transport, telemetry, &library};
     PadGrammar grammar;
     AppShell shell;
-    shell.setScreen(c.start == Start::Song ? AppShell::Song : AppShell::Phrase);
+    shell.setScreen(c.start == Start::Song         ? AppShell::Song
+                    : c.start == Start::Instrument ? AppShell::Instrument
+                    : c.start == Start::Project    ? AppShell::Project
+                                                   : AppShell::Phrase);
     const std::uint32_t frames = log.length() > 0 ? log.length() : 1;
     for (std::uint32_t f = 0; f < frames; ++f) {
         const PadBits held = log.at(f);

@@ -3,7 +3,7 @@
 An LSDJ‑inspired music tracker for desktop, played with a game controller.
 8 tracks · samples and chip‑style instruments · per‑track effect racks · 320×180 pixel display.
 
-**Status:** pre‑alpha. Milestone M0 (Foundation) complete; M1 (first playable) next. A new project opens on the **Phrase screen** with a built‑in starter kit (kick, snare, hat, bass, lead as instruments 00–04). Write phrases, put them in chains, arrange chains on the **Song** screen's 8 tracks, and play the whole song — all with a gamepad or the keyboard. The Instrument screen arrives in M1.6c, save/load in M1.7.
+**Status:** pre‑alpha. Milestone M0 (Foundation) complete; M1 (first playable) next. A new project opens on the **Phrase screen** with a built‑in starter kit (kick, snare, hat, bass, lead as instruments 00–04). Write phrases, put them in chains, arrange chains on the **Song** screen's 8 tracks, shape each sound on the **Instrument** screen (with a waveform view), set the tempo on the **Project** screen, and play the whole song — all with a gamepad or the keyboard. Save/load arrive in M1.7.
 
 ![Phrase screen](docs/images/m1.6a-phrase.png)
 
@@ -61,9 +61,10 @@ The executable is `build/<preset>/app/<Config>/tracker` (`.exe` on Windows).
 | B + A | clear the field |
 | B + D‑pad | jump (4 steps, or 16 song rows; left/right: first/last column) |
 | L / R | previous / next phrase or chain |
-| SELECT + Right | open what the cursor is on (song cell → chain → phrase) |
+| SELECT + Right | open what the cursor is on (song cell → chain → phrase → instrument) |
 | SELECT + Left | back |
-| START | play / stop: the song from the cursor row (Song), from the chain's row (Chain), or the phrase alone (Phrase) |
+| SELECT + Up / Down | Project screen (from Chain) / back |
+| START | play / stop: the song from the cursor row (Song), from the chain's row (Chain), the phrase alone (Phrase), or audition the instrument (Instrument) |
 
 The left panel shows which pad buttons are held and the last action.
 

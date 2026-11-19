@@ -51,6 +51,7 @@ struct MiniMap {
     int current = 0;           // index into mainRow
     char above = 0;
     char below = 0;
+    int level = 0;             // -1: on the screen above, 0: main row, 1: below
 };
 void drawMiniMap(Framebuffer& fb, int x, int y, const MiniMap& map) noexcept;
 

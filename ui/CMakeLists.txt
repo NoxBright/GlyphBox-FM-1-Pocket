@@ -8,7 +8,9 @@ add_library(tracker_ui STATIC
     src/palette.cpp
     src/png.cpp
     src/screens/chain_screen.cpp
+    src/screens/instrument_screen.cpp
     src/screens/phrase_screen.cpp
+    src/screens/project_screen.cpp
     src/screens/song_screen.cpp
     src/shell/app_shell.cpp
     src/shell/panels.cpp

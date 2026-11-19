@@ -47,6 +47,17 @@ struct Telemetry {
         }
         return false;
     }
+
+    // Playing, or a note still sounding (e.g. an instrument preview).
+    bool anySound() const noexcept
+    {
+        for (const TrackTelemetry& t : tracks) {
+            if (t.playing || t.note != engine::model::kEmpty) {
+                return true;
+            }
+        }
+        return false;
+    }
 };
 
 // Playback requests from the screens. The app implements it with engine
@@ -57,6 +68,8 @@ public:
     virtual void playSong(int row) = 0;
     virtual void playPhrase(int track, int phrase) = 0;
     virtual void stop() = 0;
+    // Audition one note of an instrument on a track, held until stop().
+    virtual void previewNote(int /*track*/, int /*instrument*/, int /*note*/) {}
 };
 
 } // namespace tracker::ui

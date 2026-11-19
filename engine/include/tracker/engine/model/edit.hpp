@@ -69,6 +69,14 @@ EditOp setInstrumentParam(const Song& s, int instrument, int param, std::uint8_t
 EditOp setRackEffect(const Song& s, int track, int slot, EffectType type) noexcept; // slot 1-8
 EditOp setRackParam(const Song& s, int track, int slot, int param, std::uint8_t value) noexcept; // slot 0-8
 EditOp setTempo(const Song& s, std::uint16_t bpm) noexcept;
+EditOp setProjectTranspose(const Song& s, std::int8_t semitones) noexcept;
+
+// Several bytes (1-8) of an instrument's parameter block at once, e.g. a
+// 16-bit sample point. `param` is the first byte's index (0-47).
+EditOp setInstrumentParams(const Song& s, int instrument, int param, std::span<const std::uint8_t> bytes) noexcept;
+
+// A whole instrument (type, name and all parameters), as several ops.
+std::vector<EditOp> setInstrument(const Song& s, int instrument, const Instrument& value);
 
 std::vector<EditOp> setInstrumentName(const Song& s, int instrument, std::string_view name);
 std::vector<EditOp> setSampleFile(const Song& s, int slot, std::string_view file);

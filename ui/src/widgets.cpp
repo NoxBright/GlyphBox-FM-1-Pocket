@@ -84,14 +84,16 @@ void drawMiniMap(Framebuffer& fb, int x, int y, const MiniMap& map) noexcept
 {
     const int colX = x + map.current * kGlyphW;
     if (map.above) {
-        drawGlyph(fb, colX, y, static_cast<std::uint8_t>(map.above), Colour::Label);
+        drawGlyph(fb, colX, y, static_cast<std::uint8_t>(map.above), map.level < 0 ? Colour::Title : Colour::Label);
     }
     for (int i = 0; i < static_cast<int>(map.mainRow.size()); ++i) {
         const auto code = static_cast<std::uint8_t>(map.mainRow[static_cast<std::size_t>(i)]);
-        drawGlyph(fb, x + i * kGlyphW, y + kGlyphH, code, i == map.current ? Colour::Title : Colour::Label);
+        const bool here = i == map.current && map.level == 0;
+        drawGlyph(fb, x + i * kGlyphW, y + kGlyphH, code, here ? Colour::Title : Colour::Label);
     }
     if (map.below) {
-        drawGlyph(fb, colX, y + 2 * kGlyphH, static_cast<std::uint8_t>(map.below), Colour::Label);
+        drawGlyph(fb, colX, y + 2 * kGlyphH, static_cast<std::uint8_t>(map.below),
+                  map.level > 0 ? Colour::Title : Colour::Label);
     }
 }
 

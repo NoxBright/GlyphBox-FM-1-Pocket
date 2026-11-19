@@ -81,7 +81,21 @@ void Engine::applyCommands() noexcept
         case Command::Type::PlayPhrase:
             sequencer_.playPhrase(*mirror_, c.track, static_cast<int>(c.value));
             break;
-        case Command::Type::Stop: sequencer_.stop(); break;
+        case Command::Type::PreviewNote: {
+            StepEvent e;
+            e.track = c.track;
+            e.action = StepEvent::NoteAction::NoteOn;
+            e.note = static_cast<std::uint8_t>(std::clamp(static_cast<int>(c.value), 0, model::kNoteCount - 1));
+            e.instrument = c.instrument;
+            handleEvent(e); // starts at the beginning of this block
+            break;
+        }
+        case Command::Type::Stop:
+            sequencer_.stop();
+            for (TrackVoices& tv : voices_) {
+                tv.main.release(); // also ends previews, which the sequencer does not own
+            }
+            break;
         }
     }
 }

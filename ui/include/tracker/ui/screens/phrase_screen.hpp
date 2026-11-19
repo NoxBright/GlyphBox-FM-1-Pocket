@@ -38,6 +38,9 @@ public:
     // Context from the Chain screen: which phrase, and the track it plays on.
     void open(int phrase, int track) noexcept;
 
+    // The instrument the cursor's step plays: its own, or the nearest set above it.
+    std::uint8_t instrumentAtCursor(const engine::model::Song& song) const noexcept;
+
 private:
     void insert(ScreenContext& ctx);
     void change(ScreenContext& ctx, int delta);

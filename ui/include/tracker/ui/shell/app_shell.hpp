@@ -8,6 +8,8 @@
 #include "tracker/common/pad.hpp"
 #include "tracker/ui/input/pad_grammar.hpp"
 #include "tracker/ui/screens/chain_screen.hpp"
+#include "tracker/ui/screens/instrument_screen.hpp"
+#include "tracker/ui/screens/project_screen.hpp"
 #include "tracker/ui/screens/phrase_screen.hpp"
 #include "tracker/ui/screens/song_screen.hpp"
 #include "tracker/ui/shell/screen.hpp"
@@ -19,8 +21,8 @@ namespace tracker::ui {
 
 class AppShell {
 public:
-    // Main row of the screen map.
-    enum ScreenId : int { Song = 0, Chain, Phrase, Instrument, Table, ScreenCount };
+    // Main row of the screen map, then the screens above/below it.
+    enum ScreenId : int { Song = 0, Chain, Phrase, Instrument, Table, ScreenCount, Project = ScreenCount };
 
     AppShell();
 
@@ -33,14 +35,21 @@ public:
     SongScreen& songScreen() noexcept { return *song_; }
     ChainScreen& chainScreen() noexcept { return *chain_; }
     PhraseScreen& phraseScreen() noexcept { return *phrase_; }
+    InstrumentScreen& instrumentScreen() noexcept { return *instrument_; }
+    ProjectScreen& projectScreen() noexcept { return *project_; }
 
 private:
     std::array<std::unique_ptr<Screen>, ScreenCount> screens_;
     void navigateRight(const ScreenContext& ctx) noexcept;
+    Screen& active() noexcept;
+    const Screen& active() const noexcept;
+    int mapColumn() const noexcept { return current_ == Project ? Chain : current_; }
 
     SongScreen* song_ = nullptr;
     ChainScreen* chain_ = nullptr;
     PhraseScreen* phrase_ = nullptr;
+    InstrumentScreen* instrument_ = nullptr;
+    std::unique_ptr<ProjectScreen> project_;
     int current_ = Phrase;
     PadBits held_ = 0;
     bool hasLast_ = false;

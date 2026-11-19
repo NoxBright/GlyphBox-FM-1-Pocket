@@ -199,6 +199,34 @@ EditOp setTempo(const Song& s, std::uint16_t bpm) noexcept
     return editValue(s, kProject + offsetof(ProjectSettings, tempo), bpm);
 }
 
+EditOp setProjectTranspose(const Song& s, std::int8_t semitones) noexcept
+{
+    return editValue(s, kProject + offsetof(ProjectSettings, transpose), semitones);
+}
+
+EditOp setInstrumentParams(const Song& s, int instrument, int param, std::span<const std::uint8_t> bytes) noexcept
+{
+    const int count = static_cast<int>(Instrument{}.params.size());
+    if (!inRange(instrument, kInstrumentCount) || param < 0 || bytes.empty() ||
+        param + static_cast<int>(bytes.size()) > count) {
+        return none();
+    }
+    return makeEdit(s,
+                    at(kInstruments, instrument, sizeof(Instrument)) + offsetof(Instrument, params) +
+                        static_cast<std::uint32_t>(param),
+                    bytes);
+}
+
+std::vector<EditOp> setInstrument(const Song& s, int instrument, const Instrument& value)
+{
+    if (!inRange(instrument, kInstrumentCount)) {
+        return {};
+    }
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(&value);
+    return makeEdits(s, at(kInstruments, instrument, sizeof(Instrument)),
+                     std::span<const std::uint8_t>(bytes, sizeof(Instrument)));
+}
+
 std::vector<EditOp> setInstrumentName(const Song& s, int instrument, std::string_view name)
 {
     if (!inRange(instrument, kInstrumentCount)) {

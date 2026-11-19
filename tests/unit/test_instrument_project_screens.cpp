@@ -1,0 +1,279 @@
+// M1.6c: Instrument and Project screens, instrument previews.
+
+#include "tracker/engine/document.hpp"
+#include "tracker/engine/engine.hpp"
+#include "tracker/engine/model/edit.hpp"
+#include "tracker/engine/realtime.hpp"
+#include "tracker/engine/sample/sample_library.hpp"
+#include "tracker/engine/sample/sample_params.hpp"
+#include "tracker/engine/sample/starter_kit.hpp"
+#include "tracker/ui/framebuffer.hpp"
+#include "tracker/ui/shell/app_shell.hpp"
+
+#include <doctest.h>
+
+#include <algorithm>
+#include <memory>
+#include <tuple>
+#include <vector>
+
+using namespace tracker;
+using namespace tracker::ui;
+using namespace tracker::engine::model;
+using engine::LoopMode;
+using engine::readSampleParams;
+
+namespace {
+
+struct Recorder : Transport {
+    std::vector<int> songs;
+    std::vector<std::tuple<int, int, int>> previews; // track, instrument, note
+    int stops = 0;
+    void playSong(int row) override { songs.push_back(row); }
+    void playPhrase(int, int) override {}
+    void stop() override { ++stops; }
+    void previewNote(int track, int instrument, int note) override { previews.emplace_back(track, instrument, note); }
+};
+
+struct Rig {
+    engine::Document doc;
+    engine::SampleLibrary library;
+    Recorder transport;
+    Telemetry telemetry;
+    ScreenContext ctx{doc, transport, telemetry, &library};
+    AppShell shell;
+
+    explicit Rig(int screen)
+    {
+        const auto kit = engine::makeStarterKit();
+        for (std::size_t i = 0; i < kit.size(); ++i) {
+            library.assign(static_cast<int>(i), kit[i]);
+        }
+        for (const EditOp& op : engine::starterProjectEdits(doc.song())) {
+            REQUIRE(doc.edit(op));
+        }
+        shell.setScreen(screen);
+    }
+
+    void act(ActionType type, Direction dir = Direction::Up, int times = 1)
+    {
+        for (int i = 0; i < times; ++i) {
+            ActionList l;
+            l.push({type, dir});
+            shell.update(l, 0, ctx);
+        }
+    }
+    void move(Direction d, int times = 1) { act(ActionType::Move, d, times); }
+    void value(Direction d, int times = 1) { act(ActionType::ValueChange, d, times); }
+    void field(int f)
+    {
+        act(ActionType::PageJump, Direction::Up);
+        move(Direction::Down, f);
+    }
+
+    engine::SampleParams params(int inst) const { return readSampleParams(doc.song().instruments[static_cast<std::size_t>(inst)]); }
+};
+
+} // namespace
+
+// --- Instrument ----------------------------------------------------------------------
+
+TEST_CASE("instrument: volume, root, fine and slot change with the usual steps")
+{
+    Rig r(AppShell::Instrument);
+    InstrumentScreen& s = r.shell.instrumentScreen();
+    CHECK(s.instrument() == 0);
+
+    r.field(InstrumentScreen::Volume);
+    r.value(Direction::Up); // C0 + 10
+    CHECK(r.params(0).volume == 0xD0);
+    r.act(ActionType::Cut); // back to the default
+    CHECK(r.params(0).volume == 0xC0);
+
+    r.field(InstrumentScreen::Root);
+    r.value(Direction::Down); // an octave down
+    CHECK(r.params(0).rootNote == 36);
+    r.value(Direction::Right);
+    CHECK(r.params(0).rootNote == 37);
+
+    r.field(InstrumentScreen::Fine);
+    r.value(Direction::Left, 3);
+    CHECK(r.params(0).fineTune == -3);
+
+    r.field(InstrumentScreen::Sample);
+    r.value(Direction::Right, 2);
+    CHECK(r.params(0).sampleSlot == 2);
+    r.value(Direction::Up, 20);
+    CHECK(r.params(0).sampleSlot == 0x7F);
+}
+
+TEST_CASE("instrument: start, end and loop start move in 1/256 and 1/16 steps")
+{
+    Rig r(AppShell::Instrument);
+    r.field(InstrumentScreen::Start);
+    r.value(Direction::Right);
+    CHECK(r.params(0).start == 0x0100);
+    r.value(Direction::Up);
+    CHECK(r.params(0).start == 0x1100);
+    r.field(InstrumentScreen::End);
+    r.value(Direction::Down, 2);
+    CHECK(r.params(0).end == 0xFFFF - 0x2000);
+    r.value(Direction::Up, 10);
+    CHECK(r.params(0).end == 0xFFFF); // clamped
+    r.field(InstrumentScreen::Loop);
+    r.value(Direction::Right);
+    CHECK(r.params(0).loop == LoopMode::Forward);
+    r.value(Direction::Left);
+    CHECK(r.params(0).loop == LoopMode::Off);
+}
+
+TEST_CASE("instrument: NONE becomes SAMPLE with A, and switching back keeps the settings")
+{
+    Rig r(AppShell::Instrument);
+    r.act(ActionType::NextItem, Direction::Up, 5); // instrument 05: NONE in a new project
+    CHECK(r.shell.instrumentScreen().instrument() == 5);
+    CHECK(r.doc.song().instruments[5].type == InstrumentType::None);
+    r.move(Direction::Down, 3); // only TYPE exists for NONE
+    CHECK(r.shell.instrumentScreen().field() == InstrumentScreen::Type);
+    r.act(ActionType::Confirm);
+    CHECK(r.doc.song().instruments[5].type == InstrumentType::Sample);
+    CHECK(r.params(5).volume == 0xC0);
+
+    r.field(InstrumentScreen::Volume);
+    r.value(Direction::Down);
+    r.field(InstrumentScreen::Type);
+    r.value(Direction::Right); // back to NONE
+    CHECK(r.doc.song().instruments[5].type == InstrumentType::None);
+    r.value(Direction::Right); // and SAMPLE again: the volume edit survived
+    CHECK(r.params(5).volume == 0xB0);
+}
+
+TEST_CASE("instrument: START auditions at the root note; START again stops a ringing preview")
+{
+    Rig r(AppShell::Instrument);
+    r.act(ActionType::NextItem, Direction::Up, 3); // BASS, root C-3
+    r.act(ActionType::PlayStop);
+    REQUIRE(r.transport.previews.size() == 1);
+    CHECK(r.transport.previews[0] == std::tuple<int, int, int>{0, 3, 36});
+
+    r.telemetry.tracks[0].note = 36; // the looping bass is still sounding
+    r.act(ActionType::PlayStop);
+    CHECK(r.transport.stops == 1);
+    CHECK(r.transport.previews.size() == 1);
+}
+
+TEST_CASE("moving right from a phrase opens the instrument of the cursor's step, on its track")
+{
+    Rig r(AppShell::Song);
+    r.move(Direction::Right, 2); // track 3
+    r.act(ActionType::Confirm);
+    r.act(ActionType::NavScreen, Direction::Right); // chain 00 on track 3
+    r.act(ActionType::Confirm);
+    r.act(ActionType::NavScreen, Direction::Right); // phrase 00
+    r.act(ActionType::Confirm);                     // C-4 with instrument 00
+    r.move(Direction::Right);
+    r.value(Direction::Right, 4); // instrument 04
+    r.act(ActionType::NavScreen, Direction::Right);
+    CHECK(r.shell.screen() == AppShell::Instrument);
+    CHECK(r.shell.instrumentScreen().instrument() == 4);
+    CHECK(r.shell.instrumentScreen().currentTrack() == 2);
+}
+
+TEST_CASE("the instrument screen draws the waveform and its markers")
+{
+    Rig r(AppShell::Instrument);
+    r.act(ActionType::NextItem, Direction::Up, 3); // BASS loops: all three markers
+    Framebuffer fb;
+    r.shell.draw(fb, r.ctx);
+    auto count = [&](Colour c) {
+        const auto px = fb.pixels();
+        return std::count(px.begin(), px.end(), index(c));
+    };
+    CHECK(count(Colour::Play) > 0);    // start marker
+    CHECK(count(Colour::Warn) > 0);    // end marker
+    CHECK(count(Colour::Accent2) > 0); // loop start marker
+    CHECK(std::all_of(fb.pixels().begin(), fb.pixels().end(), [](std::uint8_t i) { return i < kColourRoleCount; }));
+}
+
+// --- Project ----------------------------------------------------------------------------
+
+TEST_CASE("project: SELECT+Up from Chain, tempo and transpose, SELECT+Down back")
+{
+    Rig r(AppShell::Chain);
+    r.act(ActionType::NavScreen, Direction::Up);
+    CHECK(r.shell.screen() == AppShell::Project);
+    r.act(ActionType::NavScreen, Direction::Left); // no side neighbours: stays
+    CHECK(r.shell.screen() == AppShell::Project);
+
+    r.value(Direction::Up);
+    CHECK(r.doc.song().project.tempo == 138);
+    r.value(Direction::Left, 3);
+    CHECK(r.doc.song().project.tempo == 135);
+    r.value(Direction::Down, 20);
+    CHECK(r.doc.song().project.tempo == kMinTempo);
+    r.act(ActionType::Cut);
+    CHECK(r.doc.song().project.tempo == kDefaultTempo);
+
+    r.move(Direction::Down);
+    r.value(Direction::Down);
+    CHECK(r.doc.song().project.transpose == -12);
+
+    r.act(ActionType::NavScreen, Direction::Down);
+    CHECK(r.shell.screen() == AppShell::Chain);
+}
+
+TEST_CASE("the mini-map lights the Project letter above the main row")
+{
+    Rig r(AppShell::Chain);
+    Framebuffer onChain;
+    r.shell.draw(onChain, r.ctx);
+    r.act(ActionType::NavScreen, Direction::Up);
+    Framebuffer onProject;
+    r.shell.draw(onProject, r.ctx);
+    // Something in the left panel's mini-map changed colour.
+    CHECK_FALSE(std::equal(onChain.pixels().begin(), onChain.pixels().end(), onProject.pixels().begin()));
+}
+
+// --- Engine: note preview --------------------------------------------------------------
+
+TEST_CASE("engine: a preview note sounds the instrument until Stop releases it")
+{
+    auto e = std::make_unique<engine::Engine>(48000);
+    engine::Document doc(e.get());
+    engine::SampleLibrary lib(e.get());
+    const auto kit = engine::makeStarterKit();
+    for (std::size_t i = 0; i < kit.size(); ++i) {
+        lib.assign(static_cast<int>(i), kit[i]);
+    }
+    for (const EditOp& op : engine::starterProjectEdits(doc.song())) {
+        doc.edit(op);
+    }
+    std::vector<float> out(512 * 2);
+    e->process(out.data(), 512); // apply edits and samples
+
+    engine::Command c{engine::Command::Type::PreviewNote, 36.0f};
+    c.track = 1;
+    c.instrument = 3; // looping bass
+    REQUIRE(e->post(c));
+    const auto before = engine::rt::allocationsInRealtime();
+    float peak = 0.0f;
+    {
+        engine::rt::ScopedRealtime realtime;
+        for (int i = 0; i < 40; ++i) { // ~0.4 s: well past the sample's length, it loops
+            e->process(out.data(), 512);
+            for (float x : out) {
+                peak = std::max(peak, std::fabs(x));
+            }
+        }
+    }
+    CHECK(engine::rt::allocationsInRealtime() == before);
+    CHECK(peak > 0.05f);
+    CHECK(e->soundingNote(1) == 36);
+    CHECK_FALSE(e->playPosition(1).playing); // a preview is not sequencer playback
+
+    REQUIRE(e->post({engine::Command::Type::Stop}));
+    e->process(out.data(), 512);
+    e->process(out.data(), 512);
+    CHECK(e->soundingNote(1) == kEmpty);
+    CHECK(std::all_of(out.begin(), out.end(), [](float x) { return x == 0.0f; }));
+}

@@ -1,7 +1,7 @@
 // Tracker entry point.
-// M1.6a: a new project with the built-in starter kit opens on the Phrase screen.
-// Edit with a controller or keyboard; START previews the phrase through the
-// audio engine. Song, Chain and Instrument screens arrive in M1.6b/c.
+// M1.6: a new project with the built-in starter kit opens on the Phrase screen.
+// Song, Chain, Phrase, Instrument and Project screens, edited with a controller
+// or keyboard, played through the audio engine. Save/load arrive in M1.7.
 //
 // Options:
 //   --screen NAME       start on: phrase (default), song, or layout (diagnostic, no input)
@@ -183,6 +183,13 @@ public:
         engine_.post(c);
     }
     void stop() override { engine_.post({tracker::engine::Command::Type::Stop}); }
+    void previewNote(int track, int instrument, int note) override
+    {
+        tracker::engine::Command c{tracker::engine::Command::Type::PreviewNote, static_cast<float>(note)};
+        c.track = static_cast<std::uint8_t>(track);
+        c.instrument = static_cast<std::uint8_t>(instrument);
+        engine_.post(c);
+    }
 
 private:
     tracker::engine::Engine& engine_;
@@ -286,7 +293,7 @@ int main(int argc, char** argv)
     shell.setScreen(opts.screen == StartScreen::Song ? ui::AppShell::Song : ui::AppShell::Phrase);
     EngineTransport transport(*engine);
     ui::Telemetry telemetry;
-    ui::ScreenContext ctx{doc, transport, telemetry};
+    ui::ScreenContext ctx{doc, transport, telemetry, &library};
     engine::ScopeFrame scope;
     bool haveScope = false;
     ui::InputLog recording;
