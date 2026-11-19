@@ -20,6 +20,7 @@
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/model/song.hpp"
 #include "tracker/engine/sample/sample_data.hpp"
+#include "tracker/engine/sample/sample_voice.hpp"
 #include "tracker/engine/sequencer.hpp"
 #include "tracker/engine/spsc_queue.hpp"
 
@@ -68,6 +69,7 @@ public:
     static constexpr std::size_t kEditQueueCapacity = 4096;
     static constexpr int kSubBlock = 256; // frames per internal render chunk
     static constexpr int kMaxEventsPerSubBlock = 64; // 8 tracks x up to 3 ticks per chunk at 999 BPM, + 8 releases
+    static constexpr float kClipThreshold = 0.9f;    // safety clipper: unity below, soft curve to 1.0 above
 
     // Allocates the song mirror: construct on the UI thread, before audio starts.
     explicit Engine(int sampleRate);
@@ -113,7 +115,10 @@ private:
     void applySampleSwaps() noexcept;
     void applyCommands() noexcept;
     void publishPositions() noexcept;
-    void renderTone(float* out, int frames, float& peak) noexcept;
+    void renderSubBlock(float* out, int frames, float& peakL, float& peakR) noexcept;
+    void renderVoices(int from, int to) noexcept;
+    void handleEvent(const StepEvent& e) noexcept;
+    void renderTone(float* mix, int frames) noexcept;
     void captureScope(float mono) noexcept;
     static void raisePeak(std::atomic<std::uint32_t>& slot, float value) noexcept;
 
@@ -134,6 +139,24 @@ private:
     Sequencer sequencer_;
     std::array<StepEvent, kMaxEventsPerSubBlock> events_{};
     int lastEventCount_ = 0;
+    std::uint64_t framesRendered_ = 0; // sub-blocks are aligned to multiples of kSubBlock of this
+
+    // One playing voice and one fading tail per track (DESIGN.md §5.4).
+    struct TrackVoices {
+        SampleVoice main;
+        SampleVoice tail;
+        float instrumentGain = 1.0f; // volume of the instrument that started `main`
+        float stripLeft = 0.0f;      // current channel-strip gains, gliding to their targets
+        float stripRight = 0.0f;
+        float stripLeftStep = 0.0f;
+        float stripRightStep = 0.0f;
+        float stripLeftTarget = -1.0f; // -1: not yet set
+        float stripRightTarget = -1.0f;
+        bool soundedThisBlock = false; // any voice rendered during the current sub-block
+    };
+    std::array<TrackVoices, model::kTrackCount> voices_{};
+    std::array<std::array<float, kSubBlock * 2>, model::kTrackCount> trackBuffers_{};
+    std::array<float, kSubBlock * 2> mix_{};
     std::atomic<std::uint64_t> eventsTotal_{0};
     double phase_ = 0.0;          // 0..1
     double frequency_ = 440.0;

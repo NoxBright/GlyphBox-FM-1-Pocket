@@ -29,16 +29,25 @@ void SampleVoice::start(const SampleData* data, const SampleParams& p, std::uint
     outputRate_ = outputRate;
     position_ = static_cast<double>(start_);
     gain_ = gain;
+    gainTarget_ = gain;
+    gainStep_ = 0.0f;
     fade_ = 1.0f;
     fadeStep_ = 0.0f;
     active_ = true;
 }
 
-void SampleVoice::release() noexcept
+void SampleVoice::release(float seconds) noexcept
 {
     if (active_ && fadeStep_ == 0.0f) {
-        fadeStep_ = 1.0f / std::max(1.0f, kReleaseSeconds * static_cast<float>(outputRate_));
+        fadeStep_ = 1.0f / std::max(1.0f, seconds * static_cast<float>(outputRate_));
     }
+}
+
+void SampleVoice::setGain(float gain) noexcept
+{
+    gainTarget_ = gain;
+    const float frames = std::max(1.0f, kGainGlideSeconds * static_cast<float>(outputRate_));
+    gainStep_ = std::fabs(gainTarget_ - gain_) / frames;
 }
 
 // Source frame `index`, mapped into the playable region: past the end it wraps
@@ -98,6 +107,10 @@ void SampleVoice::render(float* out, int frames) noexcept
             lr[1] = lr[0];
         }
 
+        if (gain_ != gainTarget_) {
+            gain_ = gain_ < gainTarget_ ? std::min(gain_ + gainStep_, gainTarget_)
+                                        : std::max(gain_ - gainStep_, gainTarget_);
+        }
         const float g = gain_ * fade_;
         out[2 * i] += lr[0] * g;
         out[2 * i + 1] += lr[1] * g;

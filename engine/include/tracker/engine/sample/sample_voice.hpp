@@ -10,7 +10,9 @@
 //   out unchanged.
 // - Region: plays from the start point to the end point. With a forward loop
 //   it then repeats loop start .. end until released; without, it stops.
-// - release() fades out over 2 ms (longer release tails arrive in M1.5).
+// - release(seconds) fades out linearly (default 5 ms: just enough to avoid a
+//   click). Instrument envelopes with longer releases arrive in M3.1.
+// - setGain() glides to a new level over 5 ms, so volume changes never zipper.
 //
 // Real-time safe: start(), release() and render() never allocate or lock.
 
@@ -23,7 +25,8 @@ namespace tracker::engine {
 
 class SampleVoice {
 public:
-    static constexpr float kReleaseSeconds = 0.002f;
+    static constexpr float kReleaseSeconds = 0.005f;
+    static constexpr float kGainGlideSeconds = 0.005f;
     static constexpr double kMaxIncrement = 32.0; // source frames per output frame
 
     // Starts `note` (0-119). `gain` is the linear amplitude (see volumeGain()).
@@ -31,7 +34,9 @@ public:
     void start(const SampleData* data, const SampleParams& params, std::uint8_t note, float gain,
                int outputRate) noexcept;
 
-    void release() noexcept;
+    void release(float seconds = kReleaseSeconds) noexcept;
+    void setGain(float gain) noexcept;
+    bool releasing() const noexcept { return fadeStep_ > 0.0f; }
     void stop() noexcept { active_ = false; }
     bool active() const noexcept { return active_; }
 
@@ -53,6 +58,8 @@ private:
     std::uint32_t end_ = 0;
     std::uint32_t loopStart_ = 0;
     float gain_ = 1.0f;
+    float gainTarget_ = 1.0f;
+    float gainStep_ = 0.0f;   // per frame while gliding
     float fade_ = 1.0f;       // 1 while held, ramps to 0 after release()
     float fadeStep_ = 0.0f;
     int outputRate_ = 48000;

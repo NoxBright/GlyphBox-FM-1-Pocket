@@ -1,5 +1,7 @@
 #include "tracker/engine/engine.hpp"
 
+#include "tracker/engine/sample/sample_params.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -141,22 +143,193 @@ void Engine::process(float* out, int frames) noexcept
     }
     applyCommands();
 
-    // Fixed sub-blocks: the sequencer's event buffer can never overflow, and
-    // the result does not depend on the device's buffer size.
-    float peak = 0.0f;
+    // Sub-blocks of at most kSubBlock frames, aligned to absolute time: their
+    // boundaries are the same whatever the device's buffer size, so the output
+    // is too, and the sequencer's fixed event buffer can never overflow.
+    float peakL = 0.0f;
+    float peakR = 0.0f;
     for (int done = 0; done < frames;) {
-        const int n = std::min(kSubBlock, frames - done);
-        lastEventCount_ = sequencer_.advance(*mirror_, n, events_);
-        eventsTotal_.fetch_add(static_cast<std::uint64_t>(lastEventCount_), std::memory_order_relaxed);
-        renderTone(out + static_cast<std::ptrdiff_t>(done) * 2, n, peak);
+        const int intoBlock = static_cast<int>(framesRendered_ % kSubBlock);
+        const int n = std::min(kSubBlock - intoBlock, frames - done);
+        renderSubBlock(out + static_cast<std::ptrdiff_t>(done) * 2, n, peakL, peakR);
         done += n;
+        framesRendered_ += static_cast<std::uint64_t>(n);
     }
     publishPositions();
-    raisePeak(peakLeftBits_, peak);
-    raisePeak(peakRightBits_, peak);
+    raisePeak(peakLeftBits_, peakL);
+    raisePeak(peakRightBits_, peakR);
 }
 
-void Engine::renderTone(float* out, int frames, float& peak) noexcept
+// --- Voices -----------------------------------------------------------------------
+
+void Engine::handleEvent(const StepEvent& e) noexcept
+{
+    if (e.track >= model::kTrackCount) {
+        return;
+    }
+    TrackVoices& tv = voices_[e.track];
+    const float columnGain = e.hasVolume ? volumeGain(e.volume) : 1.0f;
+
+    switch (e.action) {
+    case StepEvent::NoteAction::NoteOn: {
+        // The old note becomes the tail and fades out: no click on retrigger.
+        if (tv.main.active()) {
+            tv.tail = tv.main;
+            tv.tail.release();
+        }
+        tv.main.stop();
+        if (e.instrument >= model::kInstrumentCount) {
+            break; // no instrument chosen yet: silence
+        }
+        const model::Instrument& inst = mirror_->instruments[e.instrument];
+        if (inst.type != model::InstrumentType::Sample) {
+            break; // other instrument types arrive in M3/M4
+        }
+        const SampleParams p = readSampleParams(inst);
+        const SampleData* data = p.sampleSlot < model::kSampleSlots ? samples_[p.sampleSlot] : nullptr;
+        tv.instrumentGain = volumeGain(p.volume);
+        tv.main.start(data, p, e.note, tv.instrumentGain * columnGain, sampleRate_);
+        break;
+    }
+    case StepEvent::NoteAction::NoteOff:
+        tv.main.release();
+        break;
+    case StepEvent::NoteAction::None:
+        if (e.hasVolume && tv.main.active()) {
+            tv.main.setGain(tv.instrumentGain * columnGain); // glides: no zipper
+        }
+        break;
+    }
+}
+
+void Engine::renderVoices(int from, int to) noexcept
+{
+    if (to <= from) {
+        return;
+    }
+    for (std::size_t t = 0; t < voices_.size(); ++t) {
+        TrackVoices& tv = voices_[t];
+        if (!tv.main.active() && !tv.tail.active()) {
+            continue;
+        }
+        tv.soundedThisBlock = true; // checked before rendering: a voice may finish inside
+        float* buf = trackBuffers_[t].data() + static_cast<std::ptrdiff_t>(from) * 2;
+        tv.main.render(buf, to - from);
+        tv.tail.render(buf, to - from);
+    }
+}
+
+namespace {
+
+// Channel-strip pan as a balance: centre (80) leaves both sides at unity,
+// 00 silences the right, FF silences the left.
+void panGains(std::uint8_t pan, float& left, float& right) noexcept
+{
+    if (pan <= 0x80) {
+        left = 1.0f;
+        right = static_cast<float>(pan) / 128.0f;
+    } else {
+        right = 1.0f;
+        left = static_cast<float>(0xFF - pan) / 127.0f;
+    }
+}
+
+// Unity below the threshold; above it a smooth curve that never exceeds 1.0.
+// A safety net, not a mastering limiter (that arrives with the master bus in M3.5).
+float safetyClip(float x) noexcept
+{
+    const float a = std::fabs(x);
+    if (a <= Engine::kClipThreshold) {
+        return x;
+    }
+    const float room = 1.0f - Engine::kClipThreshold;
+    const float shaped = Engine::kClipThreshold + room * std::tanh((a - Engine::kClipThreshold) / room);
+    return x < 0.0f ? -shaped : shaped;
+}
+
+void glide(float& value, float target, float step) noexcept
+{
+    if (value < target) {
+        value = std::min(value + step, target);
+    } else if (value > target) {
+        value = std::max(value - step, target);
+    }
+}
+
+} // namespace
+
+void Engine::renderSubBlock(float* out, int frames, float& peakL, float& peakR) noexcept
+{
+    lastEventCount_ = sequencer_.advance(*mirror_, frames, events_);
+    eventsTotal_.fetch_add(static_cast<std::uint64_t>(lastEventCount_), std::memory_order_relaxed);
+
+    for (std::size_t t = 0; t < voices_.size(); ++t) {
+        std::fill_n(trackBuffers_[t].begin(), frames * 2, 0.0f);
+        voices_[t].soundedThisBlock = false;
+    }
+
+    // Render voices up to each event, apply it, carry on: sample-accurate.
+    int pos = 0;
+    for (int i = 0; i < lastEventCount_; ++i) {
+        const StepEvent& e = events_[static_cast<std::size_t>(i)];
+        const int at = std::min(static_cast<int>(e.frame), frames);
+        renderVoices(pos, at);
+        pos = std::max(pos, at);
+        handleEvent(e);
+    }
+    renderVoices(pos, frames);
+
+    // Channel strips into the master bus.
+    std::fill_n(mix_.begin(), frames * 2, 0.0f);
+    for (std::size_t t = 0; t < voices_.size(); ++t) {
+        TrackVoices& tv = voices_[t];
+        const model::RackSlot& strip = mirror_->racks[t].strip;
+        float panL = 1.0f;
+        float panR = 1.0f;
+        panGains(strip.params[model::kStripPan], panL, panR);
+        const float vol = volumeGain(strip.params[model::kStripVolume]);
+        const float targetL = vol * panL;
+        const float targetR = vol * panR;
+        if (tv.stripLeftTarget < 0.0f) { // first block: start at the target, no ramp from silence
+            tv.stripLeft = targetL;
+            tv.stripRight = targetR;
+        }
+        if (targetL != tv.stripLeftTarget || targetR != tv.stripRightTarget) {
+            // Glide over one sub-block's worth of frames, at a fixed rate per frame.
+            tv.stripLeftStep = std::fabs(targetL - tv.stripLeft) / static_cast<float>(kSubBlock);
+            tv.stripRightStep = std::fabs(targetR - tv.stripRight) / static_cast<float>(kSubBlock);
+            tv.stripLeftTarget = targetL;
+            tv.stripRightTarget = targetR;
+        }
+        if (!tv.soundedThisBlock) {
+            tv.stripLeft = targetL; // silent this block: nothing to mix, and no glide needed
+            tv.stripRight = targetR;
+            continue;
+        }
+        const float* in = trackBuffers_[t].data();
+        for (int f = 0; f < frames; ++f) {
+            glide(tv.stripLeft, targetL, tv.stripLeftStep);
+            glide(tv.stripRight, targetR, tv.stripRightStep);
+            mix_[static_cast<std::size_t>(2 * f)] += in[2 * f] * tv.stripLeft;
+            mix_[static_cast<std::size_t>(2 * f + 1)] += in[2 * f + 1] * tv.stripRight;
+        }
+    }
+
+    renderTone(mix_.data(), frames);
+
+    for (int f = 0; f < frames; ++f) {
+        const float l = safetyClip(mix_[static_cast<std::size_t>(2 * f)]);
+        const float r = safetyClip(mix_[static_cast<std::size_t>(2 * f + 1)]);
+        out[2 * f] = l;
+        out[2 * f + 1] = r;
+        peakL = std::max(peakL, std::fabs(l));
+        peakR = std::max(peakR, std::fabs(r));
+        captureScope(0.5f * (l + r));
+    }
+}
+
+// The M0 test tone, added to the master bus.
+void Engine::renderTone(float* mix, int frames) noexcept
 {
     const double increment = frequency_ / static_cast<double>(sampleRate_);
     for (int i = 0; i < frames; ++i) {
@@ -175,10 +348,8 @@ void Engine::renderTone(float* out, int frames, float& peak) noexcept
             phase_ = 0.0; // restart at zero: the next fade-in starts cleanly
         }
 
-        out[2 * i] = s;
-        out[2 * i + 1] = s;
-        peak = std::max(peak, std::fabs(s));
-        captureScope(s / kToneAmplitude * 0.9f);
+        mix[2 * i] += s;
+        mix[2 * i + 1] += s;
     }
 }
 

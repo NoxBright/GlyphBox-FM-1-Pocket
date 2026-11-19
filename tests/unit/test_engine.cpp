@@ -132,7 +132,8 @@ TEST_CASE("levels and scope frames reach the UI side")
         ++frames;
     }
     CHECK(frames > 0);
-    CHECK(*std::max_element(f.samples.begin(), f.samples.end()) > 100); // a full-height trace
+    // The scope shows the real output level of the mix: the tone is 0.2 of full scale.
+    CHECK(*std::max_element(f.samples.begin(), f.samples.end()) == static_cast<int>(Engine::kToneAmplitude * 127.0f));
 }
 
 TEST_CASE("process() never allocates")

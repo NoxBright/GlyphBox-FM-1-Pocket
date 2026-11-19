@@ -339,6 +339,13 @@ This avoids the data races LGPT and many trackers live with, gives undo/redo for
   - FX values are **smoothed** over ~5 ms to avoid zipper noise and clicks (pillar 1).
   - FX changes are live: they last until changed again. Pressing play **resets every rack to its stored values**, so playback is deterministic from any start point. Chasing earlier FX writes when starting mid‑song is a post‑v1 option.
 - Voice budget: 8 tracks × (1 active + 1 release tail for de‑click on retrigger) = 16 voices max. Fixed, preallocated.
+- **As built (M1.5, decision 0015):**
+  - Render path: sequencer events → per‑track voices → channel strip (volume, pan) → master bus → safety clipper → device. Events are applied **sample‑accurately**: voices render up to each event's frame, the event is applied, rendering continues.
+  - **Retrigger:** the playing note becomes the track's tail and fades out over 5 ms under the new note. **OFF** and Stop fade over 5 ms. A **volume‑only step** glides the playing note to its new level over 5 ms. Nothing ever jumps, so nothing clicks (tested: largest sample‑to‑sample step stays below level ÷ 240).
+  - **Levels:** note gain = instrument volume × Volume column; strip gain = strip volume; all use the (v/FF)² curve. **Pan** is a balance: `80` = both sides at unity, `00` silences the right, `FF` the left. Strip changes glide over 256 frames.
+  - **Safety clipper** on the master: unity below 0.9 of full scale, a smooth curve above that never exceeds 1.0. A safety net only; the master EQ and limiter arrive in M3.5.
+  - **Sub‑blocks are aligned to absolute time** (multiples of 256 frames since start), so the output is bit‑identical for any device buffer size (tested with blocks of 37, 64, 256, 1000 and 4096 frames).
+  - The scope and meters show the real output level of the mix.
 - Performance budget: engine uses < 25 % of block time at 48 kHz / 256 frames on a mid laptop. Measured in a benchmark test.
 - Randomness (noise, random commands) uses a seeded PRNG stored in the project — required by pillar 4.
 - Offline render (WAV export, per‑track stems) runs the *same* engine faster than real time.

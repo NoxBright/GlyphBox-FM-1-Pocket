@@ -253,9 +253,9 @@ TEST_CASE("a forward loop repeats loop start .. end until released")
     CHECK(out[2 * 999] == static_cast<float>(50 + (999 - 100) % 50));
 
     v.release();
-    const auto tail = renderVoice(v, 200);
-    CHECK_FALSE(v.active()); // 2 ms at 48 kHz = 96 frames
-    CHECK(tail[2 * 150] == 0.0f);
+    const auto tail = renderVoice(v, 300);
+    CHECK_FALSE(v.active()); // 5 ms at 48 kHz = 240 frames
+    CHECK(tail[2 * 260] == 0.0f);
 }
 
 TEST_CASE("stereo samples keep their channels; gain scales the output")
