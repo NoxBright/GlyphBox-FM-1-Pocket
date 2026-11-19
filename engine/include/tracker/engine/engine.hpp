@@ -19,6 +19,7 @@
 
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/model/song.hpp"
+#include "tracker/engine/sequencer.hpp"
 #include "tracker/engine/spsc_queue.hpp"
 
 #include <array>
@@ -29,7 +30,13 @@
 namespace tracker::engine {
 
 struct Command {
-    enum class Type : std::uint8_t { ToneOn, ToneOff, SetToneFrequency };
+    enum class Type : std::uint8_t {
+        ToneOn,
+        ToneOff,
+        SetToneFrequency, // value = Hz
+        Play,             // value = song row to start from
+        Stop,
+    };
     Type type = Type::ToneOff;
     float value = 0.0f;
 };
@@ -52,6 +59,8 @@ public:
     static constexpr int kScopeDecimation = 4;      // 64 samples x 4 = 256 frames
 
     static constexpr std::size_t kEditQueueCapacity = 4096;
+    static constexpr int kSubBlock = 256; // frames per internal render chunk
+    static constexpr int kMaxEventsPerSubBlock = 64; // 8 tracks x up to 3 ticks per chunk at 999 BPM, + 8 releases
 
     // Allocates the song mirror: construct on the UI thread, before audio starts.
     explicit Engine(int sampleRate);
@@ -69,6 +78,12 @@ public:
     // running (tests, or after the audio device has stopped).
     const model::Song& mirror() const noexcept { return *mirror_; }
 
+    // Where each track is playing (for the play markers). Any thread.
+    TrackPosition playPosition(int track) const noexcept;
+
+    // Sequencer events produced so far (telemetry and tests).
+    std::uint64_t eventsTotal() const noexcept { return eventsTotal_.load(std::memory_order_relaxed); }
+
     // --- Audio thread --------------------------------------------------------
     void process(float* interleavedStereo, int frames) noexcept;
 
@@ -77,6 +92,8 @@ public:
 private:
     void applyEdits() noexcept;
     void applyCommands() noexcept;
+    void publishPositions() noexcept;
+    void renderTone(float* out, int frames, float& peak) noexcept;
     void captureScope(float mono) noexcept;
     static void raisePeak(std::atomic<std::uint32_t>& slot, float value) noexcept;
 
@@ -88,8 +105,13 @@ private:
     SpscQueue<ScopeFrame, 8> scope_;
     std::atomic<std::uint32_t> peakLeftBits_{0};
     std::atomic<std::uint32_t> peakRightBits_{0};
+    std::array<std::atomic<std::uint32_t>, model::kTrackCount> positions_{};
 
     // Audio-thread state.
+    Sequencer sequencer_;
+    std::array<StepEvent, kMaxEventsPerSubBlock> events_{};
+    int lastEventCount_ = 0;
+    std::atomic<std::uint64_t> eventsTotal_{0};
     double phase_ = 0.0;          // 0..1
     double frequency_ = 440.0;
     float gain_ = 0.0f;           // current, ramps toward target

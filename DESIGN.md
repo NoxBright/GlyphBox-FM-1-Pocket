@@ -261,6 +261,14 @@ Each command is 4 characters: a 2‑character code then 2 hex digits, e.g. `0A37
 - A phrase step lasts *N* ticks, *N* from the active groove (default 6 → 4 steps/beat → 1 phrase = 1 bar).
 - Ticks are scheduled with **sample accuracy** using a fractional accumulator; the engine splits render blocks at tick boundaries. Tempo never depends on the audio buffer size.
 
+**Sequencing rules — DECIDED (M1.3, decision 0013).** Implemented in `engine/sequencer.*` and `engine/tick_clock.hpp`:
+- **Exact clock:** tick *k* starts at ⌊k · sampleRate · 60 / (BPM · 24)⌋ samples, kept as an integer fraction (no drift, same on every platform). At 48 kHz / 128 BPM ticks alternate 937 and 938 samples. A tempo change applies from the next tick.
+- **Steps** last *N* ticks from groove 00: its non‑zero entries in order, restarting at each phrase; an all‑zero groove plays 6. (Per‑track groove selection arrives with the groove command in M2.)
+- **Chains** end at the first empty step or after step F. After a chain a track moves to the next song row; an **empty cell, or running past row FF, loops back to the first row of that track's block of filled rows** (as in LSDJ). Every track walks independently.
+- **Notes** are transposed by the chain step plus the project transpose and clamped to C‑0…B‑9. The Instrument column sets the track's instrument until changed. `OFF` releases. Stop, and restarting play, release every sounding note first.
+- **Events:** the sequencer makes no sound. It emits one event per step that asks for anything (note on/off, volume, FX, CMD, instrument), each at an exact sample, for the voices (M1.5).
+- The engine renders in **256‑frame sub‑blocks** regardless of the device buffer, so the sequencer's fixed event buffer (64) can never overflow — even at 999 BPM with a step on every tick on all 8 tracks (tested). Each track's position (row, chain step, phrase step) is published for the play markers.
+
 ---
 
 ## 5. Architecture

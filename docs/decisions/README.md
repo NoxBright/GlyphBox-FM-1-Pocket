@@ -16,3 +16,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0010](0010-common-layer.md) | A header-only common layer for shared plain types | accepted |
 | [0011](0011-empty-marker-and-step-encoding.md) | FF means empty; 255 chains and phrases; volume presence flag | accepted |
 | [0012](0012-edit-ops-as-byte-patches.md) | Edit ops are byte patches with before/after | accepted |
+| [0013](0013-sequencing-rules.md) | Sequencing rules | accepted |

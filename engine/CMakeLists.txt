@@ -4,6 +4,7 @@ add_library(tracker_engine STATIC
     src/document.cpp
     src/engine.cpp
     src/model/edit.cpp
+    src/sequencer.cpp
     src/version.cpp)
 target_include_directories(tracker_engine PUBLIC include)
 target_link_libraries(tracker_engine PUBLIC tracker_common)
