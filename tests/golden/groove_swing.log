@@ -1,0 +1,22 @@
+# tracker input log v1
+# Groove 00: step 0 from 6 to 8 ticks, step 1 inserted (8) and lowered to 4: a 2-step swing (66%).
+0 0000
+4 0010
+6 0018
+8 0010
+10 0018
+12 0010
+14 0000
+16 0002
+18 0000
+20 0010
+22 0014
+24 0010
+26 0014
+28 0010
+30 0014
+32 0010
+34 0014
+36 0010
+38 0000
+end 44

@@ -325,3 +325,38 @@ TEST_CASE("table: volume inserts, transpose steps by 1 and 12, B + A resets, CMD
     r.act(ActionType::PageJump, Direction::Down, 5);
     CHECK(r.shell.tableScreen().row() == 15);
 }
+
+// --- M2.3: Groove screen --------------------------------------------------------------
+
+TEST_CASE("groove: SELECT+Down from Chain and back; edit lengths; 00 ends the groove")
+{
+    Rig r;
+    r.shell.setScreen(AppShell::Chain);
+    r.act(ActionType::NavScreen, Direction::Down);
+    REQUIRE(r.shell.screen() == AppShell::Groove);
+    r.act(ActionType::NavScreen, Direction::Left); // no side neighbours
+    CHECK(r.shell.screen() == AppShell::Groove);
+
+    auto ticks = [&](int g, int i) { return r.doc.song().grooves[static_cast<std::size_t>(g)].ticks[static_cast<std::size_t>(i)]; };
+    CHECK(ticks(0, 0) == 6);
+    r.value(Direction::Right, 2);
+    CHECK(ticks(0, 0) == 8);
+    r.value(Direction::Up, 10);
+    CHECK(ticks(0, 0) == GrooveScreen::kMaxTicks);
+    r.value(Direction::Left, 40);
+    CHECK(ticks(0, 0) == 1);
+    r.move(Direction::Down);
+    r.value(Direction::Right); // on 00: nothing
+    CHECK(ticks(0, 1) == 0);
+    r.a();                     // inserts the last length used
+    CHECK(ticks(0, 1) == 1);
+    r.cut();
+    CHECK(ticks(0, 1) == 0);
+    r.act(ActionType::NextItem);
+    CHECK(r.shell.grooveScreen().groove() == 1);
+    r.a();
+    CHECK(ticks(1, 1) == 1);
+
+    r.act(ActionType::NavScreen, Direction::Up);
+    CHECK(r.shell.screen() == AppShell::Chain);
+}

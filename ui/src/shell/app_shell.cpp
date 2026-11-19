@@ -33,21 +33,31 @@ AppShell::AppShell()
     instrument_ = instrument.get();
     screens_[Instrument] = std::move(instrument);
     project_ = std::make_unique<ProjectScreen>();
+    groove_ = std::make_unique<GrooveScreen>();
     auto table = std::make_unique<TableScreen>();
     table_ = table.get();
     screens_[Table] = std::move(table);
 }
 
-void AppShell::setScreen(int id) noexcept { current_ = id == Project ? Project : std::clamp(id, 0, ScreenCount - 1); }
+void AppShell::setScreen(int id) noexcept
+{
+    current_ = (id == Project || id == Groove) ? id : std::clamp(id, 0, ScreenCount - 1);
+}
 
 Screen& AppShell::active() noexcept
 {
-    return current_ == Project ? *project_ : *screens_[static_cast<std::size_t>(current_)];
+    if (current_ == Project) {
+        return *project_;
+    }
+    if (current_ == Groove) {
+        return *groove_;
+    }
+    return *screens_[static_cast<std::size_t>(current_)];
 }
 
 const Screen& AppShell::active() const noexcept
 {
-    return current_ == Project ? *project_ : *screens_[static_cast<std::size_t>(current_)];
+    return const_cast<AppShell*>(this)->active();
 }
 
 // Moving right follows the cursor (LSDJ-style): a song cell opens its chain on
@@ -87,14 +97,20 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
                 if (a.dir == Direction::Down) {
                     setScreen(Chain); // back under it
                 }
+            } else if (current_ == Groove) {
+                if (a.dir == Direction::Up) {
+                    setScreen(Chain); // back above it
+                }
             } else if (a.dir == Direction::Left) {
                 setScreen(current_ - 1);
             } else if (a.dir == Direction::Right) {
                 navigateRight(ctx);
             } else if (a.dir == Direction::Up && current_ == Chain) {
                 setScreen(Project);
+            } else if (a.dir == Direction::Down && current_ == Chain) {
+                setScreen(Groove);
             }
-            // Other Up/Down neighbours (File, Groove, Rack, Wave) arrive with their screens.
+            // Other Up/Down neighbours (File, Rack, Wave) arrive with their screens.
             break;
         case ActionType::PlayStop:
             if (ctx.telemetry.anySound()) {
@@ -112,7 +128,7 @@ void AppShell::draw(Framebuffer& fb, const ScreenContext& ctx) const
 {
     PanelState panels;
     const int column = mapColumn();
-    panels.map = MiniMap{kMainRow, column, kAbove[column], kBelow[column], current_ == Project ? -1 : 0};
+    panels.map = MiniMap{kMainRow, column, kAbove[column], kBelow[column], current_ == Project ? -1 : current_ == Groove ? 1 : 0};
     panels.currentTrack = active().currentTrack();
     panels.tempo = ctx.doc.song().project.tempo;
     panels.telemetry = &ctx.telemetry;

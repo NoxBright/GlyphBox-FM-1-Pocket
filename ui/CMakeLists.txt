@@ -9,6 +9,7 @@ add_library(tracker_ui STATIC
     src/palette.cpp
     src/png.cpp
     src/screens/chain_screen.cpp
+    src/screens/groove_screen.cpp
     src/screens/instrument_screen.cpp
     src/screens/phrase_screen.cpp
     src/screens/project_screen.cpp
