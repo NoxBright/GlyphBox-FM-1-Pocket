@@ -154,6 +154,8 @@ private:
         SampleVoice main;
         SampleVoice tail;
         float instrumentGain = 1.0f; // volume of the instrument that started `main`
+        float columnGain = 1.0f;     // Volume column of the step that started `main` (or changed it)
+        std::uint8_t level = 0xFF;   // command level (fades, tremolo, cut, retrigger)
         std::uint8_t note = model::kEmpty; // note of `main`
         float stripLeft = 0.0f;      // current channel-strip gains, gliding to their targets
         float stripRight = 0.0f;

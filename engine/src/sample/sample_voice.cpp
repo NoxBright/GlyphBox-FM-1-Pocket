@@ -6,7 +6,7 @@
 namespace tracker::engine {
 
 void SampleVoice::start(const SampleData* data, const SampleParams& p, std::uint8_t note, float gain,
-                        int outputRate) noexcept
+                        int outputRate, std::uint8_t offset) noexcept
 {
     active_ = false;
     data_ = data;
@@ -21,19 +21,43 @@ void SampleVoice::start(const SampleData* data, const SampleParams& p, std::uint
     loopStart_ = std::clamp(pointToFrame(p.loopStart, data->frames), start_, end_ - 1);
     looping_ = p.loop == LoopMode::Forward;
 
-    const double semitones = static_cast<double>(note) - static_cast<double>(p.rootNote) +
-                             static_cast<double>(p.fineTune) / 128.0;
-    increment_ = std::exp2(semitones / 12.0) * static_cast<double>(data->sampleRate) / static_cast<double>(outputRate);
-    increment_ = std::clamp(increment_, 1.0e-4, kMaxIncrement);
-
+    rootSemitones_ = static_cast<double>(p.rootNote) - static_cast<double>(p.fineTune) / 128.0;
+    noteSemitones_ = static_cast<double>(note) - static_cast<double>(p.rootNote) +
+                     static_cast<double>(p.fineTune) / 128.0;
+    pitchOffset_ = 0.0;
     outputRate_ = outputRate;
-    position_ = static_cast<double>(start_);
+    updateIncrement();
+
+    position_ = static_cast<double>(start_) + std::floor(static_cast<double>(end_ - start_) * offset / 256.0);
     gain_ = gain;
     gainTarget_ = gain;
     gainStep_ = 0.0f;
     fade_ = 1.0f;
     fadeStep_ = 0.0f;
     active_ = true;
+}
+
+void SampleVoice::updateIncrement() noexcept
+{
+    const double semitones = pitchOffset_ == 0.0 ? noteSemitones_ : noteSemitones_ + pitchOffset_;
+    increment_ = std::exp2(semitones / 12.0) * static_cast<double>(data_->sampleRate) / static_cast<double>(outputRate_);
+    increment_ = std::clamp(increment_, 1.0e-4, kMaxIncrement);
+}
+
+void SampleVoice::setPitch(double semitones) noexcept
+{
+    if (active_ && semitones != pitchOffset_) {
+        pitchOffset_ = semitones;
+        updateIncrement();
+    }
+}
+
+void SampleVoice::setNote(std::uint8_t note) noexcept
+{
+    if (active_) {
+        noteSemitones_ = static_cast<double>(note) - rootSemitones_;
+        updateIncrement();
+    }
 }
 
 void SampleVoice::release(float seconds) noexcept

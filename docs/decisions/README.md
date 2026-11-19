@@ -22,3 +22,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0016](0016-starter-kit.md) | A built-in starter kit in every new project | accepted |
 | [0017](0017-project-file-format.md) | Project file format, version 1 | accepted |
 | [0018](0018-project-slots-and-saving.md) | Project slots, saving and loading | accepted |
+| [0019](0019-command-table-v1.md) | Command table, version 1 | accepted |

@@ -200,10 +200,20 @@ void Engine::handleEvent(const StepEvent& e) noexcept
         return;
     }
     TrackVoices& tv = voices_[e.track];
-    const float columnGain = e.hasVolume ? volumeGain(e.volume) : 1.0f;
+    // Level FF is exactly unity, so songs without commands render as before.
+    const auto levelGain = [](std::uint8_t level) { return level == 0xFF ? 1.0f : static_cast<float>(level) / 255.0f; };
 
     switch (e.action) {
     case StepEvent::NoteAction::NoteOn: {
+        if (e.legato && tv.main.active() && !tv.main.releasing()) {
+            // 0G: same voice, new note; the pitch offset carries it from the old one.
+            tv.main.setNote(e.note);
+            tv.note = e.note;
+            if (e.hasVolume) {
+                tv.columnGain = volumeGain(e.volume);
+            }
+            break;
+        }
         // The old note becomes the tail and fades out: no click on retrigger.
         if (tv.main.active()) {
             tv.tail = tv.main;
@@ -220,18 +230,32 @@ void Engine::handleEvent(const StepEvent& e) noexcept
         const SampleParams p = readSampleParams(inst);
         const SampleData* data = p.sampleSlot < model::kSampleSlots ? samples_[p.sampleSlot] : nullptr;
         tv.instrumentGain = volumeGain(p.volume);
-        tv.main.start(data, p, e.note, tv.instrumentGain * columnGain, sampleRate_);
+        tv.columnGain = e.hasVolume ? volumeGain(e.volume) : 1.0f;
+        tv.level = e.level;
+        tv.main.start(data, p, e.note, tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_,
+                      e.sampleOffset);
         tv.note = e.note;
         break;
     }
     case StepEvent::NoteAction::NoteOff:
         tv.main.release();
-        break;
+        return;
     case StepEvent::NoteAction::None:
-        if (e.hasVolume && tv.main.active()) {
-            tv.main.setGain(tv.instrumentGain * columnGain); // glides: no zipper
+        if (e.hasVolume) {
+            tv.columnGain = volumeGain(e.volume);
         }
         break;
+    }
+    if (!tv.main.active()) {
+        return;
+    }
+    // Command modulation applies to the sounding note (from its first sample on a NoteOn).
+    tv.main.setPitch(static_cast<double>(e.pitch) / 16.0);
+    if (e.action == StepEvent::NoteAction::None || e.legato) {
+        if (e.hasVolume || e.level != tv.level) {
+            tv.level = e.level;
+            tv.main.setGain(tv.instrumentGain * tv.columnGain * levelGain(e.level)); // glides: no zipper
+        }
     }
 }
 

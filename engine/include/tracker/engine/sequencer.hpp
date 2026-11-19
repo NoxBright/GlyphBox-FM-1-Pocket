@@ -15,6 +15,9 @@
 // - Notes are transposed by the chain step and the project transpose, then
 //   clamped to C-0..B-9. The Instrument column sets the track's instrument
 //   until changed. OFF releases the note. Stopping releases every note.
+// - Commands (CMD column, decision 0019) are resolved here, tick by tick: the
+//   voices only ever see note on/off and the track's current pitch offset and
+//   level. At most one event per track per tick (plus one release at a stop).
 //
 // Audio thread only (except construction): no allocation, no locks.
 
@@ -42,6 +45,13 @@ struct StepEvent {
     std::uint8_t fxValue = 0;
     std::uint8_t cmd = model::kCmdNone;
     std::uint8_t cmdValue = 0;
+
+    // Track modulation from commands, sent with every event. Voices apply it to
+    // the sounding note (NoteOn: from its first sample).
+    std::int16_t pitch = 0;           // offset in 1/16 semitones (slides, glide, arpeggio, vibrato)
+    std::uint8_t level = 0xFF;        // 00-FF multiplies the volume (fades, tremolo, cut, retrigger)
+    std::uint8_t sampleOffset = 0;    // NoteOn: start xx/256 into the sample region (0S)
+    bool legato = false;              // NoteOn without restarting the voice (0G): change pitch only
 };
 
 // Where a track is, for the UI's play markers.
@@ -92,14 +102,41 @@ private:
         bool noteOn = false;
         int previewPhrase = -1;              // >= 0: phrase preview mode
         std::uint8_t phrase = model::kEmpty; // phrase of the current step
+        int groove = 0;                      // ZG
+        int hopTo = -1;                      // ZB: the next phrase starts at this step
+
+        // Command state (decision 0019).
+        int tickInStep = 0;
+        std::uint8_t baseNote = 0;   // last note started, transposed
+        int pitch = 0;               // 1/16 semitones from slides and glide
+        int level = 0xFF;
+        int slide = 0;               // per tick, this step only
+        int glide = 0;               // per tick toward 0, until reached
+        int fade = 0;                // per tick, this step only
+        int arpX = 0, arpY = 0, arpTick = 0;
+        int vibSpeed = 0, vibDepth = 0, vibPhase = 0;
+        int tremSpeed = 0, tremDepth = 0, tremPhase = 0;
+        int delayAt = -1;            // tick of this step the note is held back to
+        StepEvent delayed{};
+        int retrigEvery = 0, retrigFade = 0;
+        int cutAt = -1, cutLevel = 0;
+        int killAt = -1;
+        std::int16_t sentPitch = 0;
+        std::uint8_t sentLevel = 0xFF;
     };
 
     void resetTracks(const model::Song& song) noexcept;
     void tick(const model::Song& song, std::uint32_t frame) noexcept;
     void advanceStep(const model::Song& song, Track& t) noexcept;
+    void advanceStepInner(const model::Song& song, Track& t) noexcept;
     bool enterChainAt(const model::Song& song, Track& t, int row) noexcept;
     int stepTicks(const model::Song& song, Track& t) noexcept;
-    void emitStep(const model::Song& song, int index, Track& t, std::uint32_t frame) noexcept;
+    bool readStep(const model::Song& song, int index, Track& t, StepEvent& e) noexcept;
+    void startNote(Track& t, StepEvent& e) noexcept;
+    void applyCommand(Track& t, StepEvent& e, std::uint8_t cmd, std::uint8_t value) noexcept;
+    bool tickCommands(Track& t, StepEvent& e) noexcept;
+    bool modulate(Track& t, StepEvent& e) noexcept;
+    std::uint32_t random() noexcept;
     void emit(const StepEvent& e) noexcept;
 
     int sampleRate_;
@@ -109,6 +146,8 @@ private:
     std::array<Track, model::kTrackCount> tracks_{};
     std::uint64_t ticks_ = 0;
     std::uint64_t dropped_ = 0;
+    int tempoOverride_ = 0;   // ZT: playback tempo, 0 = the song's
+    std::uint32_t rng_ = 1;   // 0Y: seeded from the project at play, so renders repeat
 
     // Output of the current advance() call.
     std::span<StepEvent> out_;

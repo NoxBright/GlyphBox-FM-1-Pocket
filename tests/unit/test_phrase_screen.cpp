@@ -1,6 +1,7 @@
 // M1.6a: the Phrase screen, driven through the shell with controller actions.
 
 #include "tracker/engine/document.hpp"
+#include "tracker/engine/model/commands.hpp"
 #include "tracker/engine/model/note.hpp"
 #include "tracker/engine/sample/starter_kit.hpp"
 #include "tracker/ui/framebuffer.hpp"
@@ -218,4 +219,32 @@ TEST_CASE("the phrase screen draws play markers from telemetry and uses only col
     r.telemetry.tracks[0].note = 48;
     r.shell.draw(fb, r.ctx);
     CHECK(count(Colour::Play) > 0);
+}
+
+// --- M2.1: CMD column ---------------------------------------------------------------
+
+TEST_CASE("CMD: A inserts the last command; A + Left/Right steps through the table in code order")
+{
+    Rig r;
+    r.act(ActionType::PageJump, Direction::Right); // CMD value
+    r.move(Direction::Left);                       // CMD code
+    REQUIRE(r.phrase().field() == PhraseScreen::CmdId);
+    r.a();
+    CHECK(r.step(0, 0).cmd == kCmdArpeggio);
+    r.value(Direction::Right);
+    CHECK(r.step(0, 0).cmd == kCmdCut); // 0A -> 0C
+    r.value(Direction::Up);             // 4 entries on: 0O
+    CHECK(r.step(0, 0).cmd == kCmdFadeOut);
+    r.value(Direction::Up, 10);
+    CHECK(r.step(0, 0).cmd == kCmdTempo); // last code, ZT
+    r.value(Direction::Left, 30);
+    CHECK(r.step(0, 0).cmd == kCmdArpeggio);
+    r.move(Direction::Right);
+    r.value(Direction::Up);
+    r.value(Direction::Right, 2);
+    CHECK(r.step(0, 0).cmdValue == 0x12);
+    r.move(Direction::Down);
+    r.a(); // the next step gets the same command and value
+    CHECK(r.step(0, 1).cmd == kCmdArpeggio);
+    CHECK(r.step(0, 1).cmdValue == 0x12);
 }

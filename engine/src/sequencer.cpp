@@ -1,6 +1,9 @@
 #include "tracker/engine/sequencer.hpp"
 
+#include "tracker/engine/model/commands.hpp"
+
 #include <algorithm>
+#include <array>
 
 namespace tracker::engine {
 
@@ -34,6 +37,8 @@ Sequencer::Sequencer(int sampleRate) noexcept : sampleRate_(sampleRate), clock_(
 void Sequencer::resetTracks(const Song& song) noexcept
 {
     clock_.reset(sampleRate_, song.project.tempo);
+    tempoOverride_ = 0;
+    rng_ = song.project.randomSeed != 0 ? song.project.randomSeed : 0x9E3779B9u;
     bool anySounding = false;
     for (Track& t : tracks_) {
         const bool wasSounding = t.noteOn;
@@ -126,7 +131,7 @@ bool Sequencer::enterChainAt(const Song& song, Track& t, int row) noexcept
 
 int Sequencer::stepTicks(const Song& song, Track& t) noexcept
 {
-    const Groove& g = song.grooves[0];
+    const Groove& g = song.grooves[static_cast<std::size_t>(t.groove)];
     if (g.ticks[0] == 0) {
         return kDefaultTicksPerStep;
     }
@@ -138,6 +143,20 @@ int Sequencer::stepTicks(const Song& song, Track& t) noexcept
 
 // Move a track to its next step: phrase -> chain -> song row, with looping.
 void Sequencer::advanceStep(const Song& song, Track& t) noexcept
+{
+    // ZB: end the phrase now; the next one starts at the hop's step.
+    const int hop = t.hopTo;
+    t.hopTo = -1;
+    if (hop >= 0) {
+        t.phraseStep = kPhraseSteps - 1;
+    }
+    advanceStepInner(song, t);
+    if (hop >= 0 && t.active) {
+        t.phraseStep = hop;
+    }
+}
+
+void Sequencer::advanceStepInner(const Song& song, Track& t) noexcept
 {
     const int track = static_cast<int>(&t - tracks_.data());
     if (++t.phraseStep < kPhraseSteps) {
@@ -174,7 +193,9 @@ void Sequencer::advanceStep(const Song& song, Track& t) noexcept
     }
 }
 
-void Sequencer::emitStep(const Song& song, int index, Track& t, std::uint32_t frame) noexcept
+// Fills `e` from the track's current phrase step (no state changes besides the
+// instrument and the phrase marker). Returns false if the step asks for nothing.
+bool Sequencer::readStep(const Song& song, int index, Track& t, StepEvent& e) noexcept
 {
     std::uint8_t phraseId = kEmpty;
     int transpose = 0;
@@ -183,7 +204,7 @@ void Sequencer::emitStep(const Song& song, int index, Track& t, std::uint32_t fr
     } else {
         const std::uint8_t chainId = cellAt(song, t.songRow, index);
         if (!validChain(chainId)) {
-            return; // emptied by an edit since the step began: play nothing
+            return false; // emptied by an edit since the step began: play nothing
         }
         const ChainStep& cs = song.chains[chainId].steps[static_cast<std::size_t>(t.chainStep)];
         phraseId = cs.phrase;
@@ -191,17 +212,13 @@ void Sequencer::emitStep(const Song& song, int index, Track& t, std::uint32_t fr
     }
     t.phrase = phraseId;
     if (!validPhrase(phraseId)) {
-        return;
+        return false;
     }
     const PhraseStep& ps = song.phrases[phraseId].steps[static_cast<std::size_t>(t.phraseStep)];
 
     if (ps.instrument != kEmpty) {
         t.instrument = ps.instrument;
     }
-
-    StepEvent e;
-    e.frame = frame;
-    e.track = static_cast<std::uint8_t>(index);
     e.instrument = t.instrument;
     e.hasVolume = (ps.flags & kStepHasVolume) != 0;
     e.volume = ps.volume;
@@ -209,22 +226,154 @@ void Sequencer::emitStep(const Song& song, int index, Track& t, std::uint32_t fr
     e.fxValue = ps.fxValue;
     e.cmd = ps.cmd;
     e.cmdValue = ps.cmdValue;
-
     if (ps.note < kNoteCount) {
         const int note = ps.note + transpose + song.project.transpose;
         e.action = StepEvent::NoteAction::NoteOn;
         e.note = static_cast<std::uint8_t>(std::clamp(note, 0, kNoteCount - 1));
-        t.noteOn = true;
     } else if (ps.note == kNoteOff) {
         e.action = StepEvent::NoteAction::NoteOff;
-        t.noteOn = false;
     }
+    return e.action != StepEvent::NoteAction::None || e.hasVolume || ps.fxAddress != kEmpty ||
+           ps.cmd != kCmdNone || ps.instrument != kEmpty;
+}
 
-    const bool anything = e.action != StepEvent::NoteAction::None || e.hasVolume || ps.fxAddress != kEmpty ||
-                          ps.cmd != kCmdNone || ps.instrument != kEmpty;
-    if (anything) {
-        emit(e);
+namespace {
+
+// One cycle of a sine, -127..127, in 64 steps: integer, so vibrato and tremolo
+// are identical on every platform.
+constexpr std::array<int, 64> kSine = {
+    0,    12,   25,   37,   49,   60,   71,   81,   90,   98,   106,  112,  117,  122,  125,  126,
+    127,  126,  125,  122,  117,  112,  106,  98,   90,   81,   71,   60,   49,   37,   25,   12,
+    0,    -12,  -25,  -37,  -49,  -60,  -71,  -81,  -90,  -98,  -106, -112, -117, -122, -125, -126,
+    -127, -126, -125, -122, -117, -112, -106, -98,  -90,  -81,  -71,  -60,  -49,  -37,  -25,  -12};
+
+constexpr int kMaxPitch = kNoteCount * 16; // 1/16 semitones
+
+} // namespace
+
+std::uint32_t Sequencer::random() noexcept
+{
+    rng_ ^= rng_ << 13;
+    rng_ ^= rng_ >> 17;
+    rng_ ^= rng_ << 5;
+    return rng_;
+}
+
+// A new note: pitch and level start fresh; arpeggio, vibrato and tremolo stop
+// unless the step's own command starts them again.
+void Sequencer::startNote(Track& t, StepEvent& e) noexcept
+{
+    t.baseNote = e.note;
+    t.pitch = 0;
+    t.level = 0xFF;
+    t.glide = 0;
+    t.arpX = t.arpY = t.arpTick = 0;
+    t.vibSpeed = t.vibDepth = t.vibPhase = 0;
+    t.tremSpeed = t.tremDepth = t.tremPhase = 0;
+    t.noteOn = true;
+}
+
+void Sequencer::applyCommand(Track& t, StepEvent& e, std::uint8_t cmd, std::uint8_t v) noexcept
+{
+    const int x = v >> 4;
+    const int y = v & 0x0F;
+    switch (cmd) {
+    case kCmdArpeggio: t.arpX = x; t.arpY = y; t.arpTick = 0; break;
+    case kCmdSlideUp: t.slide = v; break;
+    case kCmdSlideDown: t.slide = -static_cast<int>(v); break;
+    case kCmdVibrato: t.vibSpeed = x; t.vibDepth = y; t.vibPhase = 0; break;
+    case kCmdFadeIn: t.fade = v; break;
+    case kCmdFadeOut: t.fade = -static_cast<int>(v); break;
+    case kCmdTremolo: t.tremSpeed = x; t.tremDepth = y; t.tremPhase = 0; break;
+    case kCmdCut: t.cutLevel = x * 17; t.cutAt = y; break;
+    case kCmdRetrigger: t.retrigEvery = y; t.retrigFade = x * 16; break;
+    case kCmdKill: t.killAt = v; break;
+    case kCmdOffset: e.sampleOffset = v; break;
+    case kCmdHop: t.hopTo = y; break;
+    case kCmdTempo:
+        if (v >= kMinTempo) {
+            tempoOverride_ = v;
+        }
+        break;
+    case kCmdGroove:
+        if (v < kGrooveCount) {
+            t.groove = v;
+            t.grooveStep = 0;
+        }
+        break;
+    default: break; // glide, delay and chance act on the note itself; table arrives in M2.2
     }
+}
+
+// Effects that fire at a given tick of the step. Returns true if `e` changed.
+bool Sequencer::tickCommands(Track& t, StepEvent& e) noexcept
+{
+    bool any = false;
+    if (t.retrigEvery > 0 && t.tickInStep > 0 && t.tickInStep % t.retrigEvery == 0 && t.noteOn &&
+        e.action == StepEvent::NoteAction::None) {
+        e.action = StepEvent::NoteAction::NoteOn;
+        e.note = t.baseNote;
+        e.instrument = t.instrument;
+        t.level = std::max(0, t.level - t.retrigFade);
+        any = true;
+    }
+    if (t.tickInStep == t.cutAt) {
+        if (t.cutLevel == 0) {
+            if (t.noteOn) {
+                e.action = StepEvent::NoteAction::NoteOff;
+                t.noteOn = false;
+                any = true;
+            }
+        } else {
+            t.level = t.cutLevel;
+        }
+    }
+    if (t.tickInStep == t.killAt) {
+        if (t.noteOn) {
+            e.action = StepEvent::NoteAction::NoteOff;
+            t.noteOn = false;
+            any = true;
+        }
+        t.slide = t.fade = t.glide = t.retrigEvery = 0;
+        t.arpX = t.arpY = 0;
+        t.vibDepth = t.tremDepth = 0;
+    }
+    return any;
+}
+
+// Advances the moving effects by one tick and puts the track's pitch offset and
+// level in `e`. Returns true if they differ from what the voice last got.
+bool Sequencer::modulate(Track& t, StepEvent& e) noexcept
+{
+    if (t.tickInStep > 0) {
+        t.pitch = std::clamp(t.pitch + t.slide, -kMaxPitch, kMaxPitch);
+        t.level = std::clamp(t.level + t.fade, 0, 0xFF);
+    }
+    if (t.glide > 0 && !e.legato) {
+        t.pitch = t.pitch > 0 ? std::max(0, t.pitch - t.glide) : std::min(0, t.pitch + t.glide);
+        if (t.pitch == 0) {
+            t.glide = 0;
+        }
+    }
+    int pitch = t.pitch;
+    if (t.arpX != 0 || t.arpY != 0) {
+        const int arp[3] = {0, t.arpX, t.arpY};
+        pitch += arp[t.arpTick % 3] * 16;
+        ++t.arpTick;
+    }
+    if (t.vibDepth != 0) {
+        pitch += kSine[static_cast<std::size_t>(t.vibPhase & 63)] * t.vibDepth / 64;
+        t.vibPhase += t.vibSpeed;
+    }
+    int level = t.level;
+    if (t.tremDepth != 0) {
+        const int dip = (kSine[static_cast<std::size_t>(t.tremPhase & 63)] + 127) * t.tremDepth * 8 / 254;
+        level = std::max(0, level - dip);
+        t.tremPhase += t.tremSpeed;
+    }
+    e.pitch = static_cast<std::int16_t>(std::clamp(pitch, -kMaxPitch, kMaxPitch));
+    e.level = static_cast<std::uint8_t>(level);
+    return e.pitch != t.sentPitch || e.level != t.sentLevel;
 }
 
 void Sequencer::tick(const Song& song, std::uint32_t frame) noexcept
@@ -234,6 +383,12 @@ void Sequencer::tick(const Song& song, std::uint32_t frame) noexcept
         if (!t.active) {
             continue;
         }
+        StepEvent e;
+        e.frame = frame;
+        e.track = static_cast<std::uint8_t>(i);
+        e.instrument = t.instrument;
+        bool playNow = false; // a step (or a delayed one) takes effect on this tick
+
         if (t.ticksLeft == 0) {
             if (t.started) {
                 advanceStep(song, t);
@@ -243,8 +398,60 @@ void Sequencer::tick(const Song& song, std::uint32_t frame) noexcept
             }
             t.started = true;
             t.ticksLeft = stepTicks(song, t);
-            emitStep(song, i, t, frame);
+            t.tickInStep = 0;
+            t.slide = t.fade = 0;
+            t.delayAt = t.cutAt = t.killAt = -1;
+            t.retrigEvery = 0;
+
+            if (readStep(song, i, t, e)) {
+                // 0Y: decide now whether the note plays (deterministic per seed).
+                if (e.cmd == kCmdChance && e.action == StepEvent::NoteAction::NoteOn && e.cmdValue != 0xFF &&
+                    (random() & 0xFF) >= e.cmdValue) {
+                    e.action = StepEvent::NoteAction::None;
+                }
+                if (e.cmd == kCmdDelay && e.cmdValue > 0) {
+                    t.delayed = e; // 0Q: the whole step waits (past the step's end: never plays)
+                    t.delayAt = e.cmdValue;
+                    e = StepEvent{};
+                    e.frame = frame;
+                    e.track = static_cast<std::uint8_t>(i);
+                    e.instrument = t.instrument;
+                } else {
+                    playNow = true;
+                }
+            }
+        } else if (t.tickInStep == t.delayAt) {
+            const std::uint32_t f = e.frame;
+            e = t.delayed;
+            e.frame = f;
+            playNow = true;
         }
+
+        bool any = playNow;
+        if (playNow) {
+            if (e.action == StepEvent::NoteAction::NoteOn) {
+                if (e.cmd == kCmdGlide && e.cmdValue > 0 && t.noteOn) {
+                    // 0G: keep the voice, move its pitch from the old note to the new one.
+                    t.pitch = std::clamp((t.baseNote - e.note) * 16 + t.pitch, -kMaxPitch, kMaxPitch);
+                    t.baseNote = e.note;
+                    t.glide = e.cmdValue;
+                    e.legato = true;
+                } else {
+                    startNote(t, e);
+                }
+            } else if (e.action == StepEvent::NoteAction::NoteOff) {
+                t.noteOn = false;
+            }
+            applyCommand(t, e, e.cmd, e.cmdValue);
+        }
+        any = tickCommands(t, e) || any;
+        any = modulate(t, e) || any;
+        if (any) {
+            t.sentPitch = e.pitch;
+            t.sentLevel = e.level;
+            emit(e);
+        }
+        ++t.tickInStep;
         --t.ticksLeft;
     }
     ++ticks_;
@@ -278,7 +485,8 @@ int Sequencer::advance(const Song& song, int frames, std::span<StepEvent> out) n
     const auto total = static_cast<std::uint64_t>(frames);
     while (done < total) {
         if (clock_.samplesUntilTick() == 0) {
-            clock_.setTempo(song.project.tempo); // tempo edits apply from this tick on
+            // Tempo edits (or ZT) apply from this tick on.
+            clock_.setTempo(tempoOverride_ != 0 ? static_cast<std::uint16_t>(tempoOverride_) : song.project.tempo);
             clock_.startTick();
             tick(song, static_cast<std::uint32_t>(done));
         }

@@ -279,6 +279,31 @@ Each command is 4 characters: a 2‑character code then 2 hex digits, e.g. `0A37
 
 **Storage rule:** both FX and CMD are stored as two bytes. How they are *displayed* is a UI concern and can change without breaking files.
 
+**Command table v1 — as built (M2.1, decision 0019).** Lifetime: *step* = this step only; *note* = until the next note or the same command with 00; *track* = until changed or play restarts. Level is 00–FF (FF = full); pitch steps are 1/16 semitone per tick.
+
+| Code | Name | Value | Does | Lasts |
+|---|---|---|---|---|
+| 0A | ARPEGGIO | xy | note, +x, +y semitones, one per tick | note |
+| 0C | CUT | xy | level to x/F at tick y (x = 0: release) | step |
+| 0D | SLIDE DOWN | xx | pitch down xx/16 semitone per tick | step (pitch stays) |
+| 0G | GLIDE | xx | glide to this note without retriggering, xx/16 per tick | until reached |
+| 0I | FADE IN | xx | level up xx per tick | step (level stays) |
+| 0O | FADE OUT | xx | level down xx per tick | step (level stays) |
+| 0Q | DELAY | xx | the whole step plays xx ticks late (never, if past its end) | step |
+| 0R | RETRIGGER | xy | replay the note every y ticks, level down x/16 each time | step |
+| 0S | SAMPLE START | xx | start xx/256 into the sample region | note |
+| 0T | TREMOLO | xy | level wobble, speed x, depth y | note |
+| 0U | SLIDE UP | xx | pitch up xx/16 semitone per tick | step (pitch stays) |
+| 0V | VIBRATO | xy | pitch wobble, speed x, depth y (y/8 semitone) | note |
+| 0X | KILL | xx | release the note and stop its effects at tick xx | step |
+| 0Y | CHANCE | xx | the note plays with chance xx/FF (FF always, 00 never) | step |
+| 0Z | TABLE | xx | run table xx (M2.2) | — |
+| ZB | HOP | xx | after this step, the next phrase starts at step x | step |
+| ZG | GROOVE | xx | this track uses groove xx from the next step | track |
+| ZT | TEMPO | xx | playback tempo xx BPM (14–FF); the song's tempo is unchanged | track |
+
+The CMD column shows the code; A + Left/Right steps through the codes in this order (A + Up/Down: 4 at a time); the decode line names the command and spells out its value (`CMD 0A37 ARPEGGIO +3 +7`). The sequencer resolves every command and hands voices only note on/off plus a pitch offset and a level, so every instrument type supports them all.
+
 **Timing model (matches LSDJ and MIDI clock):**
 - 24 ticks per beat (= MIDI 24 PPQN). Tick length = `60 / (BPM × 24)` s.
 - A phrase step lasts *N* ticks, *N* from the active groove (default 6 → 4 steps/beat → 1 phrase = 1 bar).
@@ -286,7 +311,7 @@ Each command is 4 characters: a 2‑character code then 2 hex digits, e.g. `0A37
 
 **Sequencing rules — DECIDED (M1.3, decision 0013).** Implemented in `engine/sequencer.*` and `engine/tick_clock.hpp`:
 - **Exact clock:** tick *k* starts at ⌊k · sampleRate · 60 / (BPM · 24)⌋ samples, kept as an integer fraction (no drift, same on every platform). At 48 kHz / 128 BPM ticks alternate 937 and 938 samples. A tempo change applies from the next tick.
-- **Steps** last *N* ticks from groove 00: its non‑zero entries in order, restarting at each phrase; an all‑zero groove plays 6. (Per‑track groove selection arrives with the groove command in M2.)
+- **Steps** last *N* ticks from the track's groove (00 unless a ZG command chose another): its non‑zero entries in order, restarting at each phrase; an all‑zero groove plays 6.
 - **Chains** end at the first empty step or after step F. After a chain a track moves to the next song row; an **empty cell, or running past row FF, loops back to the first row of that track's block of filled rows** (as in LSDJ). Every track walks independently.
 - **Notes** are transposed by the chain step plus the project transpose and clamped to C‑0…B‑9. The Instrument column sets the track's instrument until changed. `OFF` releases. Stop, and restarting play, release every sounding note first.
 - **Events:** the sequencer makes no sound. It emits one event per step that asks for anything (note on/off, volume, FX, CMD, instrument), each at an exact sample, for the voices (M1.5).

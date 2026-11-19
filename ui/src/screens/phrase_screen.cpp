@@ -1,8 +1,10 @@
 #include "tracker/ui/screens/phrase_screen.hpp"
 
+#include "tracker/engine/model/commands.hpp"
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/model/note.hpp"
 #include "tracker/engine/sample/sample_params.hpp"
+#include "tracker/ui/command_text.hpp"
 #include "tracker/ui/font.hpp"
 #include "tracker/ui/layout.hpp"
 #include "tracker/ui/text.hpp"
@@ -201,7 +203,15 @@ void PhraseScreen::change(ScreenContext& ctx, int delta)
     case Volume: s.volume = static_cast<std::uint8_t>(clampTo(s.volume + delta, 0, 0xFF)); break;
     case FxAddress: s.fxAddress = static_cast<std::uint8_t>(clampTo(s.fxAddress + delta, 0x00, 0x8F)); break;
     case FxValue: s.fxValue = static_cast<std::uint8_t>(clampTo(s.fxValue + delta, 0, 0xFF)); break;
-    case CmdId: s.cmd = static_cast<std::uint8_t>(clampTo(s.cmd + delta, 0x01, 0xFF)); break;
+    case CmdId: {
+        // Steps through the command table in code order; the big step moves 4 entries.
+        const int count = static_cast<int>(kCommands.size());
+        const int at = commandIndex(s.cmd);
+        const int step = big ? (delta > 0 ? 4 : -4) : delta;
+        const int next = at < 0 ? 0 : clampTo(at + step, 0, count - 1);
+        s.cmd = kCommands[static_cast<std::size_t>(next)].id;
+        break;
+    }
     case CmdValue: s.cmdValue = static_cast<std::uint8_t>(clampTo(s.cmdValue + delta, 0, 0xFF)); break;
     default: return;
     }
@@ -304,7 +314,7 @@ void drawField(Framebuffer& fb, int field, int row, const PhraseStep& s)
                    s.fxAddress == kEmpty ? Colour::Empty : Colour::Accent2);
         break;
     case PhraseScreen::CmdId:
-        drawTextAt(fb, col, row, s.cmd == kCmdNone ? std::string_view("--") : hex2(s.cmd).view(),
+        drawTextAt(fb, col, row, s.cmd == kCmdNone ? std::string_view("--") : commandCode(s.cmd),
                    s.cmd == kCmdNone ? Colour::Empty : Colour::Text);
         break;
     case PhraseScreen::CmdValue:
@@ -339,8 +349,7 @@ std::string_view fieldText(int field, const PhraseStep& s, NoteText& noteBuf, He
         return hexBuf.view();
     case PhraseScreen::CmdId:
         if (s.cmd == kCmdNone) return "--";
-        hexBuf = hex2(s.cmd);
-        return hexBuf.view();
+        return commandCode(s.cmd);
     case PhraseScreen::CmdValue:
         if (s.cmd == kCmdNone) return "--";
         hexBuf = hex2(s.cmdValue);
@@ -450,9 +459,12 @@ void drawDecode(Framebuffer& fb, const Song& song, int field, const PhraseStep& 
         if (s.cmd == kCmdNone) {
             drawTextAt(fb, 4, r, "-- NONE", Colour::Empty);
         } else {
-            drawTextAt(fb, 4, r, hex2(s.cmd).view(), Colour::Text);
-            drawTextAt(fb, 7, r, hex2(s.cmdValue).view(), Colour::Text);
-            drawTextAt(fb, 10, r, "COMMANDS ARRIVE IN M2", Colour::Empty);
+            const CommandInfo* info = commandInfo(s.cmd);
+            drawTextAt(fb, 4, r, commandCode(s.cmd), Colour::Text);
+            drawTextAt(fb, 6, r, hex2(s.cmdValue).view(), Colour::Text);
+            const std::string_view name = info != nullptr ? info->name : std::string_view("??");
+            drawTextAt(fb, 9, r, name, Colour::Name);
+            drawTextAt(fb, 10 + static_cast<int>(name.size()), r, commandDetail(s.cmd, s.cmdValue), Colour::Value);
         }
         break;
     default: break;

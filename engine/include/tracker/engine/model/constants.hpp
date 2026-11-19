@@ -35,7 +35,7 @@ inline constexpr std::uint8_t kNoteCount = 120;
 inline constexpr std::uint8_t kNoteOff = 0xFE;   // "OFF": release the voice
 inline constexpr std::uint8_t kNoteEmpty = 0xFF; // "---"
 
-// CMD column: id 0 = no command. Command ids are defined in M2.1.
+// CMD column: id 0 = no command. The command ids are in commands.hpp (decision 0019).
 inline constexpr std::uint8_t kCmdNone = 0x00;
 
 // FX column address: high nibble = rack slot (0 = channel strip, 1-8 = effect

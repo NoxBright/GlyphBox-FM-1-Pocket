@@ -13,6 +13,9 @@
 // - release(seconds) fades out linearly (default 5 ms: just enough to avoid a
 //   click). Instrument envelopes with longer releases arrive in M3.1.
 // - setGain() glides to a new level over 5 ms, so volume changes never zipper.
+// - setPitch() offsets the note in semitones (commands: slides, vibrato,
+//   arpeggio); setNote() retunes to another note without restarting (glide).
+//   An offset of 0 gives exactly the same increment as no offset.
 //
 // Real-time safe: start(), release() and render() never allocate or lock.
 
@@ -31,8 +34,12 @@ public:
 
     // Starts `note` (0-119). `gain` is the linear amplitude (see volumeGain()).
     // A null or empty sample, or an empty region, leaves the voice silent.
+    // `offset` 0-255 starts that many 256ths into the region (command 0S).
     void start(const SampleData* data, const SampleParams& params, std::uint8_t note, float gain,
-               int outputRate) noexcept;
+               int outputRate, std::uint8_t offset = 0) noexcept;
+
+    void setPitch(double semitones) noexcept;
+    void setNote(std::uint8_t note) noexcept;
 
     void release(float seconds = kReleaseSeconds) noexcept;
     void setGain(float gain) noexcept;
@@ -48,6 +55,7 @@ public:
 
 private:
     float frame(std::int64_t index, int channel) const noexcept;
+    void updateIncrement() noexcept;
 
     const SampleData* data_ = nullptr;
     bool active_ = false;
@@ -63,6 +71,9 @@ private:
     float fade_ = 1.0f;       // 1 while held, ramps to 0 after release()
     float fadeStep_ = 0.0f;
     int outputRate_ = 48000;
+    double noteSemitones_ = 0.0; // note - root + fine
+    double rootSemitones_ = 0.0; // root - fine, to retune with setNote()
+    double pitchOffset_ = 0.0;
 };
 
 } // namespace tracker::engine
