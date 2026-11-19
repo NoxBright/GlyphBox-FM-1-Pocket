@@ -17,3 +17,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0011](0011-empty-marker-and-step-encoding.md) | FF means empty; 255 chains and phrases; volume presence flag | accepted |
 | [0012](0012-edit-ops-as-byte-patches.md) | Edit ops are byte patches with before/after | accepted |
 | [0013](0013-sequencing-rules.md) | Sequencing rules | accepted |
+| [0014](0014-sample-instrument.md) | Sample instrument: settings, pitch, volume curve, sample lifetime | accepted |

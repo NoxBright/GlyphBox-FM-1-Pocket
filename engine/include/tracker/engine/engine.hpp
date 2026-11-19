@@ -19,6 +19,7 @@
 
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/model/song.hpp"
+#include "tracker/engine/sample/sample_data.hpp"
 #include "tracker/engine/sequencer.hpp"
 #include "tracker/engine/spsc_queue.hpp"
 
@@ -47,6 +48,12 @@ struct ScopeFrame {
     std::array<std::int8_t, 64> samples{};
 };
 
+// Puts a sample in a slot of the engine's bank (see SampleLibrary).
+struct SampleSwap {
+    std::uint8_t slot = 0;
+    const SampleData* data = nullptr;
+};
+
 struct Levels {
     float peakLeft = 0.0f;  // linear, 0..1+ since the last takeLevels()
     float peakRight = 0.0f;
@@ -69,6 +76,11 @@ public:
     bool post(const Command& c) noexcept { return commands_.tryPush(c); } // false if the queue is full
     bool postEdit(const model::EditOp& op) noexcept { return edits_.tryPush(op); } // false if full
     bool popScope(ScopeFrame& out) noexcept { return scope_.tryPop(out); }
+
+    // Sample hand-off (used by SampleLibrary, not directly). The engine never
+    // frees a sample: the one it replaces comes back through popRetiredSample().
+    bool postSample(std::uint8_t slot, const SampleData* data) noexcept { return sampleSwaps_.tryPush({slot, data}); }
+    bool popRetiredSample(const SampleData*& out) noexcept { return retired_.tryPop(out); }
     Levels takeLevels() noexcept;
 
     // Number of edit ops the audio thread has applied so far.
@@ -87,10 +99,18 @@ public:
     // --- Audio thread --------------------------------------------------------
     void process(float* interleavedStereo, int frames) noexcept;
 
+    // The sample in a bank slot, as the audio thread sees it (null if none).
+    // Audio thread, or tests while process() is not running.
+    const SampleData* sample(int slot) const noexcept
+    {
+        return slot >= 0 && slot < model::kSampleSlots ? samples_[static_cast<std::size_t>(slot)] : nullptr;
+    }
+
     int sampleRate() const noexcept { return sampleRate_; }
 
 private:
     void applyEdits() noexcept;
+    void applySampleSwaps() noexcept;
     void applyCommands() noexcept;
     void publishPositions() noexcept;
     void renderTone(float* out, int frames, float& peak) noexcept;
@@ -102,12 +122,15 @@ private:
     SpscQueue<model::EditOp, kEditQueueCapacity> edits_;
     std::atomic<std::uint64_t> editsApplied_{0};
     SpscQueue<Command, 64> commands_;
+    SpscQueue<SampleSwap, 256> sampleSwaps_;
+    SpscQueue<const SampleData*, 256> retired_; // > SampleLibrary::kMaxInFlight: never full
     SpscQueue<ScopeFrame, 8> scope_;
     std::atomic<std::uint32_t> peakLeftBits_{0};
     std::atomic<std::uint32_t> peakRightBits_{0};
     std::array<std::atomic<std::uint32_t>, model::kTrackCount> positions_{};
 
     // Audio-thread state.
+    std::array<const SampleData*, model::kSampleSlots> samples_{};
     Sequencer sequencer_;
     std::array<StepEvent, kMaxEventsPerSubBlock> events_{};
     int lastEventCount_ = 0;

@@ -371,6 +371,13 @@ Any of the 8 tracks can use any instrument type. Instrument types, in build orde
 | **MIDI out** | M4 | Sends notes/CC to external gear on a channel | LGPT `MidiInstrument` |
 | *GB mode* | post‑v1 | Optional project setting restricting tracks 1–4 to an authentic emulated APU | libtrackerboy (fetch separately) |
 
+**Sample instrument — as built (M1.4, decision 0014):**
+- **Settings** live in the instrument's 48‑byte block: sample slot, volume, root note (plays the sample at its own speed; default C‑4), fine tune (1/128 semitone), start / end / loop start as **16‑bit fractions of the sample's length** (`0000`–`FFFF`), and loop mode (off / forward). Typed view: `engine/sample/sample_params.hpp`.
+- **Pitch** = 2^((note − root + fine/128) / 12) × sample rate ÷ output rate. **Interpolation** is 4‑point cubic (Catmull‑Rom); at the root note and equal rates the source frames pass through unchanged.
+- **Volume** byte → gain = (v/FF)², so `FF` = 0 dB, `C0` ≈ −5 dB, `80` ≈ −12 dB. The same curve is used for the Volume column and the instrument's own volume.
+- **Decoding** (dr_wav) happens in memory: the engine turns bytes into samples and never opens files; any bit depth or float; more than two channels keep the first two.
+- **Lifetime:** samples are immutable and shared. The UI's `SampleLibrary` owns them; the engine's bank holds plain pointers, applies slot changes at block start and hands each replaced sample back; the UI frees it in `collect()`. The audio thread never frees, and a playing sample cannot disappear (DESIGN §5.3).
+
 Constraints that follow from this choice:
 - All chip‑style oscillators are **band‑limited** (PolyBLEP or minBLEP) so they sound clean at 48–96 kHz. A per‑instrument "lo‑fi" control adds aliasing/crush deliberately, never by accident.
 - Every type shares the same envelope, table, command and FX path. Only the sound source differs, so commands like volume, pitch, arpeggio and retrigger mean the same thing everywhere.

@@ -20,6 +20,21 @@ Engine::Engine(int sampleRate)
     gainStep_ = kToneAmplitude / (kFadeSeconds * static_cast<float>(sampleRate_));
 }
 
+void Engine::applySampleSwaps() noexcept
+{
+    SampleSwap swap;
+    while (sampleSwaps_.tryPop(swap)) {
+        if (swap.slot >= model::kSampleSlots) {
+            continue;
+        }
+        const SampleData* old = samples_[swap.slot];
+        samples_[swap.slot] = swap.data;
+        if (old != nullptr) {
+            retired_.tryPush(old); // cannot fail: at most SampleLibrary::kMaxInFlight are outstanding
+        }
+    }
+}
+
 void Engine::applyEdits() noexcept
 {
     // Drain everything queued so far: edits always land at a block boundary.
@@ -120,6 +135,7 @@ void Engine::captureScope(float mono) noexcept
 void Engine::process(float* out, int frames) noexcept
 {
     applyEdits(); // even for an empty block, so edits never wait for audio
+    applySampleSwaps();
     if (frames <= 0 || out == nullptr) {
         return;
     }

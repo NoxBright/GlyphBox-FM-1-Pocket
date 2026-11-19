@@ -4,9 +4,15 @@ add_library(tracker_engine STATIC
     src/document.cpp
     src/engine.cpp
     src/model/edit.cpp
+    src/sample/sample_data.cpp
+    src/sample/sample_library.cpp
+    src/sample/sample_params.cpp
+    src/sample/sample_voice.cpp
     src/sequencer.cpp
     src/version.cpp)
 target_include_directories(tracker_engine PUBLIC include)
-target_link_libraries(tracker_engine PUBLIC tracker_common)
+target_link_libraries(tracker_engine
+    PUBLIC tracker_common
+    PRIVATE tracker_dr_wav)
 tracker_set_warnings(tracker_engine)
 target_compile_definitions(tracker_engine PRIVATE TRACKER_VERSION_STRING="${PROJECT_VERSION}")

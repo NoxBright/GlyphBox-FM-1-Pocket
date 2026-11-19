@@ -1,0 +1,61 @@
+#pragma once
+
+// Plays one note of a sample (DESIGN.md §6, decision 0014).
+//
+// - Pitch: the instrument's root note plays the sample at its own speed; each
+//   semitone is a factor of 2^(1/12); fine tune adds 1/128 semitone per step;
+//   the sample's rate is converted to the output rate.
+// - Interpolation: 4-point cubic (Catmull-Rom) between source frames, so pitch
+//   shifts sound smooth. At the root note and equal rates the source frames come
+//   out unchanged.
+// - Region: plays from the start point to the end point. With a forward loop
+//   it then repeats loop start .. end until released; without, it stops.
+// - release() fades out over 2 ms (longer release tails arrive in M1.5).
+//
+// Real-time safe: start(), release() and render() never allocate or lock.
+
+#include "tracker/engine/sample/sample_data.hpp"
+#include "tracker/engine/sample/sample_params.hpp"
+
+#include <cstdint>
+
+namespace tracker::engine {
+
+class SampleVoice {
+public:
+    static constexpr float kReleaseSeconds = 0.002f;
+    static constexpr double kMaxIncrement = 32.0; // source frames per output frame
+
+    // Starts `note` (0-119). `gain` is the linear amplitude (see volumeGain()).
+    // A null or empty sample, or an empty region, leaves the voice silent.
+    void start(const SampleData* data, const SampleParams& params, std::uint8_t note, float gain,
+               int outputRate) noexcept;
+
+    void release() noexcept;
+    void stop() noexcept { active_ = false; }
+    bool active() const noexcept { return active_; }
+
+    // Adds `frames` frames of stereo output to `out` (interleaved L R).
+    void render(float* out, int frames) noexcept;
+
+    // Source frames advanced per output frame (for tests).
+    double increment() const noexcept { return increment_; }
+
+private:
+    float frame(std::int64_t index, int channel) const noexcept;
+
+    const SampleData* data_ = nullptr;
+    bool active_ = false;
+    bool looping_ = false;
+    double position_ = 0.0;   // in source frames
+    double increment_ = 1.0;
+    std::uint32_t start_ = 0; // region, in source frames: [start_, end_)
+    std::uint32_t end_ = 0;
+    std::uint32_t loopStart_ = 0;
+    float gain_ = 1.0f;
+    float fade_ = 1.0f;       // 1 while held, ramps to 0 after release()
+    float fadeStep_ = 0.0f;
+    int outputRate_ = 48000;
+};
+
+} // namespace tracker::engine

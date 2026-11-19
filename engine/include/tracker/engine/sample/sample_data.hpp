@@ -1,0 +1,44 @@
+#pragma once
+
+// Decoded sample audio (DESIGN.md §5.3, decision 0014). Immutable once built:
+// shared between the UI thread and the audio thread by pointer, never copied,
+// and freed only on the UI thread (see SampleLibrary).
+
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace tracker::engine {
+
+struct SampleData {
+    int channels = 1;            // 1 (mono) or 2 (stereo)
+    int sampleRate = 48000;      // of the source file
+    std::uint32_t frames = 0;
+    std::vector<float> pcm;      // interleaved, frames * channels, -1..1
+    std::string name;
+
+    float at(std::uint32_t frame, int channel) const noexcept
+    {
+        return pcm[static_cast<std::size_t>(frame) * static_cast<std::size_t>(channels) +
+                   static_cast<std::size_t>(channel)];
+    }
+};
+
+struct DecodeResult {
+    std::shared_ptr<const SampleData> sample; // null on failure
+    std::string error;
+};
+
+// Decodes a WAV file held in memory (any PCM bit depth or float; files with
+// more than two channels keep the first two). Pure: no file access, so the
+// engine stays free of OS calls; the caller reads the file. Not real-time safe.
+DecodeResult decodeWav(std::span<const std::uint8_t> bytes, std::string_view name);
+
+// Builds a sample from floats already in memory (tests, generated waveforms).
+std::shared_ptr<const SampleData> makeSample(std::vector<float> interleaved, int channels, int sampleRate,
+                                             std::string_view name);
+
+} // namespace tracker::engine

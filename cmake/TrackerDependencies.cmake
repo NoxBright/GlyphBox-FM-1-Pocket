@@ -36,6 +36,16 @@ FetchContent_MakeAvailable(stb_image_write)
 add_library(tracker_stb_image_write INTERFACE)
 target_include_directories(tracker_stb_image_write SYSTEM INTERFACE "${stb_image_write_SOURCE_DIR}")
 
+# dr_wav v0.14.6 (public domain / MIT-0). WAV decoding from memory in the engine
+# (no file I/O: DR_WAV_NO_STDIO).
+FetchContent_Declare(dr_wav
+    URL      https://raw.githubusercontent.com/mackron/dr_libs/35b5c392cc15456736c440a68dbe073178bbffe0/dr_wav.h
+    URL_HASH SHA256=fad60f1e360d6de726efc1b9a7985610c89c551719e3f110e8b992f0e1f308cd
+    DOWNLOAD_NO_EXTRACT TRUE)
+FetchContent_MakeAvailable(dr_wav)
+add_library(tracker_dr_wav INTERFACE)
+target_include_directories(tracker_dr_wav SYSTEM INTERFACE "${dr_wav_SOURCE_DIR}")
+
 # stb_image v2.30 (public domain / MIT), same stb commit. PNG decoding for the
 # golden-screen tests only; never linked into the app.
 FetchContent_Declare(stb_image

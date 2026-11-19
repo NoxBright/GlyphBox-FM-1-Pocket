@@ -1,0 +1,121 @@
+#include "tracker/engine/sample/sample_voice.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace tracker::engine {
+
+void SampleVoice::start(const SampleData* data, const SampleParams& p, std::uint8_t note, float gain,
+                        int outputRate) noexcept
+{
+    active_ = false;
+    data_ = data;
+    if (data == nullptr || data->frames == 0 || outputRate <= 0) {
+        return;
+    }
+    start_ = pointToFrame(p.start, data->frames);
+    end_ = std::min(pointToFrame(p.end, data->frames), data->frames);
+    if (start_ >= end_) {
+        return; // empty region
+    }
+    loopStart_ = std::clamp(pointToFrame(p.loopStart, data->frames), start_, end_ - 1);
+    looping_ = p.loop == LoopMode::Forward;
+
+    const double semitones = static_cast<double>(note) - static_cast<double>(p.rootNote) +
+                             static_cast<double>(p.fineTune) / 128.0;
+    increment_ = std::exp2(semitones / 12.0) * static_cast<double>(data->sampleRate) / static_cast<double>(outputRate);
+    increment_ = std::clamp(increment_, 1.0e-4, kMaxIncrement);
+
+    outputRate_ = outputRate;
+    position_ = static_cast<double>(start_);
+    gain_ = gain;
+    fade_ = 1.0f;
+    fadeStep_ = 0.0f;
+    active_ = true;
+}
+
+void SampleVoice::release() noexcept
+{
+    if (active_ && fadeStep_ == 0.0f) {
+        fadeStep_ = 1.0f / std::max(1.0f, kReleaseSeconds * static_cast<float>(outputRate_));
+    }
+}
+
+// Source frame `index`, mapped into the playable region: past the end it wraps
+// into the loop (when looping) or holds the last frame; before the start it
+// holds the first. Only the interpolation's neighbours ever fall outside.
+float SampleVoice::frame(std::int64_t index, int channel) const noexcept
+{
+    const auto end = static_cast<std::int64_t>(end_);
+    if (index >= end) {
+        if (looping_) {
+            const auto len = static_cast<std::int64_t>(end_ - loopStart_);
+            index = static_cast<std::int64_t>(loopStart_) + (index - end) % len;
+        } else {
+            index = end - 1;
+        }
+    } else if (index < static_cast<std::int64_t>(start_)) {
+        index = static_cast<std::int64_t>(start_);
+    }
+    return data_->at(static_cast<std::uint32_t>(index), channel);
+}
+
+void SampleVoice::render(float* out, int frames) noexcept
+{
+    if (!active_) {
+        return;
+    }
+    const int channels = data_->channels;
+    const double end = static_cast<double>(end_);
+    const double loopLength = static_cast<double>(end_ - loopStart_);
+
+    for (int i = 0; i < frames; ++i) {
+        if (position_ >= end) {
+            if (!looping_) {
+                active_ = false;
+                return;
+            }
+            position_ = static_cast<double>(loopStart_) + std::fmod(position_ - end, loopLength);
+        }
+
+        const double whole = std::floor(position_);
+        const auto i0 = static_cast<std::int64_t>(whole);
+        const float t = static_cast<float>(position_ - whole);
+
+        float lr[2] = {0.0f, 0.0f};
+        for (int c = 0; c < channels; ++c) {
+            // Catmull-Rom through the four frames around the position.
+            const float xm1 = frame(i0 - 1, c);
+            const float x0 = frame(i0, c);
+            const float x1 = frame(i0 + 1, c);
+            const float x2 = frame(i0 + 2, c);
+            const float c1 = 0.5f * (x1 - xm1);
+            const float c2 = xm1 - 2.5f * x0 + 2.0f * x1 - 0.5f * x2;
+            const float c3 = 0.5f * (x2 - xm1) + 1.5f * (x0 - x1);
+            lr[c] = ((c3 * t + c2) * t + c1) * t + x0;
+        }
+        if (channels == 1) {
+            lr[1] = lr[0];
+        }
+
+        const float g = gain_ * fade_;
+        out[2 * i] += lr[0] * g;
+        out[2 * i + 1] += lr[1] * g;
+
+        position_ += increment_;
+        if (!looping_ && position_ >= end) {
+            active_ = false; // finished: report it now, not on the next render
+            return;
+        }
+        if (fadeStep_ > 0.0f) {
+            fade_ -= fadeStep_;
+            if (fade_ <= 0.0f) {
+                fade_ = 0.0f;
+                active_ = false;
+                return;
+            }
+        }
+    }
+}
+
+} // namespace tracker::engine
