@@ -5,6 +5,7 @@
 #include "tracker/ui/text.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 
 namespace tracker::ui {
@@ -46,6 +47,17 @@ void drawHMeter(Framebuffer& fb, int x, int y, int width, int height, int level)
         const Colour c = i >= peakStart ? Colour::MeterPeak : (i >= midStart ? Colour::MeterMid : Colour::Meter);
         fb.vline(x + i, y, height, c);
     }
+}
+
+int meterPixels(float peak, int width) noexcept
+{
+    constexpr float kRangeDb = 48.0f;
+    if (!(peak > 0.0f) || width <= 0) {
+        return 0;
+    }
+    const float db = 20.0f * std::log10(peak);
+    const float t = std::clamp((db + kRangeDb) / kRangeDb, 0.0f, 1.0f);
+    return static_cast<int>(t * static_cast<float>(width) + 0.5f);
 }
 
 void drawScope(Framebuffer& fb, int x, int midY, int width, int halfHeight, std::span<const std::int8_t> samples,

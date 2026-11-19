@@ -3,9 +3,24 @@
 #include "tracker/common/pad.hpp"
 #include "tracker/ui/framebuffer.hpp"
 
+#include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace tracker::ui {
+
+// Live audio information for the side panels (M0.6). When `live` is false the
+// mock screens show fixed fake meters and scope instead.
+struct AudioView {
+    bool live = false;
+    float peakLeft = 0.0f;  // linear 0..1
+    float peakRight = 0.0f;
+    std::span<const std::int8_t> scope; // empty = flat line
+    int cpuPercent = 0;
+    int bufferFrames = 0;
+    std::uint32_t xruns = 0;
+    std::uint32_t rtAllocations = 0; // allocations on the audio thread: must stay 0
+};
 
 // Diagnostic screen (M0.3): every layout region, the centre-panel cell grid,
 // palette swatches and 1-pixel checkerboards. If the image is scaled by
@@ -21,6 +36,7 @@ struct MockView {
     bool playing = true;
     PadBits held = 0;
     std::string_view lastAction; // empty = none yet
+    const AudioView* audio = nullptr;
 };
 
 inline constexpr int kPhraseColumns = 5;

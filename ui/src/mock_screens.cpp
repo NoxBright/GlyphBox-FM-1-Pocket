@@ -13,6 +13,8 @@
 #include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <span>
 #include <string_view>
 
 namespace tracker::ui {
@@ -104,9 +106,18 @@ void drawLeftPanel(Framebuffer& fb, const PanelState& st)
     const int w = kLeftPanel.w - 2;
     const int y = kLeftPanel.y;
 
-    drawScope(fb, x, y + 15, w, 11, scopeSamples(), Colour::Scope);
-    drawHMeter(fb, x, y + 31, w, 3, 27);
-    drawHMeter(fb, x, y + 35, w, 3, 36);
+    const AudioView* audio = st.view ? st.view->audio : nullptr;
+    if (audio && audio->live) {
+        static constexpr std::array<std::int8_t, 2> kFlat{};
+        drawScope(fb, x, y + 15, w, 11, audio->scope.empty() ? std::span<const std::int8_t>(kFlat) : audio->scope,
+                  Colour::Scope);
+        drawHMeter(fb, x, y + 31, w, 3, meterPixels(audio->peakLeft, w));
+        drawHMeter(fb, x, y + 35, w, 3, meterPixels(audio->peakRight, w));
+    } else {
+        drawScope(fb, x, y + 15, w, 11, scopeSamples(), Colour::Scope);
+        drawHMeter(fb, x, y + 31, w, 3, 27);
+        drawHMeter(fb, x, y + 35, w, 3, 36);
+    }
 
     if (st.view) {
         drawPadDiagnostic(fb, x, y + 46, *st.view);
@@ -139,8 +150,25 @@ void drawRightPanel(Framebuffer& fb, const PanelState& st)
     }
 
     y += 8 * 9 + 8;
-    drawText(fb, x, y, "POS", Colour::Label);
-    drawText(fb, x, y + 9, "00:12", Colour::Text);
+    const AudioView* audio = st.view ? st.view->audio : nullptr;
+    if (audio && audio->live) {
+        // Audio diagnostics (M0.6): CPU load, device buffer, dropouts, real-time allocations.
+        char line[8];
+        auto stat = [&](int row, std::string_view label, unsigned value, bool bad) {
+            std::snprintf(line, sizeof(line), "%3u", value);
+            drawText(fb, x, y + row * 9, label, Colour::Label);
+            // Value right-aligned to the panel edge, leaving a gap after the label.
+            drawText(fb, kRightPanel.right() - 3 * kGlyphW, y + row * 9, line, bad ? Colour::Warn : Colour::Value);
+        };
+        stat(0, "CPU", static_cast<unsigned>(std::min(audio->cpuPercent, 999)), audio->cpuPercent >= 50);
+        stat(1, "BUF", static_cast<unsigned>(std::min(audio->bufferFrames, 999)), false);
+        stat(2, "XRN", static_cast<unsigned>(std::min<std::uint32_t>(audio->xruns, 999)), audio->xruns > 0);
+        stat(3, "ALC", static_cast<unsigned>(std::min<std::uint32_t>(audio->rtAllocations, 999)),
+             audio->rtAllocations > 0);
+    } else {
+        drawText(fb, x, y, "POS", Colour::Label);
+        drawText(fb, x, y + 9, "00:12", Colour::Text);
+    }
 }
 
 void drawFrame(Framebuffer& fb, const PanelState& st)

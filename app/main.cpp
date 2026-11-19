@@ -1,6 +1,7 @@
 // Tracker entry point.
-// M0.5: the mock screens respond to a controller or keyboard through the
-// virtual pad and its grammar. Input can be recorded and replayed.
+// M0.6: the mock screens respond to a controller or keyboard through the
+// virtual pad; START plays/stops a test tone through the audio engine, and the
+// side panels show live meters, scope and audio diagnostics.
 //
 // Options:
 //   --screen NAME       start on: phrase (default), song, or layout (diagnostic, no input)
@@ -12,9 +13,14 @@
 //   --final-shot FILE   save the last frame as a PNG (same scale)
 //   --record FILE       record the virtual pad to an input log
 //   --replay FILE       drive the pad from an input log instead of devices; quits at its end
+//   --tone              start with the test tone playing
+//   --no-audio          do not open an audio device
 // Keys: F12 saves screenshot-NNN.png (4x). Default pad keys: arrows, X = A, Z = B,
 // A = L, S = R, Shift = SELECT, Return/Space = START.
+#include "tracker/engine/engine.hpp"
+#include "tracker/engine/realtime.hpp"
 #include "tracker/engine/version.hpp"
+#include "tracker/platform/audio.hpp"
 #include "tracker/platform/input.hpp"
 #include "tracker/platform/platform.hpp"
 #include "tracker/platform/window.hpp"
@@ -51,6 +57,8 @@ struct Options {
     int screenshotScale = 1;
     std::string recordPath;
     std::string replayPath;
+    bool tone = false;
+    bool audio = true;
 };
 
 bool parseOptions(int argc, char** argv, Options& out)
@@ -84,6 +92,10 @@ bool parseOptions(int argc, char** argv, Options& out)
                 std::fprintf(stderr, "unknown screen: %s (use phrase, song or layout)\n", name);
                 return false;
             }
+        } else if (std::strcmp(a, "--tone") == 0) {
+            out.tone = true;
+        } else if (std::strcmp(a, "--no-audio") == 0) {
+            out.audio = false;
         } else if (std::strcmp(a, "--fullscreen") == 0) {
             out.window.fullscreen = true;
         } else if (std::strcmp(a, "--no-vsync") == 0) {
@@ -134,6 +146,12 @@ std::filesystem::path nextScreenshotName()
         }
     }
     return name;
+}
+
+// Runs on the audio thread.
+void renderAudio(void* user, float* out, int frames)
+{
+    static_cast<tracker::engine::Engine*>(user)->process(out, frames);
 }
 
 void printGamepads(const std::vector<std::string>& names)
@@ -202,11 +220,34 @@ int main(int argc, char** argv)
         printGamepads(input->gamepadNames());
     }
 
+    // Audio: the engine must outlive the device that calls it.
+    constexpr int kSampleRate = 48000;
+    tracker::engine::Engine engine(kSampleRate);
+    std::unique_ptr<tracker::platform::AudioDevice> audio;
+    if (opts.audio) {
+        tracker::platform::AudioConfig audioConfig;
+        audioConfig.sampleRate = kSampleRate;
+        audio = tracker::platform::AudioDevice::create(audioConfig, &renderAudio, &engine, error);
+        if (audio) {
+            const auto s = audio->stats();
+            std::printf("  audio: %s, %d Hz, device buffer %d frames\n", s.deviceName.c_str(), s.sampleRate,
+                        s.deviceBufferFrames);
+        } else {
+            std::printf("  audio unavailable (%s): continuing silently\n", error.c_str());
+        }
+    }
+
     tracker::ui::Framebuffer fb;
     const tracker::ui::Palette palette = tracker::ui::defaultPalette();
     tracker::ui::PadGrammar grammar;
     tracker::ui::DemoShell shell;
     shell.setScreen(opts.screen == StartScreen::Song ? tracker::ui::DemoShell::Song : tracker::ui::DemoShell::Phrase);
+    if (opts.tone) {
+        shell.setPlaying(true);
+        engine.post({tracker::engine::Command::Type::ToneOn});
+    }
+    tracker::engine::ScopeFrame scope;
+    bool haveScope = false;
     tracker::ui::InputLog recording;
     std::size_t knownPads = input ? input->gamepadNames().size() : 0;
     int exitCode = 0;
@@ -243,7 +284,33 @@ int main(int argc, char** argv)
         if (opts.screen == StartScreen::Layout) {
             tracker::ui::drawLayoutTestScreen(fb);
         } else {
+            const bool wasPlaying = shell.playing();
             shell.update(grammar.update(held), held);
+            if (shell.playing() != wasPlaying) {
+                engine.post({shell.playing() ? tracker::engine::Command::Type::ToneOn
+                                             : tracker::engine::Command::Type::ToneOff});
+            }
+
+            // Live audio view: newest scope frame, peaks since last frame, device stats.
+            tracker::ui::AudioView view;
+            if (audio) {
+                while (engine.popScope(scope)) {
+                    haveScope = true;
+                }
+                const tracker::engine::Levels levels = engine.takeLevels();
+                const tracker::platform::AudioStats s = audio->stats();
+                view.live = true;
+                view.peakLeft = levels.peakLeft;
+                view.peakRight = levels.peakRight;
+                if (haveScope) {
+                    view.scope = scope.samples;
+                }
+                view.cpuPercent = static_cast<int>(s.cpuLoad * 100.0f + 0.5f);
+                view.bufferFrames = s.deviceBufferFrames;
+                view.xruns = s.xruns;
+                view.rtAllocations = tracker::engine::rt::allocationsInRealtime();
+            }
+            shell.setAudio(view);
             shell.draw(fb);
         }
         window->present(fb.pixels(), palette.argb);
@@ -284,6 +351,18 @@ int main(int argc, char** argv)
         exitCode = ok ? exitCode : 1;
     }
 
+    if (audio) {
+        const tracker::platform::AudioStats s = audio->stats();
+        audio.reset(); // stop the device before reporting
+        std::printf("  audio: %llu callbacks, %llu frames (%.1f s), xruns %u, cpu avg %.1f%% max %.1f%%, "
+                    "real-time allocations %u\n",
+                    static_cast<unsigned long long>(s.callbacks), static_cast<unsigned long long>(s.framesRendered),
+                    static_cast<double>(s.framesRendered) / kSampleRate, s.xruns, s.cpuLoad * 100.0,
+                    s.cpuLoadMax * 100.0, tracker::engine::rt::allocationsInRealtime());
+        if (tracker::engine::rt::allocationsInRealtime() != 0) {
+            exitCode = 1; // a real-time allocation is a bug (PLAN.md §5.2)
+        }
+    }
     std::printf("  exited cleanly after %ld frame(s)\n", frames);
     return exitCode;
 }

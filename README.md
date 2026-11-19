@@ -3,7 +3,7 @@
 An LSDJ‑inspired music tracker for desktop, played with a game controller.
 8 tracks · samples and chip‑style instruments · per‑track effect racks · 320×180 pixel display.
 
-**Status:** pre‑alpha. Milestone M0 (Foundation) in progress. The app opens its 320×180 window with mock Phrase and Song screens in the Torrent font. They respond to a gamepad or the keyboard through the virtual pad: move the cursor, switch screens, start/stop. No music yet.
+**Status:** pre‑alpha. Milestone M0 (Foundation) in progress. The app opens its 320×180 window with mock Phrase and Song screens in the Torrent font. They respond to a gamepad or the keyboard through the virtual pad: move the cursor, switch screens, and START plays a 440 Hz test tone through the audio engine, with a live scope and meters in the left panel and audio diagnostics (CPU, buffer, dropouts, real‑time allocations) in the right. No music yet.
 
 ![Mock Phrase screen](docs/images/m0.4-phrase-mock.png)
 ![Mock Song screen](docs/images/m0.4-song-mock.png)
@@ -52,9 +52,9 @@ ctest --preset ninja-debug
 
 The executable is `build/<preset>/app/<Config>/tracker` (`.exe` on Windows).
 
-**Controls** (gamepad, or keyboard): D‑pad / arrows move; SELECT (Shift) + Left/Right switches screens; START (Return) plays/stops; A = X, B = Z, L = A, R = S. The left panel shows which pad buttons are held and the last action.
+**Controls** (gamepad, or keyboard): D‑pad / arrows move; SELECT (Shift) + Left/Right switches screens; START (Return) plays/stops the test tone; A = X, B = Z, L = A, R = S. The left panel shows which pad buttons are held and the last action.
 
-Options: `--screen phrase|song|layout`, `--scale N` (start at N×), `--fullscreen`, `--no-vsync`, `--frames N` (quit after N frames), `--screenshot FILE` / `--final-shot FILE` with `--shot-scale N` (save the first / last frame as PNG), `--record FILE` / `--replay FILE` (input logs). Keys: **F11** or **Alt+Enter** toggles fullscreen, **F12** saves `screenshot-NNN.png` at 4×.
+Options: `--screen phrase|song|layout`, `--scale N` (start at N×), `--fullscreen`, `--no-vsync`, `--frames N` (quit after N frames), `--screenshot FILE` / `--final-shot FILE` with `--shot-scale N` (save the first / last frame as PNG), `--record FILE` / `--replay FILE` (input logs), `--tone` (start with the tone on), `--no-audio`. Keys: **F11** or **Alt+Enter** toggles fullscreen, **F12** saves `screenshot-NNN.png` at 4×.
 
 ## Licence
 

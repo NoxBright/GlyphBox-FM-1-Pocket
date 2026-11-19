@@ -1,7 +1,9 @@
 # engine: model, sequencer, voices, DSP, export.
-# Must not depend on SDL, ui, platform or app (DESIGN.md §5.1).
+# May depend on common. Must not depend on SDL, ui, platform or app (DESIGN.md §5.1).
 add_library(tracker_engine STATIC
+    src/engine.cpp
     src/version.cpp)
 target_include_directories(tracker_engine PUBLIC include)
+target_link_libraries(tracker_engine PUBLIC tracker_common)
 tracker_set_warnings(tracker_engine)
 target_compile_definitions(tracker_engine PRIVATE TRACKER_VERSION_STRING="${PROJECT_VERSION}")

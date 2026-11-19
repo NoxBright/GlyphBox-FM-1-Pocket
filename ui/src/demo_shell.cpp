@@ -89,6 +89,7 @@ void DemoShell::draw(Framebuffer& fb) const noexcept
     v.playing = playing_;
     v.held = held_;
     v.lastAction = hasLast_ ? actionShortName(last_) : std::string_view{};
+    v.audio = &audio_;
 
     switch (screen_) {
     case Song: drawMockSongScreen(fb, v); break;

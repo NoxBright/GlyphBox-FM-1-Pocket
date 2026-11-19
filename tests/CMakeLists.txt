@@ -1,16 +1,19 @@
 # --- Unit tests (doctest) ---------------------------------------------------
 add_executable(tracker_unit_tests
     unit/main.cpp
+    unit/test_engine.cpp
     unit/test_framebuffer.cpp
     unit/test_input_log.cpp
     unit/test_layout.cpp
     unit/test_pad_grammar.cpp
     unit/test_palette.cpp
     unit/test_png.cpp
+    unit/test_spsc_queue.cpp
     unit/test_text.cpp
     unit/test_widgets.cpp
-    unit/test_window_scale.cpp)
-target_link_libraries(tracker_unit_tests PRIVATE tracker_ui tracker_platform tracker_doctest)
+    unit/test_window_scale.cpp
+    ${PROJECT_SOURCE_DIR}/cmake/realtime_alloc_guard.cpp)
+target_link_libraries(tracker_unit_tests PRIVATE tracker_engine tracker_ui tracker_platform tracker_doctest)
 tracker_set_warnings(tracker_unit_tests)
 add_test(NAME unit COMMAND tracker_unit_tests)
 
@@ -39,4 +42,8 @@ add_test(NAME app_replay
 # Recording must write a valid log.
 add_test(NAME app_record
          COMMAND tracker --no-vsync --frames 10 --record ${CMAKE_CURRENT_BINARY_DIR}/app_record.log)
-set_tests_properties(app_smoke app_smoke_layout app_smoke_song app_screenshot app_replay app_record PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
+# The tone must play through a (dummy) audio device without real-time allocations
+# (the app exits non-zero if any happen).
+add_test(NAME app_tone COMMAND tracker --no-vsync --tone --frames 120)
+set_tests_properties(app_smoke app_smoke_layout app_smoke_song app_screenshot app_replay app_record app_tone
+                     PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy")

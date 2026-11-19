@@ -32,6 +32,10 @@ void drawParam(Framebuffer& fb, int col, int row, std::string_view label, int la
 // so a loud signal reads as a gradient. `level` and `width` in pixels.
 void drawHMeter(Framebuffer& fb, int x, int y, int width, int height, int level) noexcept;
 
+// Meter length in pixels for a linear peak (0..1), on a 48 dB scale:
+// -48 dBFS or quieter = 0 px, 0 dBFS = `width`.
+int meterPixels(float peak, int width) noexcept;
+
 // --- Oscilloscope ------------------------------------------------------------
 // Draws `samples` (each -128..127) across `width` px centred on `midY`,
 // joining neighbours with vertical runs so the trace is continuous.

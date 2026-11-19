@@ -73,7 +73,7 @@ TEST_CASE("replaying a log through grammar and shell is deterministic")
     hold(0, 2);
     hold(padBit(PadButton::Down), 20); // move with repeat
     hold(0, 2);
-    hold(padBit(PadButton::Start), 2); // stop
+    hold(padBit(PadButton::Start), 2); // play
     hold(0, 2);
 
     auto play = [&] {
@@ -89,7 +89,7 @@ TEST_CASE("replaying a log through grammar and shell is deterministic")
     const DemoShell b = play();
     CHECK(a.screen() == DemoShell::Song);
     CHECK(a.cursorRow() == 5 + 1 + 2); // press + repeats at 15 and 18 frames
-    CHECK_FALSE(a.playing());
+    CHECK(a.playing());
     CHECK(b.screen() == a.screen());
     CHECK(b.cursorRow() == a.cursorRow());
 }

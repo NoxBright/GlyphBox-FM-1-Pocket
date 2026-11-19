@@ -289,6 +289,14 @@ Communication is only via **lock‑free single‑producer/single‑consumer queu
 - Audio → UI: *telemetry* (play positions per track, current notes, meter peaks, scope frames, clip flags).
 - Audio → UI: *garbage* (retired sample buffers, freed on the UI thread).
 
+**As built (M0.6):**
+- The queue is `engine::SpscQueue<T, N>` (`engine/spsc_queue.hpp`): fixed power‑of‑two capacity, plain‑data items only, never allocates, never blocks; producer and consumer indices on separate cache lines.
+- **Latest‑value telemetry** (meter peaks) uses atomics instead of a queue: the audio thread raises a peak, the UI thread takes and resets it once per frame. Event‑like telemetry (scope frames, later play positions) uses queues; if the UI falls behind, frames are dropped, never waited for.
+- The audio callback is SDL's audio‑stream callback (`platform/audio.cpp`), opened as float32 stereo at 48 kHz with a requested 256‑frame device buffer (the OS may choose more; Windows shared mode typically uses 480 = 10 ms).
+- **Real‑time guard:** the callback runs under `engine::rt::ScopedRealtime`. Both executables replace the global `operator new` (`cmake/realtime_alloc_guard.cpp`) and count allocations made while a thread is marked real‑time. The app exits non‑zero if the count is not 0, and a unit test proves the guard really counts.
+- **Dropout (xrun) estimate:** SDL does not report device underruns, so a callback counts as a likely xrun when rendering took longer than the audio it produced, or when the device thread arrived more than twice the previous request's duration (+2 ms) late. It over‑counts rather than under‑counts.
+- **On screen** (right panel, M0 diagnostic): `CPU` (render time ÷ audio time, smoothed), `BUF` (device buffer frames), `XRN` (xruns), `ALC` (real‑time allocations). Non‑zero XRN/ALC, or CPU ≥ 50 %, shows in the Warn colour.
+
 ### 5.3 Model mirroring (the key decision)
 
 The song is small POD (< 1 MB without audio). So:
@@ -300,7 +308,8 @@ This avoids the data races LGPT and many trackers live with, gives undo/redo for
 
 ### 5.4 Audio engine
 
-- Internal format: **float32 stereo**, DEFAULT 48 kHz (44.1/96 selectable). Block size independent of device buffer.
+- Internal format: **float32 stereo**, DEFAULT 48 kHz (44.1/96 selectable). Block size independent of device buffer: `Engine::process` accepts any frame count, and the result is bit‑identical whatever the block size (tested).
+- **M0 test tone:** 440 Hz sine at −14 dBFS, switched by START, with a 5 ms gain ramp on and off so it never clicks (tested: largest sample‑to‑sample step < 0.02).
 - Signal path per track: `Voice → rack slots 1–8 (in order) → channel strip (vol, pan, width) → sends A/B`.
 - Busses: 2 shared send busses (DEFAULT: A = delay, B = reverb) → master (EQ + soft limiter). Send levels are channel‑strip parameters, so they're automatable from the FX column (`02xx`, `03xx`).
 - **Rack rules:**
