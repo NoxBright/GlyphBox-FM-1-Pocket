@@ -58,6 +58,7 @@ constexpr Case kCases[] = {
     {"phrase_edit", Start::Phrase, "phrase_edit.log"},
     {"phrase_commands", Start::Phrase, "phrase_commands.log"},
     {"phrase_select", Start::Phrase, "phrase_select.log"},
+    {"undo_empty", Start::Phrase, "undo_empty.log"},
     {"shell_navigation", Start::Phrase, "nav_demo.log"},
     {"song_new_project", Start::Song, nullptr},
     {"chain_edit", Start::Song, "chain_edit.log"},
@@ -161,6 +162,7 @@ Framebuffer render(const Case& c)
     for (const engine::model::EditOp& op : engine::starterProjectEdits(doc.song())) {
         REQUIRE(doc.edit(op));
     }
+    doc.clearHistory(); // as in the app: a new project starts with nothing to undo
     engine::SampleLibrary library; // the starter kit, for the Instrument screen's waveform
     const auto kit = engine::makeStarterKit();
     for (std::size_t i = 0; i < kit.size(); ++i) {

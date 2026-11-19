@@ -150,6 +150,7 @@ Physical sources (gamepad via SDL3 Gamepad API, keyboard, later MIDI controller)
 | SELECT + B | Start selection (again: everything); the D‑pad stretches it; then B = copy, B+A = cut |
 | SELECT + A | Paste the copied block at the cursor row |
 | SELECT + L / R | Clone shallow / deep (Song: a chain, deep also its phrases; Chain: a phrase) |
+| B + L / R | Undo / redo (one user action per step; a held A + D‑pad run is one step) |
 | START | Play / stop (context: song vs. chain vs. phrase) |
 | L / R | Reserved modifiers (DEFAULT: L = previous item in pool, R = next item in pool). Must never be *required* for a core action, so an SNES/GB‑style pad still works fully |
 
@@ -374,6 +375,7 @@ Communication is only via **lock‑free single‑producer/single‑consumer queu
 The song is small POD (< 1 MB without audio). So:
 - UI keeps the **authoritative** copy; the engine keeps a **mirror**.
 - Every edit is a small op applied to the UI copy, recorded for undo, and pushed to the engine, which applies the identical op at the start of its next block.
+- **Undo — as built (M2.5, decision 0023):** the Document records every op in steps (the shell groups each user action; a held A + D‑pad run merges into one step). Undo applies a step's inverse ops newest first through the same path, so the mirror follows; redo re‑applies. At most 200,000 ops are kept. Load and New clear the history.
 - Large immutable data (sample PCM, wavetables) is shared by reference‑counted pointer; the engine never frees it, it hands it back.
 
 This avoids the data races LGPT and many trackers live with, gives undo/redo for free (ops are invertible), and makes "record a session, replay it" testing possible.

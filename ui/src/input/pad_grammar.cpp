@@ -100,13 +100,23 @@ ActionList PadGrammar::update(PadBits held) noexcept
         }
     }
 
-    // Shoulders: previous / next item, or with SELECT a clone (once per press).
+    // Shoulders: previous / next item; with SELECT a clone (once per press);
+    // with B undo / redo.
     if (sel) {
         if (isHeld(pressed, PadButton::L)) {
             out.push({ActionType::Clone, Direction::Left});
         }
         if (isHeld(pressed, PadButton::R)) {
             out.push({ActionType::Clone, Direction::Right});
+        }
+    } else if (b) {
+        if (isHeld(held, PadButton::L) && repeatTick(PadButton::L)) {
+            out.push({ActionType::Undo});
+            bChorded_ = true;
+        }
+        if (isHeld(held, PadButton::R) && repeatTick(PadButton::R)) {
+            out.push({ActionType::Redo});
+            bChorded_ = true;
         }
     } else {
         if (isHeld(held, PadButton::L) && repeatTick(PadButton::L)) {
@@ -142,6 +152,8 @@ std::string_view actionShortName(ActionType type) noexcept
     case ActionType::NextItem: return "NEXT";
     case ActionType::Paste: return "PASTE";
     case ActionType::Clone: return "CLONE";
+    case ActionType::Undo: return "UNDO";
+    case ActionType::Redo: return "REDO";
     }
     return "?";
 }

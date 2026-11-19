@@ -9,6 +9,14 @@
 // overflow buffer and are sent, in order, by the next flush(): nothing is ever
 // dropped, so the mirror cannot drift.
 //
+// Undo (M2.5, decision 0023): every accepted op is recorded. Ops made between
+// beginGroup() and endGroup() form one undo step (the shell groups each user
+// action); an op outside a group is a step of its own. undo() applies the
+// inverse ops of the last step, newest first, through the same path as any
+// edit, so the engine's mirror follows; redo() applies them again. A new step
+// clears the redo history. The history keeps at most kMaxHistoryOps ops,
+// dropping the oldest steps.
+//
 // UI thread only. Not real-time code: it may allocate.
 
 #include "tracker/engine/model/edit.hpp"
@@ -18,6 +26,7 @@
 #include <deque>
 #include <memory>
 #include <span>
+#include <vector>
 
 namespace tracker::engine {
 
@@ -25,6 +34,8 @@ class Engine;
 
 class Document {
 public:
+    static constexpr std::size_t kMaxHistoryOps = 200000; // about 4.8 MB
+
     // `engine` may be null (headless tools and tests): edits then stay local.
     explicit Document(Engine* engine = nullptr);
 
@@ -41,7 +52,22 @@ public:
     // Makes the song equal to `target` (loading a project, starting a new one).
     // Every differing 8-byte block becomes an edit op, so the engine's mirror
     // follows exactly as it does for any other edit. Returns the number of ops.
+    // Clears the undo history: a loaded song is a fresh start.
     std::size_t replaceSong(const model::Song& target);
+
+    // Undo grouping. Groups nest; the outermost endGroup() closes the step.
+    // With `merge`, the step joins the previous one (a held A + D-pad run).
+    void beginGroup(bool merge = false);
+    void endGroup();
+
+    // Returns false if there is nothing to undo / redo.
+    bool undo();
+    bool redo();
+    bool canUndo() const noexcept { return !undo_.empty(); }
+    bool canRedo() const noexcept { return !redo_.empty(); }
+    std::size_t undoSteps() const noexcept { return undo_.size(); }
+    std::size_t redoSteps() const noexcept { return redo_.size(); }
+    void clearHistory() noexcept;
 
     // Sends queued ops to the engine. Call once per UI frame.
     void flush();
@@ -53,7 +79,17 @@ public:
     std::uint64_t editsMade() const noexcept { return editsMade_; }
 
 private:
+    using Step = std::vector<model::EditOp>;
+    bool applyOp(const model::EditOp& op);
+    void pushStep(Step step, bool merge);
+
     std::unique_ptr<model::Song> song_;
+    std::deque<Step> undo_;
+    std::vector<Step> redo_;
+    std::size_t historyOps_ = 0;
+    Step open_;            // ops of the group being recorded
+    int groupDepth_ = 0;
+    bool mergeOpen_ = false;
     Engine* engine_;
     std::deque<model::EditOp> overflow_;
     std::uint64_t editsMade_ = 0;

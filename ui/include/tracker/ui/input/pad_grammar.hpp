@@ -14,6 +14,7 @@
 //   SELECT + B         SelectionStart
 //   SELECT + A         Paste
 //   SELECT + L / R     Clone (dir Left = shallow, Right = deep), once per press
+//   B + L / R          Undo / Redo (repeat)
 //   B tap              Back            (on release, only if B was not part of a chord)
 //   START press        PlayStop
 //   L / R              PrevItem / NextItem (repeat)
@@ -42,6 +43,8 @@ enum class ActionType : std::uint8_t {
     NextItem,
     Paste,
     Clone,
+    Undo,
+    Redo,
 };
 
 struct Action {

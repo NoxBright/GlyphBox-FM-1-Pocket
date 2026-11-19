@@ -62,6 +62,8 @@ private:
     PadBits held_ = 0;
     bool hasLast_ = false;
     ActionType last_ = ActionType::Move;
+    bool valueRun_ = false; // the last step was an A + D-pad change and A is still held
+    bool lastUndoFailed_ = false;
 };
 
 } // namespace tracker::ui

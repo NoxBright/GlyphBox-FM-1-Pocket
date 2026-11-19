@@ -24,6 +24,7 @@ add_executable(tracker_unit_tests
     unit/test_spsc_queue.cpp
     unit/test_starter_kit.cpp
     unit/test_text.cpp
+    unit/test_undo.cpp
     unit/test_widgets.cpp
     unit/test_window_scale.cpp
     ${PROJECT_SOURCE_DIR}/cmake/realtime_alloc_guard.cpp)

@@ -92,10 +92,20 @@ void AppShell::navigateRight(const ScreenContext& ctx) noexcept
 void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ctx)
 {
     held_ = held;
+    if (!isHeld(held, PadButton::A)) {
+        valueRun_ = false; // releasing A closes a run of value changes
+    }
     for (const Action& a : actions) {
         hasLast_ = true;
         last_ = a.type;
+        lastUndoFailed_ = false;
         switch (a.type) {
+        case ActionType::Undo:
+        case ActionType::Redo:
+            active().leave(); // a selection would describe rows that just changed
+            lastUndoFailed_ = !(a.type == ActionType::Undo ? ctx.doc.undo() : ctx.doc.redo());
+            valueRun_ = false;
+            break;
         case ActionType::NavScreen:
             if (current_ == Project) {
                 if (a.dir == Direction::Down) {
@@ -123,7 +133,18 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
                 active().play(ctx);
             }
             break;
-        default: active().handle(a, ctx); break;
+        default: {
+            // One user action = one undo step; a held A + D-pad run is one step too.
+            const bool isValue = a.type == ActionType::ValueChange;
+            ctx.doc.beginGroup(isValue && valueRun_);
+            active().handle(a, ctx);
+            ctx.doc.endGroup();
+            valueRun_ = isValue;
+            break;
+        }
+        }
+        if (a.type != ActionType::ValueChange) {
+            valueRun_ = false;
         }
     }
 }
@@ -137,7 +158,9 @@ void AppShell::draw(Framebuffer& fb, const ScreenContext& ctx) const
     panels.tempo = ctx.doc.song().project.tempo;
     panels.telemetry = &ctx.telemetry;
     panels.held = held_;
-    panels.lastAction = hasLast_ ? actionShortName(last_) : std::string_view{};
+    panels.lastAction = !hasLast_          ? std::string_view{}
+                        : lastUndoFailed_ ? std::string_view(last_ == ActionType::Undo ? "NO UNDO" : "NO REDO")
+                                          : actionShortName(last_);
     drawFrame(fb, panels);
     active().draw(fb, ctx);
 }

@@ -11,6 +11,19 @@ Document::Document(Engine* engine) : song_(std::make_unique<model::Song>()), eng
 
 bool Document::edit(const model::EditOp& op)
 {
+    if (!applyOp(op)) {
+        return false;
+    }
+    if (groupDepth_ > 0) {
+        open_.push_back(op);
+    } else {
+        pushStep(Step{op}, false);
+    }
+    return true;
+}
+
+bool Document::applyOp(const model::EditOp& op)
+{
     if (!model::isValid(op)) {
         return false;
     }
@@ -39,6 +52,78 @@ bool Document::edit(std::span<const model::EditOp> ops)
     return true;
 }
 
+void Document::pushStep(Step step, bool merge)
+{
+    if (step.empty()) {
+        return;
+    }
+    redo_.clear();
+    historyOps_ += step.size();
+    if (merge && !undo_.empty()) {
+        undo_.back().insert(undo_.back().end(), step.begin(), step.end());
+    } else {
+        undo_.push_back(std::move(step));
+    }
+    while (historyOps_ > kMaxHistoryOps && undo_.size() > 1) {
+        historyOps_ -= undo_.front().size();
+        undo_.pop_front();
+    }
+}
+
+void Document::beginGroup(bool merge)
+{
+    if (groupDepth_++ == 0) {
+        open_.clear();
+        mergeOpen_ = merge;
+    }
+}
+
+void Document::endGroup()
+{
+    if (groupDepth_ > 0 && --groupDepth_ == 0) {
+        pushStep(std::move(open_), mergeOpen_);
+        open_.clear();
+    }
+}
+
+bool Document::undo()
+{
+    if (undo_.empty() || groupDepth_ > 0) {
+        return false;
+    }
+    Step step = std::move(undo_.back());
+    undo_.pop_back();
+    historyOps_ -= step.size();
+    for (auto it = step.rbegin(); it != step.rend(); ++it) {
+        applyOp(model::invert(*it)); // cannot fail: history is linear
+    }
+    redo_.push_back(std::move(step));
+    return true;
+}
+
+bool Document::redo()
+{
+    if (redo_.empty() || groupDepth_ > 0) {
+        return false;
+    }
+    Step step = std::move(redo_.back());
+    redo_.pop_back();
+    for (const model::EditOp& op : step) {
+        applyOp(op);
+    }
+    historyOps_ += step.size();
+    undo_.push_back(std::move(step));
+    return true;
+}
+
+void Document::clearHistory() noexcept
+{
+    undo_.clear();
+    redo_.clear();
+    historyOps_ = 0;
+    open_.clear();
+}
+
 std::size_t Document::replaceSong(const model::Song& target)
 {
     const auto* want = reinterpret_cast<const std::uint8_t*>(&target);
@@ -51,10 +136,11 @@ std::size_t Document::replaceSong(const model::Song& target)
         }
         const model::EditOp op =
             model::makeEdit(*song_, static_cast<std::uint32_t>(offset), std::span<const std::uint8_t>(want + offset, n));
-        if (edit(op)) {
+        if (applyOp(op)) {
             ++ops;
         }
     }
+    clearHistory();
     return ops;
 }
 
