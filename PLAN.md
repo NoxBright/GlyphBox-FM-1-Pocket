@@ -294,6 +294,50 @@ Write one entry per finished milestone: date, what shipped, scope swaps, what su
 
 **Open items:** none. Worth repeating later with a second pad of the other face layout (Nintendo vs Xbox) when one is at hand.
 
+### M1 — Core loop · 2026-11-20 · **built; 2 of 3 exit criteria need a person to finish them**
+
+All of M1.1–M1.8 is merged and CI is green on both platforms. Two exit criteria can only be met by a person with a controller and speakers. They are listed here honestly, not marked as done.
+
+**Exit criteria, with evidence**
+
+| Criterion | Status | Evidence |
+|---|---|---|
+| A 1‑minute, 8‑track sample song made **entirely with a controller**, saved, closed, reopened, and played back identically | ⏳ needs the user | **What is built and tested:** every screen and save/load works from the pad. `app_save` replays an input log in the real app (Phrase → Chain → Project, tempo +2, SAVE) and the saved file holds tempo 130. A load restores the song byte for byte, and the engine mirror follows through edit ops (unit tests). Rendering the same song before and after a save/load round trip is bit‑identical (`test_render`). **Not done:** no person has yet made a whole 1‑minute, 8‑track song by hand |
+| `tracker-render` output of that song matches its golden WAV | ⏳ mechanism ✅, song pending | `tracker-render` plus the golden‑audio pipeline pass in CI on Windows and macOS (run 44531442908) on a 5‑track fixture song; the Windows result is bit‑exact. Once the user's song exists, its render becomes a second golden |
+| Live editing during playback causes no glitches (soak test passes) | ✅ automated / ⏳ real device | 30‑minute scripted soak (input log, `--realtime`) of the Release build on SDL's dummy audio device, which keeps real‑time callback timing but plays nothing. The log loads the 5‑track demo song through the Project screen, plays it from the Song screen, then edits phrase 00 every ~2 s while it plays. Result: 1,847 s, 346,349 callbacks, 2,499 edits, 0 xruns, 0 real‑time allocations, CPU max 4.3 %, clean exit. **Not done:** the same soak on the real device with sound, which was not run unattended overnight |
+
+**Shipped:**
+- **M1.1–M1.2:** the POD song model (78,456 bytes) and byte‑patch edit ops that reach the engine mirror without loss.
+- **M1.3:** a sample‑accurate sequencer.
+- **M1.4–M1.5:** the sample instrument, with voices, tails, channel strip and safety clipper.
+- **M1.6a–c:** the screen shell, with the Phrase, Song, Chain, Instrument and Project screens, plus the starter kit.
+- **M1.7:** file format v1 and save/load/new in numbered slots.
+- **M1.8:** `tracker-render` and golden audio.
+- **Test counts:** 63 → 171 unit test cases, 6 → 11 golden screens, 1 golden audio test, 9 app tests.
+
+**Scope swaps and additions**
+- Added, not planned:
+  - decisions 0011–0018 (each records a design choice M1 needed);
+  - Y doubling as START and X as SELECT on gamepads (the user asked for it);
+  - the starter kit (decision 0016), so a new project makes sound before sample import (M2.7).
+- Moved later: sample file import (WAV loading exists in the engine, but there is no UI to choose a file) and autosave. Both arrive with M2.7. Until then, loading a project that names a non‑kit sample leaves that slot empty, with a warning.
+
+**What surprised us**
+- Tests caught real bugs before any listening did:
+  - skipping silent tracks dropped the ends of notes that finished mid‑block;
+  - a sample voice stayed active after its end;
+  - the loop marker was hidden under the start marker;
+  - a dangling `string_view` in the instrument cursor text.
+- A whole‑song load is about 9,800 edit ops, more than twice the engine queue. The overflow buffer from M1.2 absorbed it with no special case.
+- The golden‑audio reference matched on macOS/Clang within tolerance on the first CI run, despite `std::sin` in the starter kit.
+
+**Backlog review:** re‑read BACKLOG.md; nothing promoted.
+
+**Open items (for the user):**
+1. Make a 1‑minute song on all 8 tracks with the controller only. Save it, quit, reopen, load it and play it. Report anything awkward.
+2. Run a live‑editing soak on the real audio device, with sound, for 30 minutes.
+3. Then add that song as a second golden‑audio reference.
+
 ---
 
 ## 9. Questions settled before M0
