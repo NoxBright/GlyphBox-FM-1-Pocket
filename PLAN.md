@@ -263,7 +263,34 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 
 Write one entry per finished milestone: date, what shipped, scope swaps, what surprised us, items promoted from the backlog.
 
-*(empty — M0 not started)*
+### M0 — Foundation · 2026-11-19 · **exit criteria met except one: physical controller (see below)**
+
+**Exit criteria, with evidence**
+
+| Criterion | Status | Evidence |
+|---|---|---|
+| Mock Phrase screen in the full layout renders correctly at 4×, 6× and fullscreen | ✅ | Screen captures checked block by block: 0 of 57,600 logical pixels off at 4× windowed and 6× fullscreen (also 5× auto and a letterboxed 1500×820 window in M0.3) |
+| A real controller moves the cursor; SELECT+D‑pad switches screens | ⚠️ keyboard only | Real key events (incl. a 5 ms tap) drove cursor moves, SELECT+Left navigation and START; recorded and replayed identically. **No physical gamepad has been tested yet** |
+| START toggles a test tone; 0 underruns in a 10‑minute run | ✅ | 600.1 s soak on the real device (NVIDIA HDMI, 480‑frame buffer): 60,006 callbacks, 0 xruns, 0 real‑time allocations, CPU max 0.6 %. Tone run: 0 xruns |
+| A golden‑screen test passes in CI on both platforms | ✅ | CI run 44450677219: Windows (MSVC) and macOS (Clang), Debug and Release, 10/10 tests each |
+
+**Shipped:** M0.1–M0.7: repo and documents; CMake + pinned SDL3 with a twice‑enforced layer rule; 320×180 indexed framebuffer with whole‑number scaling; Torrent text renderer, widgets and mock Phrase/Song screens; virtual pad, controller grammar and input record/replay; audio engine with lock‑free queues, test tone and real‑time allocation guard; golden‑screen tests and CI. 52 → 63 unit tests, 6 golden screens, 7 app tests.
+
+**Scope swaps and additions**
+- doctest moved from M0.7 to M0.3 (Definition of Done needs unit tests from the first task).
+- Added, not planned: decision 0009 (screen structure informed by the Dirtywave M8: value bars, colour‑role hierarchy, track monitor, letter mini‑map, Song mock); decision 0010 (`common` layer for the virtual pad). Both were small and served M0 exit criteria; noted here so the swap rule stays honest.
+
+**What surprised us**
+- Windows 11 rounds window corners and clipped corner pixels → the window now asks for square corners.
+- Sampling the pad once per frame can lose taps shorter than ~16 ms → press events are latched between frames.
+- Windows' SendKeys sends arrow keys as numpad keys; real keyboards do not (a test‑tool quirk, not a bug).
+- SDL's offscreen video driver needs EGL on macOS → app tests use the dummy driver.
+- GitHub blocked the first push because commits carried a private e‑mail → history rewritten to the no‑reply address before anything was published.
+- macOS compiled warning‑free with Clang on the first attempt, and golden screens matched Windows pixel for pixel.
+
+**Backlog review:** re‑read BACKLOG.md; nothing promoted. Every item still belongs after v1 or after M3.
+
+**Open before M1 starts:** test with a physical gamepad (both face layouts if available): every button should light in the left‑panel pad diagnostic, and SELECT+D‑pad, START and A/B chords should behave as on the keyboard.
 
 ---
 

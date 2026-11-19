@@ -3,7 +3,7 @@
 An LSDJ‑inspired music tracker for desktop, played with a game controller.
 8 tracks · samples and chip‑style instruments · per‑track effect racks · 320×180 pixel display.
 
-**Status:** pre‑alpha. Milestone M0 (Foundation) in progress. The app opens its 320×180 window with mock Phrase and Song screens in the Torrent font. They respond to a gamepad or the keyboard through the virtual pad: move the cursor, switch screens, and START plays a 440 Hz test tone through the audio engine, with a live scope and meters in the left panel and audio diagnostics (CPU, buffer, dropouts, real‑time allocations) in the right. No music yet.
+**Status:** pre‑alpha. Milestone M0 (Foundation) complete apart from a physical‑gamepad check; M1 (first playable) next. The app opens its 320×180 window with mock Phrase and Song screens in the Torrent font. They respond to a gamepad or the keyboard through the virtual pad: move the cursor, switch screens, and START plays a 440 Hz test tone through the audio engine, with a live scope and meters in the left panel and audio diagnostics (CPU, buffer, dropouts, real‑time allocations) in the right. No music yet.
 
 ![Mock Phrase screen](docs/images/m0.4-phrase-mock.png)
 ![Mock Song screen](docs/images/m0.4-song-mock.png)
