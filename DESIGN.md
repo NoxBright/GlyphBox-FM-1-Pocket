@@ -125,7 +125,18 @@ Everything reads a single **virtual pad**, never a device directly:
 
 `UP DOWN LEFT RIGHT  A  B  SELECT  START  L  R`
 
-Physical sources (gamepad via SDL3 Gamepad API, keyboard, later MIDI controller) are mapped onto it in a config file. Face‑button layout (Nintendo vs Xbox A/B position) is a mapping option, not code.
+Physical sources (gamepad via SDL3 Gamepad API, keyboard, later MIDI controller) are mapped onto it; the type lives in `common/` (`tracker/common/pad.hpp`) as a 10‑bit `PadBits` set, because `platform` produces it and `ui` consumes it. Every connected gamepad and the keyboard are read together and ORed.
+
+| Pad | Gamepad | Keyboard (default, by physical key position) |
+|---|---|---|
+| D‑pad | D‑pad, left stick (with hysteresis) | Arrow keys |
+| A / B | Face buttons, see below | X / Z |
+| SELECT / START | Back (View) / Start (Menu) | Left or Right Shift / Return or Space |
+| L / R | Shoulder buttons | A / S |
+
+- **Face layout** is a mapping option, not code: `ByLabel` (default: whichever button the pad's own label says is A), `Xbox` (south = A), `Nintendo` (east = A).
+- Keyboard bindings are SDL scancode names, i.e. positions, so AZERTY and other layouts get the same physical arrangement. A bindings file arrives with the Settings screen (M4.6).
+- **No lost taps:** the held state is sampled once per frame, and key/button *press events* between two frames are latched and added to the next sample, so a tap shorter than a frame still reaches the grammar.
 
 ### 3.2 Grammar (LSDJ‑derived)
 
@@ -139,9 +150,19 @@ Physical sources (gamepad via SDL3 Gamepad API, keyboard, later MIDI controller)
 | START | Play / stop (context: song vs. chain vs. phrase) |
 | L / R | Reserved modifiers (DEFAULT: L = previous item in pool, R = next item in pool). Must never be *required* for a core action, so an SNES/GB‑style pad still works fully |
 
+Exact rules (implemented in `ui/input/pad_grammar.*`, one test per rule):
+
+- **Modifier priority** for the D‑pad: SELECT > A > B > none. So SELECT+A+Right is screen navigation, A+B+Down is a value change.
+- **Repeat** for Move, ValueChange, PageJump and L/R: on the press, then after **15 frames** (250 ms), then every **3 frames** (50 ms). Screen navigation never repeats.
+- **A** sends Confirm on press (not while SELECT or B is held). **B** sends Back on *release*, and only if it was not part of a chord (B+A, B+D‑pad, SELECT+B) since it was pressed. **B+A and A+B** both mean Cut.
+- **SELECT alone** does nothing; **START** sends PlayStop on press.
+
 Constraints:
 - Key repeat, chord detection and hold timers live in the input layer, not in views.
-- Input is sampled once per UI frame; views receive *actions* (`ValueInc`, `Cut`, `NavScreen(Right)`), not raw buttons. This is what lets tests replay scripted sessions.
+- Input is sampled once per UI frame; views receive *actions* (`Move(Down)`, `Cut`, `NavScreen(Right)`), not raw buttons.
+- All timing is counted in **frames**, never in seconds, so a recorded session replays identically.
+
+**Input logs.** `--record FILE` saves the virtual pad frame by frame (a short text file storing only changes); `--replay FILE` drives the app from such a log instead of devices and runs as fast as possible. Golden‑screen tests (M0.7) are built on this. Format: `ui/input/input_log.hpp`.
 
 ### 3.3 Screen map
 
@@ -245,8 +266,9 @@ Each command is 4 characters: a 2‑character code then 2 hex digits, e.g. `0A37
    ├── platform/  audio device, gamepad/keyboard, filesystem, clock   (only layer that includes SDL)
    ├── ui/        framebuffer, font, views, input‑action mapping      (no SDL, no audio code)
    └── engine/    model, sequencer, voices, DSP, export               (no SDL, no UI, no OS calls)
-                      ▲
-                  third_party/  borrowed code, each with its LICENSE
+
+  common/     plain shared types (e.g. the virtual pad), header-only: every layer may use it, it uses only std
+  third_party/  borrowed code, each with its LICENSE
 ```
 
 - Arrows point one way: `ui` and `engine` never include `platform` or `app`.

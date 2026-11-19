@@ -1,8 +1,9 @@
 """Enforce the layer rule (DESIGN.md §5.1) on #include lines.
 
-  engine/   may include: std, its own headers
-  ui/       may include: std, engine, its own headers
-  platform/ may include: std, SDL, engine, its own headers
+  common/   may include: std only
+  engine/   may include: std, common, its own headers
+  ui/       may include: std, common, engine, its own headers
+  platform/ may include: std, SDL, common, engine, its own headers
   app/      may include: std, everything in tracker/*; SDL only via <SDL3/SDL_main.h>
 
 Usage: python tools/check_layers.py [repo_root]   (exit code 1 on violation)
@@ -13,6 +14,7 @@ INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]', re.M)
 
 # layer -> (forbidden include prefixes, allowed exceptions)
 RULES = {
+    'common':   (['SDL', 'tracker/engine/', 'tracker/ui/', 'tracker/platform/', 'tracker/app/'], []),
     'engine':   (['SDL', 'tracker/ui/', 'tracker/platform/', 'tracker/app/'], []),
     'ui':       (['SDL', 'tracker/platform/', 'tracker/app/'], []),
     'platform': (['tracker/ui/', 'tracker/app/'], []),

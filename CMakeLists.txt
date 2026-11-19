@@ -23,7 +23,9 @@ include(TrackerDependencies)
 #   app -> platform, ui, engine
 #   ui  -> engine
 #   engine -> nothing
+#   common: plain shared types, header-only; every layer may use it, it uses nothing.
 #   platform is the only library that links SDL.
+add_subdirectory(common)
 add_subdirectory(engine)
 add_subdirectory(ui)
 add_subdirectory(platform)

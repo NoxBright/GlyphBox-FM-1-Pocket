@@ -2,7 +2,9 @@
 add_executable(tracker_unit_tests
     unit/main.cpp
     unit/test_framebuffer.cpp
+    unit/test_input_log.cpp
     unit/test_layout.cpp
+    unit/test_pad_grammar.cpp
     unit/test_palette.cpp
     unit/test_png.cpp
     unit/test_text.cpp
@@ -30,4 +32,11 @@ add_test(NAME app_smoke_song COMMAND tracker --screen song --frames 5 --no-vsync
 # The app must be able to write a screenshot of its first frame.
 add_test(NAME app_screenshot
          COMMAND tracker --frames 1 --no-vsync --screenshot ${CMAKE_CURRENT_BINARY_DIR}/app_screenshot.png)
-set_tests_properties(app_smoke app_smoke_layout app_smoke_song app_screenshot PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
+# Replay a recorded input log end to end and save the final frame.
+add_test(NAME app_replay
+         COMMAND tracker --no-vsync --replay ${CMAKE_CURRENT_SOURCE_DIR}/data/nav_demo.log
+                 --final-shot ${CMAKE_CURRENT_BINARY_DIR}/nav_demo_final.png)
+# Recording must write a valid log.
+add_test(NAME app_record
+         COMMAND tracker --no-vsync --frames 10 --record ${CMAKE_CURRENT_BINARY_DIR}/app_record.log)
+set_tests_properties(app_smoke app_smoke_layout app_smoke_song app_screenshot app_replay app_record PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen")
