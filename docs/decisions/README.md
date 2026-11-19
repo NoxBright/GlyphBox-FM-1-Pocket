@@ -19,3 +19,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0013](0013-sequencing-rules.md) | Sequencing rules | accepted |
 | [0014](0014-sample-instrument.md) | Sample instrument: settings, pitch, volume curve, sample lifetime | accepted |
 | [0015](0015-voices-and-mixing.md) | Voices, channel strip and master bus | accepted |
+| [0016](0016-starter-kit.md) | A built-in starter kit in every new project | accepted |

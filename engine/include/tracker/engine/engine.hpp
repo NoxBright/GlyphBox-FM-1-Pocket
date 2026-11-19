@@ -37,10 +37,12 @@ struct Command {
         ToneOff,
         SetToneFrequency, // value = Hz
         Play,             // value = song row to start from
+        PlayPhrase,       // value = phrase id, track = which track plays it
         Stop,
     };
     Type type = Type::ToneOff;
     float value = 0.0f;
+    std::uint8_t track = 0;
 };
 
 // A short slice of the output for the oscilloscope: 64 samples of the mono
@@ -95,6 +97,9 @@ public:
     // Where each track is playing (for the play markers). Any thread.
     TrackPosition playPosition(int track) const noexcept;
 
+    // The note a track's voice is sounding (not releasing), or kEmpty. Any thread.
+    std::uint8_t soundingNote(int track) const noexcept;
+
     // Sequencer events produced so far (telemetry and tests).
     std::uint64_t eventsTotal() const noexcept { return eventsTotal_.load(std::memory_order_relaxed); }
 
@@ -133,6 +138,7 @@ private:
     std::atomic<std::uint32_t> peakLeftBits_{0};
     std::atomic<std::uint32_t> peakRightBits_{0};
     std::array<std::atomic<std::uint32_t>, model::kTrackCount> positions_{};
+    std::array<std::atomic<std::uint32_t>, model::kTrackCount> trackInfo_{}; // phrase << 8 | sounding note
 
     // Audio-thread state.
     std::array<const SampleData*, model::kSampleSlots> samples_{};
@@ -146,6 +152,7 @@ private:
         SampleVoice main;
         SampleVoice tail;
         float instrumentGain = 1.0f; // volume of the instrument that started `main`
+        std::uint8_t note = model::kEmpty; // note of `main`
         float stripLeft = 0.0f;      // current channel-strip gains, gliding to their targets
         float stripRight = 0.0f;
         float stripLeftStep = 0.0f;

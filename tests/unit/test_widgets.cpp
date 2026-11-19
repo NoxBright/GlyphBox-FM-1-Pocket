@@ -103,18 +103,9 @@ TEST_CASE("mini-map highlights the current screen and shows its neighbours")
     }
 }
 
-TEST_CASE("mock screens use only defined colour roles")
+TEST_CASE("the layout test screen uses only defined colour roles")
 {
     Framebuffer fb;
-    drawMockPhraseScreen(fb);
-    CHECK(usesOnlyRoles(fb));
-    CHECK(countColour(fb, Colour::Cursor) > 0);
-    CHECK(countColour(fb, Colour::Play) > 0);
-
-    drawMockSongScreen(fb);
-    CHECK(usesOnlyRoles(fb));
-    CHECK(countColour(fb, Colour::Selection) > 0);
-
     drawLayoutTestScreen(fb);
     CHECK(usesOnlyRoles(fb));
 }

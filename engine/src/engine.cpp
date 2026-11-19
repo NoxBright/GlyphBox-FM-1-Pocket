@@ -78,6 +78,9 @@ void Engine::applyCommands() noexcept
             frequency_ = std::clamp(static_cast<double>(c.value), 20.0, sampleRate_ * 0.45);
             break;
         case Command::Type::Play: sequencer_.play(*mirror_, static_cast<int>(c.value)); break;
+        case Command::Type::PlayPhrase:
+            sequencer_.playPhrase(*mirror_, c.track, static_cast<int>(c.value));
+            break;
         case Command::Type::Stop: sequencer_.stop(); break;
         }
     }
@@ -90,7 +93,19 @@ void Engine::publishPositions() noexcept
         const std::uint32_t packed = (p.playing ? 0x01000000u : 0u) | (std::uint32_t{p.songRow} << 16) |
                                      (std::uint32_t{p.chainStep} << 8) | std::uint32_t{p.phraseStep};
         positions_[static_cast<std::size_t>(i)].store(packed, std::memory_order_relaxed);
+        const TrackVoices& tv = voices_[static_cast<std::size_t>(i)];
+        const std::uint8_t note = tv.main.active() && !tv.main.releasing() ? tv.note : model::kEmpty;
+        trackInfo_[static_cast<std::size_t>(i)].store((std::uint32_t{p.phrase} << 8) | note,
+                                                       std::memory_order_relaxed);
     }
+}
+
+std::uint8_t Engine::soundingNote(int track) const noexcept
+{
+    if (track < 0 || track >= model::kTrackCount) {
+        return model::kEmpty;
+    }
+    return static_cast<std::uint8_t>(trackInfo_[static_cast<std::size_t>(track)].load(std::memory_order_relaxed));
 }
 
 TrackPosition Engine::playPosition(int track) const noexcept
@@ -104,6 +119,9 @@ TrackPosition Engine::playPosition(int track) const noexcept
     p.songRow = static_cast<std::uint8_t>(v >> 16);
     p.chainStep = static_cast<std::uint8_t>(v >> 8);
     p.phraseStep = static_cast<std::uint8_t>(v);
+    p.phrase = p.playing ? static_cast<std::uint8_t>(
+                               trackInfo_[static_cast<std::size_t>(track)].load(std::memory_order_relaxed) >> 8)
+                         : model::kEmpty;
     return p;
 }
 
@@ -189,6 +207,7 @@ void Engine::handleEvent(const StepEvent& e) noexcept
         const SampleData* data = p.sampleSlot < model::kSampleSlots ? samples_[p.sampleSlot] : nullptr;
         tv.instrumentGain = volumeGain(p.volume);
         tv.main.start(data, p, e.note, tv.instrumentGain * columnGain, sampleRate_);
+        tv.note = e.note;
         break;
     }
     case StepEvent::NoteAction::NoteOff:

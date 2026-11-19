@@ -1,0 +1,42 @@
+#pragma once
+
+// The tracker's screen shell (DESIGN.md §3.3): owns the screens, moves between
+// them on the screen map (SELECT + D-pad), turns START into play/stop, routes
+// every other action to the current screen, and draws the frame around it.
+// Replaces the M0 demo shell.
+
+#include "tracker/common/pad.hpp"
+#include "tracker/ui/input/pad_grammar.hpp"
+#include "tracker/ui/screens/phrase_screen.hpp"
+#include "tracker/ui/shell/screen.hpp"
+
+#include <array>
+#include <memory>
+
+namespace tracker::ui {
+
+class AppShell {
+public:
+    // Main row of the screen map.
+    enum ScreenId : int { Song = 0, Chain, Phrase, Instrument, Table, ScreenCount };
+
+    AppShell();
+
+    void update(const ActionList& actions, PadBits held, ScreenContext& ctx);
+    void draw(Framebuffer& fb, const ScreenContext& ctx) const;
+
+    int screen() const noexcept { return current_; }
+    void setScreen(int id) noexcept;
+
+    PhraseScreen& phraseScreen() noexcept { return *phrase_; }
+
+private:
+    std::array<std::unique_ptr<Screen>, ScreenCount> screens_;
+    PhraseScreen* phrase_ = nullptr;
+    int current_ = Phrase;
+    PadBits held_ = 0;
+    bool hasLast_ = false;
+    ActionType last_ = ActionType::Move;
+};
+
+} // namespace tracker::ui

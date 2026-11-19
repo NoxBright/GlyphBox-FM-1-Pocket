@@ -9,11 +9,13 @@ add_executable(tracker_unit_tests
     unit/test_mix.cpp
     unit/test_model.cpp
     unit/test_pad_grammar.cpp
+    unit/test_phrase_screen.cpp
     unit/test_palette.cpp
     unit/test_png.cpp
     unit/test_sample.cpp
     unit/test_sequencer.cpp
     unit/test_spsc_queue.cpp
+    unit/test_starter_kit.cpp
     unit/test_text.cpp
     unit/test_widgets.cpp
     unit/test_window_scale.cpp

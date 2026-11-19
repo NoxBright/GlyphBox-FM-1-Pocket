@@ -1,14 +1,15 @@
 # ui: framebuffer, font, views, input actions.
 # May depend on engine and common. Must not depend on SDL, platform or app (DESIGN.md §5.1).
 add_library(tracker_ui STATIC
-    src/demo_shell.cpp
     src/font.cpp
     src/framebuffer.cpp
     src/input/input_log.cpp
     src/input/pad_grammar.cpp
-    src/mock_screens.cpp
     src/palette.cpp
     src/png.cpp
+    src/screens/phrase_screen.cpp
+    src/shell/app_shell.cpp
+    src/shell/panels.cpp
     src/test_screen.cpp
     src/text.cpp
     src/widgets.cpp)

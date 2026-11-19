@@ -29,16 +29,40 @@ int blockStart(const Song& song, int row, int track) noexcept
 
 Sequencer::Sequencer(int sampleRate) noexcept : sampleRate_(sampleRate), clock_(sampleRate, kDefaultTempo) {}
 
-void Sequencer::play(const Song& song, int row) noexcept
+// Clears every track's position, keeping note-on flags so sounding notes are
+// released at frame 0 of the next advance(), before any new note.
+void Sequencer::resetTracks(const Song& song) noexcept
 {
-    row = std::clamp(row, 0, kSongRows - 1);
     clock_.reset(sampleRate_, song.project.tempo);
     bool anySounding = false;
     for (Track& t : tracks_) {
         const bool wasSounding = t.noteOn;
         anySounding = anySounding || wasSounding;
         t = Track{};
-        t.noteOn = wasSounding; // released at frame 0 of the next advance(), before any new note
+        t.noteOn = wasSounding;
+    }
+    releasePending_ = anySounding;
+}
+
+void Sequencer::playPhrase(const Song& song, int track, int phrase) noexcept
+{
+    resetTracks(song);
+    if (track < 0 || track >= kTrackCount || phrase < 0 || phrase >= kPhraseCount) {
+        playing_ = false;
+        return;
+    }
+    Track& t = tracks_[static_cast<std::size_t>(track)];
+    t.previewPhrase = phrase;
+    t.active = true;
+    playing_ = true;
+}
+
+void Sequencer::play(const Song& song, int row) noexcept
+{
+    row = std::clamp(row, 0, kSongRows - 1);
+    resetTracks(song);
+    const bool release = releasePending_;
+    for (Track& t : tracks_) {
         t.songRow = row;
     }
     for (int i = 0; i < kTrackCount; ++i) {
@@ -46,7 +70,7 @@ void Sequencer::play(const Song& song, int row) noexcept
         t.active = validChain(cellAt(song, row, i)) && enterChainAt(song, t, row);
     }
     playing_ = true;
-    releasePending_ = anySounding;
+    releasePending_ = release;
 }
 
 void Sequencer::stop() noexcept
@@ -68,6 +92,7 @@ TrackPosition Sequencer::position(int track) const noexcept
     p.songRow = static_cast<std::uint8_t>(t.songRow);
     p.chainStep = static_cast<std::uint8_t>(t.chainStep);
     p.phraseStep = static_cast<std::uint8_t>(t.phraseStep);
+    p.phrase = p.playing ? t.phrase : kEmpty;
     return p;
 }
 
@@ -120,6 +145,9 @@ void Sequencer::advanceStep(const Song& song, Track& t) noexcept
     }
     t.phraseStep = 0;
     t.grooveStep = 0; // the groove restarts with each phrase
+    if (t.previewPhrase >= 0) {
+        return; // phrase preview: loop the same phrase
+    }
 
     const std::uint8_t chainId = cellAt(song, t.songRow, track);
     if (validChain(chainId)) {
@@ -148,16 +176,24 @@ void Sequencer::advanceStep(const Song& song, Track& t) noexcept
 
 void Sequencer::emitStep(const Song& song, int index, Track& t, std::uint32_t frame) noexcept
 {
-    const std::uint8_t chainId = cellAt(song, t.songRow, index);
-    if (!validChain(chainId)) {
-        return; // emptied by an edit since the step began: play nothing
+    std::uint8_t phraseId = kEmpty;
+    int transpose = 0;
+    if (t.previewPhrase >= 0) {
+        phraseId = static_cast<std::uint8_t>(t.previewPhrase);
+    } else {
+        const std::uint8_t chainId = cellAt(song, t.songRow, index);
+        if (!validChain(chainId)) {
+            return; // emptied by an edit since the step began: play nothing
+        }
+        const ChainStep& cs = song.chains[chainId].steps[static_cast<std::size_t>(t.chainStep)];
+        phraseId = cs.phrase;
+        transpose = cs.transpose;
     }
-    const Chain& chain = song.chains[chainId];
-    const ChainStep& cs = chain.steps[static_cast<std::size_t>(t.chainStep)];
-    if (!validPhrase(cs.phrase)) {
+    t.phrase = phraseId;
+    if (!validPhrase(phraseId)) {
         return;
     }
-    const PhraseStep& ps = song.phrases[cs.phrase].steps[static_cast<std::size_t>(t.phraseStep)];
+    const PhraseStep& ps = song.phrases[phraseId].steps[static_cast<std::size_t>(t.phraseStep)];
 
     if (ps.instrument != kEmpty) {
         t.instrument = ps.instrument;
@@ -175,7 +211,7 @@ void Sequencer::emitStep(const Song& song, int index, Track& t, std::uint32_t fr
     e.cmdValue = ps.cmdValue;
 
     if (ps.note < kNoteCount) {
-        const int note = ps.note + cs.transpose + song.project.transpose;
+        const int note = ps.note + transpose + song.project.transpose;
         e.action = StepEvent::NoteAction::NoteOn;
         e.note = static_cast<std::uint8_t>(std::clamp(note, 0, kNoteCount - 1));
         t.noteOn = true;

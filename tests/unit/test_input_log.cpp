@@ -1,5 +1,6 @@
 #include "tracker/platform/input.hpp"
-#include "tracker/ui/demo_shell.hpp"
+#include "tracker/engine/document.hpp"
+#include "tracker/ui/shell/app_shell.hpp"
 #include "tracker/ui/input/input_log.hpp"
 #include "tracker/ui/input/pad_grammar.hpp"
 
@@ -66,32 +67,46 @@ TEST_CASE("replaying a log through grammar and shell is deterministic")
         }
     };
     hold(0, 2);
+    hold(padBit(PadButton::Down), 20); // on the Phrase screen: move with repeat
+    hold(0, 2);
     hold(padBit(PadButton::Select), 2);
     hold(padBit(PadButton::Select) | padBit(PadButton::Left), 2); // to Chain
-    hold(padBit(PadButton::Select), 1);
-    hold(padBit(PadButton::Select) | padBit(PadButton::Left), 2); // to Song
-    hold(0, 2);
-    hold(padBit(PadButton::Down), 20); // move with repeat
     hold(0, 2);
     hold(padBit(PadButton::Start), 2); // play
     hold(0, 2);
 
+    struct Recorder : Transport {
+        int songPlays = 0;
+        void playSong(int) override { ++songPlays; }
+        void playPhrase(int, int) override {}
+        void stop() override {}
+    };
+    struct Result {
+        int screen;
+        int row;
+        int songPlays;
+    };
     auto play = [&] {
+        tracker::engine::Document doc;
+        Recorder transport;
+        Telemetry telemetry;
+        ScreenContext ctx{doc, transport, telemetry};
         PadGrammar g;
-        DemoShell shell;
+        AppShell shell;
         for (std::uint32_t f = 0; f < log.length(); ++f) {
             const PadBits held = log.at(f);
-            shell.update(g.update(held), held);
+            shell.update(g.update(held), held, ctx);
         }
-        return shell;
+        return Result{shell.screen(), shell.phraseScreen().row(), transport.songPlays};
     };
-    const DemoShell a = play();
-    const DemoShell b = play();
-    CHECK(a.screen() == DemoShell::Song);
-    CHECK(a.cursorRow() == 5 + 1 + 2); // press + repeats at 15 and 18 frames
-    CHECK(a.playing());
-    CHECK(b.screen() == a.screen());
-    CHECK(b.cursorRow() == a.cursorRow());
+    const Result a = play();
+    const Result b = play();
+    CHECK(a.screen == AppShell::Chain);
+    CHECK(a.row == 3); // press + repeats at 15 and 18 frames
+    CHECK(a.songPlays == 1);
+    CHECK(b.screen == a.screen);
+    CHECK(b.row == a.row);
+    CHECK(b.songPlays == a.songPlays);
 }
 
 TEST_CASE("face layout decides which button is A")

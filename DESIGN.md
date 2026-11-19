@@ -177,6 +177,18 @@ Screens are arranged on a 2D grid; SELECT+D‑pad moves between neighbours.
                       MIXER
 ```
 
+**Screen framework — as built (M1.6a).** `ui/shell/`: the **AppShell** owns the screens, moves along the map with SELECT+Left/Right, turns START into play/stop (START while playing stops; while stopped, the current screen decides what to play), and draws the frame (`drawFrame`: bezels and both side panels). Screens implement one small interface (`handle` an action, `draw` the centre panel, `play`). They see the world only through a **ScreenContext**: the `Document` (every change is an edit op), a **Transport** (play/stop requests; the app maps them to engine commands, tests record them) and a **Telemetry** snapshot taken once per frame (per‑track play position, phrase and sounding note; audio levels and diagnostics). The UI never reads audio‑thread state directly.
+
+**Phrase screen — as built (M1.6a).** Fields: note, instrument, volume, FX address, FX value, CMD id, CMD value (the 4‑character FX and CMD columns are edited as two 2‑digit halves).
+- **A** on an empty field inserts the last value used in that column (a new note also gets the last instrument if it has none); on a filled field it does nothing, ready for A+D‑pad.
+- **A+Left/Right** ±1 (note: a semitone); **A+Up/Down** ±16 (note: an octave). Below C‑0 is `OFF`; up from `OFF` is C‑0. FX addresses stop at `8F`.
+- **B+A** clears the field; on the note it clears the note and its instrument.
+- **B+Up/Down** jumps 4 steps; **B+Left/Right** goes to the first/last field. **L/R** previous/next phrase.
+- **START** previews the phrase on track 1 (the sequencer's phrase‑preview mode: one track, looping one phrase, no chain transpose).
+- Rows 20–22 show the step's instrument (its own, or the nearest set above it); the decode line explains the field under the cursor. The FX column is stored and decoded but the engine acts on it from M3.4.
+
+**Starter kit (M1.6a, decision 0016).** Every new project gets five sounds generated in code (`engine/sample/starter_kit.*`): KICK, SNARE, HAT, BASS (loops, root C‑3) and LEAD (loops, root C‑4) in sample slots 00–04, with Sample instruments 00–04 playing them. The looping tones are whole numbers of waveform cycles long, so their loops are seamless. Slots are named `KIT:<NAME>`; save/load (M1.7) regenerates them from the name instead of storing audio.
+
 **RACK screen:** shows the rack of the track the cursor was on. Top: the channel strip (slot 0) and slots 1–8 with their effect type. Selecting a slot opens its 16 parameters by name with stored values; live values (as changed by FX columns during playback) are shown beside them. L/R steps to the previous/next track's rack.
 
 ---

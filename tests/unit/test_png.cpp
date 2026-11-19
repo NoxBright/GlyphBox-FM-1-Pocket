@@ -21,7 +21,7 @@ std::uint32_t be32(const std::vector<std::uint8_t>& b, std::size_t at)
 TEST_CASE("PNG has the right signature and dimensions")
 {
     Framebuffer fb;
-    drawMockPhraseScreen(fb);
+    drawLayoutTestScreen(fb);
     const auto png = encodePng(fb, defaultPalette(), 1);
     REQUIRE(png.size() > 33);
     const std::uint8_t sig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
@@ -36,7 +36,7 @@ TEST_CASE("PNG has the right signature and dimensions")
 TEST_CASE("PNG scale multiplies the dimensions")
 {
     Framebuffer fb;
-    drawMockPhraseScreen(fb);
+    drawLayoutTestScreen(fb);
     const auto png = encodePng(fb, defaultPalette(), 4);
     REQUIRE(png.size() > 33);
     CHECK(be32(png, 16) == 1280u);
@@ -46,7 +46,7 @@ TEST_CASE("PNG scale multiplies the dimensions")
 TEST_CASE("PNG output is deterministic and changes with the pixels")
 {
     Framebuffer fb;
-    drawMockPhraseScreen(fb);
+    drawLayoutTestScreen(fb);
     const auto a = encodePng(fb, defaultPalette());
     const auto b = encodePng(fb, defaultPalette());
     CHECK(a == b);

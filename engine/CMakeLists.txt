@@ -8,6 +8,7 @@ add_library(tracker_engine STATIC
     src/sample/sample_library.cpp
     src/sample/sample_params.cpp
     src/sample/sample_voice.cpp
+    src/sample/starter_kit.cpp
     src/sequencer.cpp
     src/version.cpp)
 target_include_directories(tracker_engine PUBLIC include)

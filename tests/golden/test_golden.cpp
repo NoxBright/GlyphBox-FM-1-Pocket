@@ -1,8 +1,8 @@
 // Golden-screen tests (PLAN.md §5.3, M0.7).
 //
-// Each case replays an input log through the real controller grammar and UI
-// shell, headless (no window, no audio), and compares the final frame pixel for
-// pixel with a PNG stored next to this file. Everything on this path is integer
+// Each case replays an input log through the real controller grammar and the
+// app shell on a new project, headless (no window, no audio), and compares the
+// final frame pixel for pixel with a PNG stored next to this file. Everything on this path is integer
 // drawing, so the result is identical on every platform.
 //
 // When a screen changes on purpose, regenerate the references:
@@ -10,7 +10,9 @@
 //   changed PNGs in the diff before committing.
 // A failing case writes <name>.actual.png into the build folder.
 
-#include "tracker/ui/demo_shell.hpp"
+#include "tracker/engine/document.hpp"
+#include "tracker/engine/sample/starter_kit.hpp"
+#include "tracker/ui/shell/app_shell.hpp"
 #include "tracker/ui/framebuffer.hpp"
 #include "tracker/ui/input/input_log.hpp"
 #include "tracker/ui/input/pad_grammar.hpp"
@@ -40,7 +42,7 @@ using namespace tracker::ui;
 
 namespace {
 
-enum class Start { Phrase, Song, LayoutTest };
+enum class Start { Phrase, LayoutTest };
 
 struct Case {
     const char* name;
@@ -50,11 +52,16 @@ struct Case {
 
 constexpr Case kCases[] = {
     {"layout_test", Start::LayoutTest, nullptr},
-    {"phrase_start", Start::Phrase, nullptr},
-    {"song_start", Start::Song, nullptr},
-    {"phrase_cursor_cmd", Start::Phrase, "phrase_cursor_cmd.log"},
-    {"song_page_jump", Start::Song, "song_page_jump.log"},
-    {"nav_demo", Start::Phrase, "nav_demo.log"},
+    {"phrase_new_project", Start::Phrase, nullptr},
+    {"phrase_edit", Start::Phrase, "phrase_edit.log"},
+    {"shell_navigation", Start::Phrase, "nav_demo.log"},
+};
+
+// Playback requests are ignored: golden screens are about what is drawn.
+struct NullTransport : Transport {
+    void playSong(int) override {}
+    void playPhrase(int, int) override {}
+    void stop() override {}
 };
 
 const fs::path kGoldenDir = TRACKER_GOLDEN_DIR;
@@ -114,15 +121,21 @@ Framebuffer render(const Case& c)
         const bool ok = InputLog::parse(readText(kGoldenDir / c.log), log, error);
         REQUIRE_MESSAGE(ok, c.log, ": ", error);
     }
+    engine::Document doc;
+    for (const engine::model::EditOp& op : engine::starterProjectEdits(doc.song())) {
+        REQUIRE(doc.edit(op));
+    }
+    NullTransport transport;
+    const Telemetry telemetry; // stopped, no audio: deterministic panels
+    ScreenContext ctx{doc, transport, telemetry};
     PadGrammar grammar;
-    DemoShell shell;
-    shell.setScreen(c.start == Start::Song ? DemoShell::Song : DemoShell::Phrase);
+    AppShell shell;
     const std::uint32_t frames = log.length() > 0 ? log.length() : 1;
     for (std::uint32_t f = 0; f < frames; ++f) {
         const PadBits held = log.at(f);
-        shell.update(grammar.update(held), held);
+        shell.update(grammar.update(held), held, ctx);
     }
-    shell.draw(fb);
+    shell.draw(fb, ctx);
     return fb;
 }
 

@@ -1,0 +1,62 @@
+#pragma once
+
+// What the screens may know about playback, as a plain snapshot taken once per
+// UI frame (DESIGN.md §5.2: the UI never reads audio-thread state directly).
+// The app fills it from the engine; tests fill it by hand.
+
+#include "tracker/engine/model/constants.hpp"
+
+#include <array>
+#include <cstdint>
+#include <span>
+
+namespace tracker::ui {
+
+struct TrackTelemetry {
+    bool playing = false;
+    std::uint8_t songRow = 0;
+    std::uint8_t chainStep = 0;
+    std::uint8_t phraseStep = 0;
+    std::uint8_t phrase = engine::model::kEmpty; // phrase id being played
+    std::uint8_t note = engine::model::kEmpty;   // note sounding, or kEmpty
+};
+
+// Live audio information for the side panels. When `live` is false the panels
+// show a flat scope and empty meters.
+struct AudioView {
+    bool live = false;
+    float peakLeft = 0.0f;  // linear 0..1
+    float peakRight = 0.0f;
+    std::span<const std::int8_t> scope; // empty = flat line
+    int cpuPercent = 0;
+    int bufferFrames = 0;
+    std::uint32_t xruns = 0;
+    std::uint32_t rtAllocations = 0; // allocations on the audio thread: must stay 0
+};
+
+struct Telemetry {
+    std::array<TrackTelemetry, engine::model::kTrackCount> tracks{};
+    AudioView audio;
+
+    bool anyPlaying() const noexcept
+    {
+        for (const TrackTelemetry& t : tracks) {
+            if (t.playing) {
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+// Playback requests from the screens. The app implements it with engine
+// commands; tests record the calls.
+class Transport {
+public:
+    virtual ~Transport() = default;
+    virtual void playSong(int row) = 0;
+    virtual void playPhrase(int track, int phrase) = 0;
+    virtual void stop() = 0;
+};
+
+} // namespace tracker::ui

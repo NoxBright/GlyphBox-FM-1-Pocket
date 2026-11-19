@@ -1,0 +1,221 @@
+// M1.6a: the Phrase screen, driven through the shell with controller actions.
+
+#include "tracker/engine/document.hpp"
+#include "tracker/engine/model/note.hpp"
+#include "tracker/engine/sample/starter_kit.hpp"
+#include "tracker/ui/framebuffer.hpp"
+#include "tracker/ui/shell/app_shell.hpp"
+
+#include <doctest.h>
+
+#include <algorithm>
+#include <vector>
+
+using namespace tracker;
+using namespace tracker::ui;
+using namespace tracker::engine::model;
+
+namespace {
+
+struct Recorder : Transport {
+    std::vector<int> songs;
+    std::vector<std::pair<int, int>> phrases;
+    int stops = 0;
+    void playSong(int row) override { songs.push_back(row); }
+    void playPhrase(int track, int phrase) override { phrases.emplace_back(track, phrase); }
+    void stop() override { ++stops; }
+};
+
+// A shell on the Phrase screen of a new project (starter kit instruments).
+struct Rig {
+    engine::Document doc;
+    Recorder transport;
+    Telemetry telemetry;
+    ScreenContext ctx{doc, transport, telemetry};
+    AppShell shell;
+
+    Rig()
+    {
+        for (const EditOp& op : engine::starterProjectEdits(doc.song())) {
+            REQUIRE(doc.edit(op));
+        }
+    }
+
+    void act(ActionType type, Direction dir = Direction::Up, int times = 1)
+    {
+        for (int i = 0; i < times; ++i) {
+            ActionList l;
+            l.push({type, dir});
+            shell.update(l, 0, ctx);
+        }
+    }
+    void move(Direction d, int times = 1) { act(ActionType::Move, d, times); }
+    void value(Direction d, int times = 1) { act(ActionType::ValueChange, d, times); }
+    void a() { act(ActionType::Confirm); }
+    void cut() { act(ActionType::Cut); }
+
+    const PhraseStep& step(int phrase, int row) const
+    {
+        return doc.song().phrases[static_cast<std::size_t>(phrase)].steps[static_cast<std::size_t>(row)];
+    }
+    PhraseScreen& phrase() { return shell.phraseScreen(); }
+};
+
+} // namespace
+
+TEST_CASE("A on an empty note inserts C-4 with the last instrument")
+{
+    Rig r;
+    r.a();
+    CHECK(r.step(0, 0).note == 48);
+    CHECK(r.step(0, 0).instrument == 0x00);
+    CHECK(r.doc.editsMade() > 0);
+}
+
+TEST_CASE("A + Left/Right changes a note by a semitone, Up/Down by an octave")
+{
+    Rig r;
+    r.a();
+    r.value(Direction::Right);
+    CHECK(noteText(r.step(0, 0).note).view() == "C#4");
+    r.value(Direction::Up);
+    CHECK(noteText(r.step(0, 0).note).view() == "C#5");
+    r.value(Direction::Down, 2);
+    CHECK(noteText(r.step(0, 0).note).view() == "C#3");
+    r.value(Direction::Left, 2);
+    CHECK(noteText(r.step(0, 0).note).view() == "B-2");
+}
+
+TEST_CASE("below C-0 is OFF, and up from OFF is C-0")
+{
+    Rig r;
+    r.a();
+    r.value(Direction::Down, 5); // C-4 down five octaves: past C-0
+    CHECK(r.step(0, 0).note == kNoteOff);
+    r.value(Direction::Right);
+    CHECK(r.step(0, 0).note == 0);
+}
+
+TEST_CASE("the next insert remembers the last note and instrument used")
+{
+    Rig r;
+    r.a();
+    r.value(Direction::Right, 7); // G-4
+    r.move(Direction::Right);     // instrument field
+    r.value(Direction::Right, 3); // instrument 03
+    r.move(Direction::Left);
+    r.move(Direction::Down);
+    r.a();
+    CHECK(noteText(r.step(0, 1).note).view() == "G-4");
+    CHECK(r.step(0, 1).instrument == 0x03);
+}
+
+TEST_CASE("B + A clears the note and its instrument; other fields clear alone")
+{
+    Rig r;
+    r.a();
+    r.move(Direction::Right, 2); // volume
+    r.a();
+    CHECK((r.step(0, 0).flags & kStepHasVolume) != 0);
+    CHECK(r.step(0, 0).volume == 0xC0);
+    r.cut();
+    CHECK((r.step(0, 0).flags & kStepHasVolume) == 0);
+    CHECK(r.step(0, 0).note == 48); // the note stays
+
+    r.move(Direction::Left, 2);
+    r.cut();
+    CHECK(r.step(0, 0).note == kNoteEmpty);
+    CHECK(r.step(0, 0).instrument == kEmpty);
+}
+
+TEST_CASE("FX: insert, step the slot.param address and the value")
+{
+    Rig r;
+    r.move(Direction::Right, 3); // FX address
+    r.a();
+    CHECK(r.step(0, 0).fxAddress == 0x00);
+    r.value(Direction::Up);      // +16: slot 1
+    r.value(Direction::Right, 2); // param 2
+    CHECK(r.step(0, 0).fxAddress == 0x12);
+    r.value(Direction::Up, 20);  // clamped at the last valid address
+    CHECK(r.step(0, 0).fxAddress == 0x8F);
+    r.move(Direction::Right);    // FX value
+    r.value(Direction::Up, 5);
+    CHECK(r.step(0, 0).fxValue == 0x50);
+    r.cut();
+    CHECK(r.step(0, 0).fxAddress == kEmpty);
+}
+
+TEST_CASE("cursor moves clamp; B + D-pad jumps; L/R change phrase")
+{
+    Rig r;
+    r.move(Direction::Up);
+    CHECK(r.phrase().row() == 0);
+    r.move(Direction::Down, 30);
+    CHECK(r.phrase().row() == 15);
+    r.act(ActionType::PageJump, Direction::Up);
+    CHECK(r.phrase().row() == 11);
+    r.act(ActionType::PageJump, Direction::Right);
+    CHECK(r.phrase().field() == PhraseScreen::CmdValue);
+    r.act(ActionType::NextItem);
+    r.act(ActionType::NextItem);
+    CHECK(r.phrase().phrase() == 2);
+    r.act(ActionType::PrevItem, Direction::Up, 5);
+    CHECK(r.phrase().phrase() == 0);
+}
+
+TEST_CASE("value changes on an empty field do nothing")
+{
+    Rig r;
+    const auto before = r.doc.editsMade();
+    r.value(Direction::Right);
+    r.value(Direction::Up);
+    CHECK(r.doc.editsMade() == before);
+    CHECK(r.step(0, 0).note == kNoteEmpty);
+}
+
+TEST_CASE("START previews the phrase on track 1, and stops while playing")
+{
+    Rig r;
+    r.act(ActionType::NextItem); // phrase 01
+    r.act(ActionType::PlayStop);
+    REQUIRE(r.transport.phrases.size() == 1);
+    CHECK(r.transport.phrases[0] == std::pair<int, int>{0, 1});
+
+    r.telemetry.tracks[0].playing = true;
+    r.act(ActionType::PlayStop);
+    CHECK(r.transport.stops == 1);
+}
+
+TEST_CASE("SELECT + Left/Right moves along the screen map")
+{
+    Rig r;
+    CHECK(r.shell.screen() == AppShell::Phrase);
+    r.act(ActionType::NavScreen, Direction::Left);
+    CHECK(r.shell.screen() == AppShell::Chain);
+    r.act(ActionType::NavScreen, Direction::Left, 5);
+    CHECK(r.shell.screen() == AppShell::Song);
+    r.act(ActionType::NavScreen, Direction::Right, 9);
+    CHECK(r.shell.screen() == AppShell::Table);
+}
+
+TEST_CASE("the phrase screen draws play markers from telemetry and uses only colour roles")
+{
+    Rig r;
+    r.a();
+    Framebuffer fb;
+    r.shell.draw(fb, r.ctx);
+    auto count = [&](Colour c) {
+        const auto px = fb.pixels();
+        return std::count(px.begin(), px.end(), index(c));
+    };
+    CHECK(count(Colour::Play) == 0);
+    CHECK(std::all_of(fb.pixels().begin(), fb.pixels().end(), [](std::uint8_t i) { return i < kColourRoleCount; }));
+
+    r.telemetry.tracks[0].playing = true;
+    r.telemetry.tracks[0].phrase = 0;
+    r.telemetry.tracks[0].phraseStep = 5;
+    r.telemetry.tracks[0].note = 48;
+    r.shell.draw(fb, r.ctx);
+    CHECK(count(Colour::Play) > 0);
+}

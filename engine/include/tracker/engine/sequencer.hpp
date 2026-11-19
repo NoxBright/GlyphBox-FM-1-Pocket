@@ -50,6 +50,7 @@ struct TrackPosition {
     std::uint8_t songRow = 0;
     std::uint8_t chainStep = 0;
     std::uint8_t phraseStep = 0;
+    std::uint8_t phrase = model::kEmpty; // phrase id of the current step
 };
 
 class Sequencer {
@@ -58,6 +59,10 @@ public:
 
     // Start every track at song row `row` (tracks whose cell there is empty stay silent).
     void play(const model::Song& song, int row) noexcept;
+
+    // Phrase preview: only `track` plays, looping phrase `phrase` (no chain or
+    // song walk, no chain transpose). Used by START on the Phrase screen.
+    void playPhrase(const model::Song& song, int track, int phrase) noexcept;
 
     // Stop. Sounding notes get a NoteOff at frame 0 of the next advance().
     void stop() noexcept;
@@ -85,8 +90,11 @@ private:
         int grooveStep = 0;
         std::uint8_t instrument = model::kEmpty;
         bool noteOn = false;
+        int previewPhrase = -1;              // >= 0: phrase preview mode
+        std::uint8_t phrase = model::kEmpty; // phrase of the current step
     };
 
+    void resetTracks(const model::Song& song) noexcept;
     void tick(const model::Song& song, std::uint32_t frame) noexcept;
     void advanceStep(const model::Song& song, Track& t) noexcept;
     bool enterChainAt(const model::Song& song, Track& t, int row) noexcept;
