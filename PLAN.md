@@ -171,7 +171,7 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 | M1.6b | **Song** and **Chain** screens; context navigation (a chain opens its phrases); song playback from the cursor row — done | M |
 | M1.6c | **Instrument** screen (sample basics) and **Project** screen (tempo, transpose); save/load land here with M1.7 — done | M |
 | M1.7 | File format v1: chunked binary, atomic save, project folder with `samples/`; Save/Load/New on the Project screen (numbered slots until M2.7) — done | M |
-| M1.8 | `tracker-render` headless CLI + first golden‑audio test | S |
+| M1.8 | `tracker-render` headless CLI + first golden‑audio test — done | S |
 
 **Exit criteria**
 - A 1‑minute, 8‑track sample song made **entirely with a controller**, saved, closed, reopened, and played back identically.

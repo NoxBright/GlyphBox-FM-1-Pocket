@@ -14,6 +14,7 @@ add_executable(tracker_unit_tests
     unit/test_palette.cpp
     unit/test_png.cpp
     unit/test_project_format.cpp
+    unit/test_render.cpp
     unit/test_save_load.cpp
     unit/test_sample.cpp
     unit/test_sequencer.cpp
@@ -41,6 +42,25 @@ target_compile_definitions(tracker_golden_tests PRIVATE
     TRACKER_GOLDEN_OUT="${CMAKE_CURRENT_BINARY_DIR}/golden_out")
 tracker_set_warnings(tracker_golden_tests)
 add_test(NAME golden COMMAND tracker_golden_tests)
+
+# --- Golden audio -------------------------------------------------------------
+# The fixture song is written as a project file, rendered by the real
+# tracker-render CLI, and compared with tests/audio/demo.wav (PLAN.md 5.3).
+# To accept an intended change: set TRACKER_UPDATE_GOLDENS=1, run
+# `ctest -R golden_audio`, listen to the new WAV, then commit it.
+add_executable(tracker_golden_audio audio/golden_audio.cpp)
+target_link_libraries(tracker_golden_audio PRIVATE tracker_engine tracker_platform)
+tracker_set_warnings(tracker_golden_audio)
+set(TRACKER_AUDIO_OUT ${CMAKE_CURRENT_BINARY_DIR}/golden_audio_out)
+add_test(NAME golden_audio_fixture
+         COMMAND tracker_golden_audio --write-demo ${TRACKER_AUDIO_OUT}/demo.trk)
+add_test(NAME golden_audio_render
+         COMMAND tracker_render ${TRACKER_AUDIO_OUT}/demo.trk ${TRACKER_AUDIO_OUT}/demo.wav --seconds 4)
+add_test(NAME golden_audio
+         COMMAND tracker_golden_audio --compare ${CMAKE_CURRENT_SOURCE_DIR}/audio/demo.wav ${TRACKER_AUDIO_OUT}/demo.wav)
+set_tests_properties(golden_audio_fixture PROPERTIES FIXTURES_SETUP demo_trk)
+set_tests_properties(golden_audio_render PROPERTIES FIXTURES_REQUIRED demo_trk FIXTURES_SETUP demo_wav)
+set_tests_properties(golden_audio PROPERTIES FIXTURES_REQUIRED demo_wav)
 
 # --- Structural checks -----------------------------------------------------
 find_package(Python3 COMPONENTS Interpreter)
@@ -71,5 +91,15 @@ add_test(NAME app_record
 # The tone must play through a (dummy) audio device without real-time allocations
 # (the app exits non-zero if any happen).
 add_test(NAME app_tone COMMAND tracker --no-vsync --tone --frames 120)
-set_tests_properties(app_smoke app_smoke_layout app_smoke_song app_screenshot app_replay app_record app_tone
+# Save a project with controller input only (a replayed log), then render the
+# saved file headless: the app's save path and tracker-render agree (M1 exit).
+add_test(NAME app_save
+         COMMAND tracker --no-vsync --no-audio --replay ${CMAKE_CURRENT_SOURCE_DIR}/golden/app_save.log
+                 --projects ${CMAKE_CURRENT_BINARY_DIR}/app_projects)
+add_test(NAME app_save_render
+         COMMAND tracker_render ${CMAKE_CURRENT_BINARY_DIR}/app_projects/slot-00/project.trk
+                 ${CMAKE_CURRENT_BINARY_DIR}/app_projects/slot-00.wav --seconds 1)
+set_tests_properties(app_save PROPERTIES FIXTURES_SETUP app_saved)
+set_tests_properties(app_save_render PROPERTIES FIXTURES_REQUIRED app_saved)
+set_tests_properties(app_smoke app_smoke_layout app_smoke_song app_screenshot app_replay app_record app_tone app_save
                      PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")

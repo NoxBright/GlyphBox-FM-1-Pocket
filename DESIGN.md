@@ -312,6 +312,7 @@ Each command is 4 characters: a 2‑character code then 2 hex digits, e.g. `0A37
 - Arrows point one way: `ui` and `engine` never include `platform` or `app`.
 - **Enforced twice:** SDL is linked `PRIVATE` to `tracker_platform`, so other targets have no SDL include path and a stray `#include <SDL3/…>` fails to compile; and the `layer_rule` test (`tools/check_layers.py`) rejects forbidden includes between layers.
 - `engine` builds as a standalone static library with a command‑line renderer (`tracker-render song.trk out.wav`). If it can't run headless, the layering is broken.
+- **As built (M1.8):** `engine/render/offline.hpp` drives the same `Engine` without a device (song sent as edit ops, then `Play`, rendered in 1024‑frame blocks); `engine/io/wav_writer.hpp` writes 16‑bit PCM. `tracker-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]` links only the engine and the platform file helpers. Golden audio: a fixture song (`tests/audio/demo_song.hpp`) is written as a `.trk`, rendered by the real CLI and compared with `tests/audio/demo.wav` — bit‑exact expected on one platform, at most 2 LSB (16‑bit) allowed across compilers.
 - **No singletons, no global mutable state.** (LGPT's biggest structural problem.) Dependencies are passed in.
 
 ### 5.2 Threads

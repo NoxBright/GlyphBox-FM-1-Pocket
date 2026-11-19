@@ -1,0 +1,54 @@
+#include "tracker/engine/io/wav_writer.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace tracker::engine::io {
+
+namespace {
+
+void put16(std::vector<std::uint8_t>& b, std::uint16_t v)
+{
+    b.push_back(static_cast<std::uint8_t>(v));
+    b.push_back(static_cast<std::uint8_t>(v >> 8));
+}
+
+void put32(std::vector<std::uint8_t>& b, std::uint32_t v)
+{
+    for (int i = 0; i < 4; ++i) {
+        b.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
+    }
+}
+
+void putId(std::vector<std::uint8_t>& b, const char* id) { b.insert(b.end(), id, id + 4); }
+
+} // namespace
+
+std::vector<std::uint8_t> encodeWav16(std::span<const float> interleaved, int channels, int sampleRate)
+{
+    const auto dataBytes = static_cast<std::uint32_t>(interleaved.size() * 2);
+    const auto ch = static_cast<std::uint16_t>(channels);
+    std::vector<std::uint8_t> out;
+    out.reserve(44 + dataBytes);
+    putId(out, "RIFF");
+    put32(out, 36 + dataBytes);
+    putId(out, "WAVE");
+    putId(out, "fmt ");
+    put32(out, 16);
+    put16(out, 1); // PCM
+    put16(out, ch);
+    put32(out, static_cast<std::uint32_t>(sampleRate));
+    put32(out, static_cast<std::uint32_t>(sampleRate) * ch * 2u);
+    put16(out, static_cast<std::uint16_t>(ch * 2u));
+    put16(out, 16);
+    putId(out, "data");
+    put32(out, dataBytes);
+    for (float f : interleaved) {
+        const float c = std::isfinite(f) ? std::clamp(f, -1.0f, 1.0f) : 0.0f;
+        const auto s = static_cast<std::int16_t>(std::lround(c * 32767.0f));
+        put16(out, static_cast<std::uint16_t>(s));
+    }
+    return out;
+}
+
+} // namespace tracker::engine::io

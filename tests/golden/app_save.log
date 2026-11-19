@@ -1,0 +1,29 @@
+# tracker input log v1
+# From Phrase: SELECT+Left to Chain, SELECT+Up to Project, tempo +2 (130), down to SAVE, A twice
+# (the second press confirms if slot 00 already holds a project from an earlier run).
+0 0000
+4 0040
+6 0044
+8 0040
+10 0000
+12 0040
+14 0041
+16 0040
+18 0000
+20 0010
+22 0018
+24 0010
+26 0018
+28 0010
+30 0000
+32 0002
+34 0000
+36 0002
+38 0000
+40 0002
+42 0000
+44 0010
+46 0000
+48 0010
+50 0000
+end 56

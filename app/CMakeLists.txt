@@ -11,3 +11,10 @@ add_executable(tracker
     ${PROJECT_SOURCE_DIR}/cmake/realtime_alloc_guard.cpp)
 target_link_libraries(tracker PRIVATE tracker_session tracker_platform tracker_ui tracker_engine)
 tracker_set_warnings(tracker)
+
+# Headless renderer: a project file in, a WAV out (M1.8). No window, no audio
+# device: only the engine and file access.
+add_executable(tracker_render render_main.cpp ${PROJECT_SOURCE_DIR}/cmake/realtime_alloc_guard.cpp)
+set_target_properties(tracker_render PROPERTIES OUTPUT_NAME tracker-render)
+target_link_libraries(tracker_render PRIVATE tracker_engine tracker_platform)
+tracker_set_warnings(tracker_render)

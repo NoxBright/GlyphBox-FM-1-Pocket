@@ -3,6 +3,8 @@
 add_library(tracker_engine STATIC
     src/document.cpp
     src/io/project_format.cpp
+    src/io/wav_writer.cpp
+    src/render/offline.cpp
     src/engine.cpp
     src/model/edit.cpp
     src/sample/sample_data.cpp
