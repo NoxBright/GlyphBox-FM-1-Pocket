@@ -11,27 +11,6 @@ namespace tracker::ui {
 
 namespace {
 
-// A screen that is not built yet: its title and when it arrives.
-class PlaceholderScreen : public Screen {
-public:
-    PlaceholderScreen(std::string_view title, std::string_view arrives) : title_(title), arrives_(arrives) {}
-
-    void handle(const Action&, ScreenContext&) override {}
-    void play(ScreenContext& ctx) override { ctx.transport.playSong(0); }
-
-    void draw(Framebuffer& fb, const ScreenContext&) const override
-    {
-        drawTextAt(fb, 0, 0, title_, Colour::Title);
-        drawTextAt(fb, 0, 3, "THIS SCREEN ARRIVES IN", Colour::Label);
-        drawTextAt(fb, 23, 3, arrives_, Colour::Value);
-        drawTextAt(fb, 0, 5, "SELECT+LEFT/RIGHT: OTHER SCREENS", Colour::Empty);
-    }
-
-private:
-    std::string_view title_;
-    std::string_view arrives_;
-};
-
 // Screen map letters (DESIGN.md §3.3).
 constexpr std::string_view kMainRow = "SCPIT";
 constexpr char kAbove[AppShell::ScreenCount] = {0, 'P', 'F', 0, 0};
@@ -54,7 +33,9 @@ AppShell::AppShell()
     instrument_ = instrument.get();
     screens_[Instrument] = std::move(instrument);
     project_ = std::make_unique<ProjectScreen>();
-    screens_[Table] = std::make_unique<PlaceholderScreen>("TABLE", "M2.2");
+    auto table = std::make_unique<TableScreen>();
+    table_ = table.get();
+    screens_[Table] = std::move(table);
 }
 
 void AppShell::setScreen(int id) noexcept { current_ = id == Project ? Project : std::clamp(id, 0, ScreenCount - 1); }
@@ -85,6 +66,11 @@ void AppShell::navigateRight(const ScreenContext& ctx) noexcept
         const std::uint8_t inst = phrase_->instrumentAtCursor(song);
         instrument_->open(inst < engine::model::kInstrumentCount ? inst : instrument_->instrument(),
                           phrase_->currentTrack());
+    } else if (current_ == Instrument) {
+        // The table the phrase step starts (0Z), else the one shown last.
+        const std::uint8_t t = phrase_->tableAtCursor(song);
+        table_->open(t < engine::model::kTableCount ? t : table_->table(), instrument_->currentTrack(),
+                     instrument_->instrument());
     }
     setScreen(std::min(current_ + 1, ScreenCount - 1)); // the main row ends at Table: never step into Project
 }

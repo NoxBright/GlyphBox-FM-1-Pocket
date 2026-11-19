@@ -19,6 +19,8 @@ struct TrackTelemetry {
     std::uint8_t phraseStep = 0;
     std::uint8_t phrase = engine::model::kEmpty; // phrase id being played
     std::uint8_t note = engine::model::kEmpty;   // note sounding, or kEmpty
+    std::uint8_t table = engine::model::kEmpty;  // table running, or kEmpty
+    std::uint8_t tableRow = 0;
 };
 
 // Live audio information for the side panels. When `live` is false the panels
@@ -70,6 +72,8 @@ public:
     virtual void stop() = 0;
     // Audition one note of an instrument on a track, held until stop().
     virtual void previewNote(int /*track*/, int /*instrument*/, int /*note*/) {}
+    // Audition a table: one note of an instrument with the table running, until stop().
+    virtual void playTable(int /*track*/, int /*instrument*/, int /*note*/, int /*table*/) {}
 };
 
 } // namespace tracker::ui

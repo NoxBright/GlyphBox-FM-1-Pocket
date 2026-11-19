@@ -41,6 +41,9 @@ public:
     // The instrument the cursor's step plays: its own, or the nearest set above it.
     std::uint8_t instrumentAtCursor(const engine::model::Song& song) const noexcept;
 
+    // The table the cursor's step starts with 0Z, or kEmpty.
+    std::uint8_t tableAtCursor(const engine::model::Song& song) const noexcept;
+
 private:
     void insert(ScreenContext& ctx);
     void change(ScreenContext& ctx, int delta);

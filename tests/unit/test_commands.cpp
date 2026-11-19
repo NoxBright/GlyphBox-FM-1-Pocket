@@ -412,3 +412,110 @@ TEST_CASE("engine: commands change the rendered sound, and a fade really gets qu
     CHECK(energy(fade, 0, 900) == doctest::Approx(energy(a, 0, 900)));
     CHECK(energy(fade, 4900, 5760) < energy(a, 4900, 5760) * 0.05);
 }
+
+// --- M2.2: tables ---------------------------------------------------------------------
+
+namespace {
+
+void row(Song& s, int table, int index, int transpose, int cmd = kCmdNone, int value = 0, int volume = -1)
+{
+    TableStep& t = s.tables[static_cast<std::size_t>(table)].steps[static_cast<std::size_t>(index)];
+    t.transpose = static_cast<std::int8_t>(transpose);
+    t.cmd = static_cast<std::uint8_t>(cmd);
+    t.cmdValue = static_cast<std::uint8_t>(value);
+    if (volume >= 0) {
+        t.volume = static_cast<std::uint8_t>(volume);
+        t.flags = kStepHasVolume;
+    }
+}
+
+} // namespace
+
+TEST_CASE("0Z runs a table one row per tick: transpose joins the pitch, ZB loops it")
+{
+    auto s = song();
+    row(*s, 3, 0, 0);
+    row(*s, 3, 1, 12);
+    row(*s, 3, 2, 7, kCmdHop, 0x00);
+    set(*s, 0, step(48, kCmdTable, 0x03));
+    set(*s, 2, step(48)); // a new note without 0Z ends the table
+    const auto ev = run(*s, 14);
+    CHECK(pitchPerTick(ev, 14) == V{0, 192, 112, 0, 192, 112, 0, 192, 112, 0, 192, 112, 0, 0});
+}
+
+TEST_CASE("without ZB a table plays all 16 rows and loops; table volume and FX go out with the events")
+{
+    auto s = song();
+    for (int i = 0; i < kTableSteps; ++i) {
+        row(*s, 0, i, i, kCmdNone, 0, 0x10 * i);
+    }
+    s->tables[0].steps[5].fxAddress = 0x01;
+    s->tables[0].steps[5].fxValue = 0x40;
+    set(*s, 0, step(48, kCmdTable, 0x00));
+    const auto ev = run(*s, 18);
+    const auto p = pitchPerTick(ev, 18);
+    CHECK(p[15] == 15 * 16);
+    CHECK(p[16] == 0);
+    CHECK(p[17] == 16);
+    int volumes = 0;
+    for (const Tick& t : ev) {
+        if (t.e.hasVolume) {
+            CHECK(t.e.volume == ((t.tick % 16) * 0x10));
+            ++volumes;
+        }
+        if (t.tick == 5) {
+            CHECK(t.e.fxAddress == 0x01);
+            CHECK(t.e.fxValue == 0x40);
+        }
+    }
+    CHECK(volumes == 18);
+}
+
+TEST_CASE("table commands: slides and cuts act from the row; 0Z in a table switches tables")
+{
+    auto s = song();
+    row(*s, 0, 0, 0, kCmdSlideUp, 0x10);
+    row(*s, 0, 3, 0, kCmdCut, 0x00);
+    set(*s, 0, step(48, kCmdTable, 0x00));
+    const auto ev = run(*s, 6);
+    CHECK(ticksWith(ev, Action::NoteOff) == V{3});
+    CHECK(pitchPerTick(ev, 3) == V{0, 16, 32});
+
+    auto w = song();
+    row(*w, 0, 1, 0, kCmdTable, 0x01);
+    row(*w, 1, 0, 5);
+    row(*w, 1, 1, 9, kCmdHop, 0x00);
+    set(*w, 0, step(48, kCmdTable, 0x00));
+    CHECK(pitchPerTick(run(*w, 6), 6) == V{0, 0, 80, 144, 80, 144});
+}
+
+TEST_CASE("table preview plays one note with the table and reports the row")
+{
+    auto s = song();
+    row(*s, 2, 0, 0);
+    row(*s, 2, 1, 3, kCmdHop, 0x00);
+    Sequencer seq(kRate);
+    seq.playTable(*s, 4, 0x01, 60, 2);
+    std::array<StepEvent, 64> buf{};
+    std::vector<int> pitches;
+    int noteOns = 0;
+    for (int t = 0; t < 40; ++t) {
+        const int n = seq.advance(*s, kTick, buf);
+        for (int i = 0; i < n; ++i) {
+            const StepEvent& e = buf[static_cast<std::size_t>(i)];
+            CHECK(e.track == 4);
+            if (e.action == Action::NoteOn) {
+                ++noteOns;
+                CHECK(e.note == 60);
+                CHECK(e.instrument == 0x01);
+            }
+        }
+        const TrackPosition p = seq.position(4);
+        CHECK(p.playing);
+        CHECK(p.table == 2);
+        CHECK(p.tableRow == t % 2);
+        CHECK(p.phrase == kEmpty);
+    }
+    CHECK(noteOns == 1);
+    CHECK_FALSE(seq.position(0).playing);
+}

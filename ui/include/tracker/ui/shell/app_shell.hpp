@@ -12,6 +12,7 @@
 #include "tracker/ui/screens/project_screen.hpp"
 #include "tracker/ui/screens/phrase_screen.hpp"
 #include "tracker/ui/screens/song_screen.hpp"
+#include "tracker/ui/screens/table_screen.hpp"
 #include "tracker/ui/shell/screen.hpp"
 
 #include <array>
@@ -37,6 +38,7 @@ public:
     PhraseScreen& phraseScreen() noexcept { return *phrase_; }
     InstrumentScreen& instrumentScreen() noexcept { return *instrument_; }
     ProjectScreen& projectScreen() noexcept { return *project_; }
+    TableScreen& tableScreen() noexcept { return *table_; }
 
 private:
     std::array<std::unique_ptr<Screen>, ScreenCount> screens_;
@@ -49,6 +51,7 @@ private:
     ChainScreen* chain_ = nullptr;
     PhraseScreen* phrase_ = nullptr;
     InstrumentScreen* instrument_ = nullptr;
+    TableScreen* table_ = nullptr;
     std::unique_ptr<ProjectScreen> project_;
     int current_ = Phrase;
     PadBits held_ = 0;

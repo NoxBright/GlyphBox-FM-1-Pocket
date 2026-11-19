@@ -111,6 +111,12 @@ namespace {
 std::uint8_t instrumentFor(const Phrase& p, int row, std::uint8_t fallback) noexcept;
 }
 
+std::uint8_t PhraseScreen::tableAtCursor(const Song& song) const noexcept
+{
+    const PhraseStep& s = song.phrases[static_cast<std::size_t>(phrase_)].steps[static_cast<std::size_t>(row_)];
+    return s.cmd == kCmdTable && s.cmdValue < kTableCount ? s.cmdValue : kEmpty;
+}
+
 std::uint8_t PhraseScreen::instrumentAtCursor(const Song& song) const noexcept
 {
     return instrumentFor(song.phrases[static_cast<std::size_t>(phrase_)], row_, lastInstrument_);

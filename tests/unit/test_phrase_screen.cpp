@@ -2,6 +2,7 @@
 
 #include "tracker/engine/document.hpp"
 #include "tracker/engine/model/commands.hpp"
+#include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/model/note.hpp"
 #include "tracker/engine/sample/starter_kit.hpp"
 #include "tracker/ui/framebuffer.hpp"
@@ -247,4 +248,80 @@ TEST_CASE("CMD: A inserts the last command; A + Left/Right steps through the tab
     r.a(); // the next step gets the same command and value
     CHECK(r.step(0, 1).cmd == kCmdArpeggio);
     CHECK(r.step(0, 1).cmdValue == 0x12);
+}
+
+// --- M2.2: Table screen ---------------------------------------------------------------
+
+namespace {
+
+struct TableRecorder : Recorder {
+    std::vector<std::vector<int>> tables; // track, instrument, note, table
+    void playTable(int track, int instrument, int note, int table) override
+    {
+        tables.push_back({track, instrument, note, table});
+    }
+};
+
+} // namespace
+
+TEST_CASE("table: a 0Z step opens its table via the Instrument screen; START auditions it")
+{
+    engine::Document doc;
+    for (const EditOp& op : engine::starterProjectEdits(doc.song())) {
+        REQUIRE(doc.edit(op));
+    }
+    PhraseStep p;
+    p.note = 48;
+    p.instrument = 0x03; // BASS, root C-3
+    p.cmd = kCmdTable;
+    p.cmdValue = 0x05;
+    REQUIRE(doc.edit(setPhraseStep(doc.song(), 0, 0, p)));
+    TableRecorder transport;
+    Telemetry telemetry;
+    ScreenContext ctx{doc, transport, telemetry};
+    AppShell shell;
+    auto act = [&](ActionType t, Direction d) {
+        ActionList l;
+        l.push({t, d});
+        shell.update(l, 0, ctx);
+    };
+    act(ActionType::NavScreen, Direction::Right); // Phrase -> Instrument 03
+    act(ActionType::NavScreen, Direction::Right); // -> Table 05
+    REQUIRE(shell.screen() == AppShell::Table);
+    CHECK(shell.tableScreen().table() == 5);
+    act(ActionType::PlayStop, Direction::Up);
+    REQUIRE(transport.tables.size() == 1);
+    CHECK(transport.tables[0] == std::vector<int>{0, 3, 36, 5});
+    act(ActionType::NextItem, Direction::Up);
+    CHECK(shell.tableScreen().table() == 6);
+}
+
+TEST_CASE("table: volume inserts, transpose steps by 1 and 12, B + A resets, CMD steps codes")
+{
+    Rig r;
+    r.shell.setScreen(AppShell::Table);
+    auto row = [&](int i) -> const TableStep& { return r.doc.song().tables[0].steps[static_cast<std::size_t>(i)]; };
+    r.a();
+    CHECK((row(0).flags & kStepHasVolume) != 0);
+    CHECK(row(0).volume == 0xC0);
+    r.value(Direction::Left);
+    CHECK(row(0).volume == 0xBF);
+    r.move(Direction::Right);
+    r.value(Direction::Right, 2);
+    CHECK(row(0).transpose == 2);
+    r.value(Direction::Down);
+    CHECK(row(0).transpose == -10);
+    r.cut();
+    CHECK(row(0).transpose == 0);
+    r.act(ActionType::PageJump, Direction::Right); // CMD value
+    r.move(Direction::Left);
+    r.a();
+    CHECK(row(0).cmd == kCmdArpeggio);
+    r.value(Direction::Right);
+    CHECK(row(0).cmd == kCmdCut);
+    r.move(Direction::Down);
+    r.a(); // remembered from the row above
+    CHECK(row(1).cmd == kCmdCut);
+    r.act(ActionType::PageJump, Direction::Down, 5);
+    CHECK(r.shell.tableScreen().row() == 15);
 }

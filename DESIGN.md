@@ -297,10 +297,12 @@ Each command is 4 characters: a 2‑character code then 2 hex digits, e.g. `0A37
 | 0V | VIBRATO | xy | pitch wobble, speed x, depth y (y/8 semitone) | note |
 | 0X | KILL | xx | release the note and stop its effects at tick xx | step |
 | 0Y | CHANCE | xx | the note plays with chance xx/FF (FF always, 00 never) | step |
-| 0Z | TABLE | xx | run table xx (M2.2) | — |
+| 0Z | TABLE | xx | run table xx on this track, one row per tick | note |
 | ZB | HOP | xx | after this step, the next phrase starts at step x | step |
 | ZG | GROOVE | xx | this track uses groove xx from the next step | track |
 | ZT | TEMPO | xx | playback tempo xx BPM (14–FF); the song's tempo is unchanged | track |
+
+**Tables — as built (M2.2, decision 0020).** `0Zxx` starts table xx on its track. It plays one row per tick (VL volume, TSP transpose in semitones from the playing note, non‑accumulating; FX; CMD), loops after row F (`ZB x` in a row jumps to row x), and stops at the next note that does not start it again (or `0X`). In a table, `0C`/`0X` act on that tick and `0Q`/`0Y` do nothing. The **Table screen** (Instrument → SELECT+Right) shows `R▶VL TSP FX CMD` with the Phrase screen's grammar. It opens the table of the phrase step under the cursor, marks the playing row, and START auditions one note of the current instrument at its root with the table running.
 
 The CMD column shows the code; A + Left/Right steps through the codes in this order (A + Up/Down: 4 at a time); the decode line names the command and spells out its value (`CMD 0A37 ARPEGGIO +3 +7`). The sequencer resolves every command and hands voices only note on/off plus a pitch offset and a level, so every instrument type supports them all.
 

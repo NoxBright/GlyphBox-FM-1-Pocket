@@ -39,7 +39,7 @@ enum CommandId : std::uint8_t {
     kCmdHop = 0x0F,       // ZB xx  after this step, next phrase from step x (xx & 0F)
     kCmdTempo = 0x10,     // ZT xx  playback tempo xx BPM (14-FF; the song's tempo is unchanged)
     kCmdGroove = 0x11,    // ZG xx  this track uses groove xx from the next step
-    kCmdTable = 0x12,     // 0Z xx  run table xx (M2.2)
+    kCmdTable = 0x12,     // 0Z xx  run table xx on this track until the next note (decision 0020)
 };
 
 enum class CommandValue : std::uint8_t { Byte, TwoDigits }; // xx, or x and y

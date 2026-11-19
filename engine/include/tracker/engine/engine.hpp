@@ -39,12 +39,14 @@ struct Command {
         Play,             // value = song row to start from
         PlayPhrase,       // value = phrase id, track = which track plays it
         PreviewNote,      // value = note, track, instrument: audition one note (held until Stop)
+        PlayTable,        // value = note, track, instrument, table: audition a table (until Stop)
         Stop,             // stops the sequencer and releases every voice
     };
     Type type = Type::ToneOff;
     float value = 0.0f;
     std::uint8_t track = 0;
     std::uint8_t instrument = 0;
+    std::uint8_t table = 0;
 };
 
 // A short slice of the output for the oscilloscope: 64 samples of the mono

@@ -62,6 +62,22 @@ void Sequencer::playPhrase(const Song& song, int track, int phrase) noexcept
     playing_ = true;
 }
 
+void Sequencer::playTable(const Song& song, int track, int instrument, int note, int table) noexcept
+{
+    resetTracks(song);
+    if (track < 0 || track >= kTrackCount || table < 0 || table >= kTableCount || instrument < 0 ||
+        instrument >= kInstrumentCount) {
+        playing_ = false;
+        return;
+    }
+    Track& t = tracks_[static_cast<std::size_t>(track)];
+    t.previewNote = std::clamp(note, 0, kNoteCount - 1);
+    t.previewTable = table;
+    t.instrument = static_cast<std::uint8_t>(instrument);
+    t.active = true;
+    playing_ = true;
+}
+
 void Sequencer::play(const Song& song, int row) noexcept
 {
     row = std::clamp(row, 0, kSongRows - 1);
@@ -97,7 +113,9 @@ TrackPosition Sequencer::position(int track) const noexcept
     p.songRow = static_cast<std::uint8_t>(t.songRow);
     p.chainStep = static_cast<std::uint8_t>(t.chainStep);
     p.phraseStep = static_cast<std::uint8_t>(t.phraseStep);
-    p.phrase = p.playing ? t.phrase : kEmpty;
+    p.phrase = p.playing && t.previewNote < 0 ? t.phrase : kEmpty;
+    p.table = p.playing && t.table >= 0 ? static_cast<std::uint8_t>(t.table) : kEmpty;
+    p.tableRow = static_cast<std::uint8_t>(t.tableRow);
     return p;
 }
 
@@ -270,6 +288,8 @@ void Sequencer::startNote(Track& t, StepEvent& e) noexcept
     t.arpX = t.arpY = t.arpTick = 0;
     t.vibSpeed = t.vibDepth = t.vibPhase = 0;
     t.tremSpeed = t.tremDepth = t.tremPhase = 0;
+    t.table = -1; // a table lasts until the next note (unless that note starts one)
+    t.tableTranspose = 0;
     t.noteOn = true;
 }
 
@@ -301,7 +321,15 @@ void Sequencer::applyCommand(Track& t, StepEvent& e, std::uint8_t cmd, std::uint
             t.grooveStep = 0;
         }
         break;
-    default: break; // glide, delay and chance act on the note itself; table arrives in M2.2
+    case kCmdTable:
+        if (v < kTableCount) {
+            t.table = v;
+            t.tableRow = 0;
+            t.tableJump = -1;
+            t.tableFresh = true;
+        }
+        break;
+    default: break; // glide, delay and chance act on the note itself
     }
 }
 
@@ -337,6 +365,55 @@ bool Sequencer::tickCommands(Track& t, StepEvent& e) noexcept
         t.slide = t.fade = t.glide = t.retrigEvery = 0;
         t.arpX = t.arpY = 0;
         t.vibDepth = t.tremDepth = 0;
+        t.table = -1;
+        t.tableTranspose = 0;
+    }
+    return any;
+}
+
+// One row of the track's table per tick. Volume and FX go out with the event,
+// transpose joins the pitch offset, and the CMD acts as on a phrase step,
+// except: ZB jumps to a row of this table, 0C and 0X act on this tick, and
+// 0Q and 0Y (which need a note to hold back) do nothing.
+bool Sequencer::tickTable(const Song& song, Track& t, StepEvent& e) noexcept
+{
+    if (t.table < 0) {
+        return false;
+    }
+    if (!t.tableFresh) {
+        t.tableRow = t.tableJump >= 0 ? t.tableJump : (t.tableRow + 1) % kTableSteps;
+    }
+    t.tableFresh = false;
+    t.tableJump = -1;
+    const TableStep& ts = song.tables[static_cast<std::size_t>(t.table)].steps[static_cast<std::size_t>(t.tableRow)];
+    t.tableTranspose = ts.transpose;
+    bool any = false;
+    if ((ts.flags & kStepHasVolume) != 0) {
+        e.hasVolume = true;
+        e.volume = ts.volume;
+        any = true;
+    }
+    if (ts.fxAddress != kEmpty) {
+        e.fxAddress = ts.fxAddress;
+        e.fxValue = ts.fxValue;
+        any = true;
+    }
+    switch (ts.cmd) {
+    case kCmdNone:
+    case kCmdDelay:
+    case kCmdChance: break;
+    case kCmdHop: t.tableJump = ts.cmdValue & 0x0F; break;
+    case kCmdCut:
+        t.cutLevel = (ts.cmdValue >> 4) * 17;
+        t.cutAt = t.tickInStep;
+        break;
+    case kCmdKill: t.killAt = t.tickInStep; break;
+    case kCmdTable:
+        applyCommand(t, e, ts.cmd, ts.cmdValue); // switch tables: its row 0 plays next tick
+        t.tableFresh = false;
+        t.tableRow = kTableSteps - 1;
+        break;
+    default: applyCommand(t, e, ts.cmd, ts.cmdValue); break;
     }
     return any;
 }
@@ -355,7 +432,7 @@ bool Sequencer::modulate(Track& t, StepEvent& e) noexcept
             t.glide = 0;
         }
     }
-    int pitch = t.pitch;
+    int pitch = t.pitch + t.tableTranspose * 16;
     if (t.arpX != 0 || t.arpY != 0) {
         const int arp[3] = {0, t.arpX, t.arpY};
         pitch += arp[t.arpTick % 3] * 16;
@@ -389,7 +466,18 @@ void Sequencer::tick(const Song& song, std::uint32_t frame) noexcept
         e.instrument = t.instrument;
         bool playNow = false; // a step (or a delayed one) takes effect on this tick
 
-        if (t.ticksLeft == 0) {
+        if (t.previewNote >= 0) {
+            if (!t.started) {
+                // Table preview: one note with the table, and nothing after it.
+                t.started = true;
+                t.ticksLeft = 1 << 30;
+                e.action = StepEvent::NoteAction::NoteOn;
+                e.note = static_cast<std::uint8_t>(t.previewNote);
+                e.cmd = kCmdTable;
+                e.cmdValue = static_cast<std::uint8_t>(t.previewTable);
+                playNow = true;
+            }
+        } else if (t.ticksLeft == 0) {
             if (t.started) {
                 advanceStep(song, t);
                 if (!t.active) {
@@ -444,6 +532,7 @@ void Sequencer::tick(const Song& song, std::uint32_t frame) noexcept
             }
             applyCommand(t, e, e.cmd, e.cmdValue);
         }
+        any = tickTable(song, t, e) || any;
         any = tickCommands(t, e) || any;
         any = modulate(t, e) || any;
         if (any) {

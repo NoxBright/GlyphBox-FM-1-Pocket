@@ -94,7 +94,10 @@ std::string commandDetail(std::uint8_t id, std::uint8_t v)
         if (v >= kGrooveCount) return "NO SUCH GROOVE";
         std::snprintf(b, sizeof(b), "%02X", v);
         return b;
-    case kCmdTable: return "ARRIVES IN M2.2";
+    case kCmdTable:
+        if (v >= kTableCount) return "NO SUCH TABLE";
+        std::snprintf(b, sizeof(b), "RUN %02X", v);
+        return b;
     default: return "UNKNOWN COMMAND";
     }
 }

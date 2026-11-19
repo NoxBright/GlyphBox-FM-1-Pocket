@@ -197,6 +197,15 @@ public:
         engine_.post(c);
     }
 
+    void playTable(int track, int instrument, int note, int table) override
+    {
+        tracker::engine::Command c{tracker::engine::Command::Type::PlayTable, static_cast<float>(note)};
+        c.track = static_cast<std::uint8_t>(track);
+        c.instrument = static_cast<std::uint8_t>(instrument);
+        c.table = static_cast<std::uint8_t>(table);
+        engine_.post(c);
+    }
+
 private:
     tracker::engine::Engine& engine_;
 };
@@ -347,6 +356,8 @@ int main(int argc, char** argv)
             tt.phraseStep = p.phraseStep;
             tt.phrase = p.phrase;
             tt.note = engine->soundingNote(t);
+            tt.table = p.table;
+            tt.tableRow = p.tableRow;
         }
         telemetry.audio = ui::AudioView{};
         if (audio) {

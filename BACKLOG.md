@@ -16,6 +16,8 @@ Format: **Idea** — why it's parked · *earliest sensible point*
 ## Sequencing
 - **Chasing FX/CMD state when starting mid‑song** — v1 resets racks on play for determinism · *post‑v1*
 - **More than 16 steps per phrase** · *needs a decision record*
+- **Instrument table** (every note of an instrument starts its table, LSDJ‑style) — tables start with `0Z` for now (decision 0020) · *M3, with envelopes*
+- **Groove‑paced tables** (one row per step instead of per tick) · *after M2 review*
 
 ## Workflow
 - **Import .mod/.xm/.it songs or samples** (via libopenmpt) · *post‑v1*

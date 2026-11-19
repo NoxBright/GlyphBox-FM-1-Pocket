@@ -15,6 +15,9 @@
 // - Notes are transposed by the chain step and the project transpose, then
 //   clamped to C-0..B-9. The Instrument column sets the track's instrument
 //   until changed. OFF releases the note. Stopping releases every note.
+// - Tables (decision 0020): 0Z starts one on a track; it plays one row per
+//   tick (volume, transpose, FX, CMD), loops after row F (ZB in a row jumps),
+//   and stops at the next note that does not start it again.
 // - Commands (CMD column, decision 0019) are resolved here, tick by tick: the
 //   voices only ever see note on/off and the track's current pitch offset and
 //   level. At most one event per track per tick (plus one release at a stop).
@@ -61,6 +64,8 @@ struct TrackPosition {
     std::uint8_t chainStep = 0;
     std::uint8_t phraseStep = 0;
     std::uint8_t phrase = model::kEmpty; // phrase id of the current step
+    std::uint8_t table = model::kEmpty;  // table running on the track, or kEmpty
+    std::uint8_t tableRow = 0;
 };
 
 class Sequencer {
@@ -73,6 +78,10 @@ public:
     // Phrase preview: only `track` plays, looping phrase `phrase` (no chain or
     // song walk, no chain transpose). Used by START on the Phrase screen.
     void playPhrase(const model::Song& song, int track, int phrase) noexcept;
+
+    // Table preview: only `track` plays, one `note` with `instrument` and table
+    // `table` running (no phrase). Used by START on the Table screen.
+    void playTable(const model::Song& song, int track, int instrument, int note, int table) noexcept;
 
     // Stop. Sounding notes get a NoteOff at frame 0 of the next advance().
     void stop() noexcept;
@@ -104,6 +113,13 @@ private:
         std::uint8_t phrase = model::kEmpty; // phrase of the current step
         int groove = 0;                      // ZG
         int hopTo = -1;                      // ZB: the next phrase starts at this step
+        int table = -1;                      // running table, or -1
+        int tableRow = 0;
+        int tableJump = -1;                  // ZB in a table row: the next row
+        int tableTranspose = 0;              // semitones from the current row
+        bool tableFresh = false;             // started this tick: play row 0, do not advance
+        int previewNote = -1;                // >= 0: table preview of this note
+        int previewTable = -1;               // ... with this table
 
         // Command state (decision 0019).
         int tickInStep = 0;
@@ -135,6 +151,7 @@ private:
     void startNote(Track& t, StepEvent& e) noexcept;
     void applyCommand(Track& t, StepEvent& e, std::uint8_t cmd, std::uint8_t value) noexcept;
     bool tickCommands(Track& t, StepEvent& e) noexcept;
+    bool tickTable(const model::Song& song, Track& t, StepEvent& e) noexcept;
     bool modulate(Track& t, StepEvent& e) noexcept;
     std::uint32_t random() noexcept;
     void emit(const StepEvent& e) noexcept;
