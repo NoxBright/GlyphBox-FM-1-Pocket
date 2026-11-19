@@ -42,7 +42,7 @@ using namespace tracker::ui;
 
 namespace {
 
-enum class Start { Phrase, LayoutTest };
+enum class Start { Phrase, Song, LayoutTest };
 
 struct Case {
     const char* name;
@@ -55,6 +55,9 @@ constexpr Case kCases[] = {
     {"phrase_new_project", Start::Phrase, nullptr},
     {"phrase_edit", Start::Phrase, "phrase_edit.log"},
     {"shell_navigation", Start::Phrase, "nav_demo.log"},
+    {"song_new_project", Start::Song, nullptr},
+    {"chain_edit", Start::Song, "chain_edit.log"},
+    {"song_arrangement", Start::Song, "song_arrangement.log"},
 };
 
 // Playback requests are ignored: golden screens are about what is drawn.
@@ -130,6 +133,7 @@ Framebuffer render(const Case& c)
     ScreenContext ctx{doc, transport, telemetry};
     PadGrammar grammar;
     AppShell shell;
+    shell.setScreen(c.start == Start::Song ? AppShell::Song : AppShell::Phrase);
     const std::uint32_t frames = log.length() > 0 ? log.length() : 1;
     for (std::uint32_t f = 0; f < frames; ++f) {
         const PadBits held = log.at(f);

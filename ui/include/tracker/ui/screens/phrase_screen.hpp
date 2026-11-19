@@ -11,7 +11,8 @@
 //   B + A          clear the field (on the note: note and instrument)
 //   B + Up/Down    jump 4 steps; B + Left/Right: first/last field
 //   L / R          previous / next phrase
-//   START          play this phrase on track 1 (or stop)
+//   START          play this phrase on its track (or stop): the track it was
+//                  opened from on the Chain screen, track 1 by default
 // Every change is an edit op through the document.
 
 #include "tracker/ui/shell/screen.hpp"
@@ -27,14 +28,15 @@ public:
     void handle(const Action& action, ScreenContext& ctx) override;
     void draw(Framebuffer& fb, const ScreenContext& ctx) const override;
     void play(ScreenContext& ctx) override;
+    int currentTrack() const override { return track_; }
 
     int phrase() const noexcept { return phrase_; }
     int row() const noexcept { return row_; }
     int field() const noexcept { return field_; }
     void setPhrase(int phrase) noexcept;
 
-    // The track a preview plays on (track 1 until the Chain screen sets context, M1.6b).
-    static constexpr int kPreviewTrack = 0;
+    // Context from the Chain screen: which phrase, and the track it plays on.
+    void open(int phrase, int track) noexcept;
 
 private:
     void insert(ScreenContext& ctx);
@@ -44,6 +46,7 @@ private:
     bool commit(ScreenContext& ctx, const engine::model::PhraseStep& s);
 
     int phrase_ = 0;
+    int track_ = 0; // previews play here; FX decoding reads this track's rack
     int row_ = 0;
     int field_ = Note;
 

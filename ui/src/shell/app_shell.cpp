@@ -41,8 +41,12 @@ constexpr char kBelow[AppShell::ScreenCount] = {0, 'G', 'R', 'W', 0};
 
 AppShell::AppShell()
 {
-    screens_[Song] = std::make_unique<PlaceholderScreen>("SONG", "M1.6B");
-    screens_[Chain] = std::make_unique<PlaceholderScreen>("CHAIN", "M1.6B");
+    auto song = std::make_unique<SongScreen>();
+    song_ = song.get();
+    screens_[Song] = std::move(song);
+    auto chain = std::make_unique<ChainScreen>();
+    chain_ = chain.get();
+    screens_[Chain] = std::move(chain);
     auto phrase = std::make_unique<PhraseScreen>();
     phrase_ = phrase.get();
     screens_[Phrase] = std::move(phrase);
@@ -51,6 +55,22 @@ AppShell::AppShell()
 }
 
 void AppShell::setScreen(int id) noexcept { current_ = std::clamp(id, 0, ScreenCount - 1); }
+
+// Moving right follows the cursor (LSDJ-style): a song cell opens its chain on
+// that track; a chain step opens its phrase, previewing on the chain's track.
+// From an empty cell the next screen keeps what it showed, with the new track.
+void AppShell::navigateRight(const ScreenContext& ctx) noexcept
+{
+    const auto& song = ctx.doc.song();
+    if (current_ == Song) {
+        const std::uint8_t chain = song_->chainAtCursor(song);
+        chain_->open(chain < engine::model::kChainCount ? chain : chain_->chain(), song_->track(), song_->row());
+    } else if (current_ == Chain) {
+        const std::uint8_t phrase = chain_->phraseAtCursor(song);
+        phrase_->open(phrase < engine::model::kPhraseCount ? phrase : phrase_->phrase(), chain_->currentTrack());
+    }
+    setScreen(current_ + 1);
+}
 
 void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ctx)
 {
@@ -63,7 +83,7 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
             if (a.dir == Direction::Left) {
                 setScreen(current_ - 1);
             } else if (a.dir == Direction::Right) {
-                setScreen(current_ + 1);
+                navigateRight(ctx);
             }
             // Up/Down: the screens above and below arrive with them (Project, Groove, Rack, ...).
             break;

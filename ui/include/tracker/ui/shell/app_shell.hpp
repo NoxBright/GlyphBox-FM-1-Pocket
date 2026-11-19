@@ -7,7 +7,9 @@
 
 #include "tracker/common/pad.hpp"
 #include "tracker/ui/input/pad_grammar.hpp"
+#include "tracker/ui/screens/chain_screen.hpp"
 #include "tracker/ui/screens/phrase_screen.hpp"
+#include "tracker/ui/screens/song_screen.hpp"
 #include "tracker/ui/shell/screen.hpp"
 
 #include <array>
@@ -28,10 +30,16 @@ public:
     int screen() const noexcept { return current_; }
     void setScreen(int id) noexcept;
 
+    SongScreen& songScreen() noexcept { return *song_; }
+    ChainScreen& chainScreen() noexcept { return *chain_; }
     PhraseScreen& phraseScreen() noexcept { return *phrase_; }
 
 private:
     std::array<std::unique_ptr<Screen>, ScreenCount> screens_;
+    void navigateRight(const ScreenContext& ctx) noexcept;
+
+    SongScreen* song_ = nullptr;
+    ChainScreen* chain_ = nullptr;
     PhraseScreen* phrase_ = nullptr;
     int current_ = Phrase;
     PadBits held_ = 0;

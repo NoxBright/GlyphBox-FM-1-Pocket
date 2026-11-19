@@ -99,6 +99,12 @@ int clampTo(int v, int lo, int hi) noexcept { return std::clamp(v, lo, hi); }
 
 void PhraseScreen::setPhrase(int phrase) noexcept { phrase_ = std::clamp(phrase, 0, kPhraseCount - 1); }
 
+void PhraseScreen::open(int phrase, int track) noexcept
+{
+    setPhrase(phrase);
+    track_ = std::clamp(track, 0, kTrackCount - 1);
+}
+
 void PhraseScreen::remember(const PhraseStep& s) noexcept
 {
     if (s.note < kNoteCount) {
@@ -256,7 +262,7 @@ void PhraseScreen::handle(const Action& a, ScreenContext& ctx)
     }
 }
 
-void PhraseScreen::play(ScreenContext& ctx) { ctx.transport.playPhrase(kPreviewTrack, phrase_); }
+void PhraseScreen::play(ScreenContext& ctx) { ctx.transport.playPhrase(track_, phrase_); }
 
 // --- Drawing ------------------------------------------------------------------------
 
@@ -493,7 +499,7 @@ void PhraseScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     drawInstrumentContext(fb, song, instrumentFor(phrase, row_, lastInstrument_));
 
     fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);
-    drawDecode(fb, song, field_, cur, kPreviewTrack);
+    drawDecode(fb, song, field_, cur, track_);
 }
 
 } // namespace tracker::ui

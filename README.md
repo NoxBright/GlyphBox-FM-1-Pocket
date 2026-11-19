@@ -3,7 +3,7 @@
 An LSDJ‑inspired music tracker for desktop, played with a game controller.
 8 tracks · samples and chip‑style instruments · per‑track effect racks · 320×180 pixel display.
 
-**Status:** pre‑alpha. Milestone M0 (Foundation) complete; M1 (first playable) next. A new project opens on the **Phrase screen** with a built‑in starter kit (kick, snare, hat, bass, lead as instruments 00–04). Write notes with a gamepad or the keyboard and press START to hear the phrase. Song, Chain and Instrument screens arrive in M1.6b/c, save/load in M1.7.
+**Status:** pre‑alpha. Milestone M0 (Foundation) complete; M1 (first playable) next. A new project opens on the **Phrase screen** with a built‑in starter kit (kick, snare, hat, bass, lead as instruments 00–04). Write phrases, put them in chains, arrange chains on the **Song** screen's 8 tracks, and play the whole song — all with a gamepad or the keyboard. The Instrument screen arrives in M1.6c, save/load in M1.7.
 
 ![Phrase screen](docs/images/m1.6a-phrase.png)
 
@@ -53,16 +53,17 @@ The executable is `build/<preset>/app/<Config>/tracker` (`.exe` on Windows).
 
 **Controls** (gamepad: SELECT is also the X button and START also the Y button; keyboard: A = X, B = Z, L = A key, R = S, SELECT = Shift, START = Return):
 
-| On the Phrase screen | |
+| Everywhere | |
 |---|---|
-| D‑pad | move between steps and fields |
-| A | insert the last note / instrument / value used |
-| A + Left/Right, A + Up/Down | change by 1, by 16 (notes: semitone, octave) |
+| D‑pad | move the cursor |
+| A | insert the last value used in that column |
+| A + Left/Right, A + Up/Down | change by 1, by 16 (notes: semitone, octave; transpose: semitone, octave) |
 | B + A | clear the field |
-| B + D‑pad | jump 4 steps, or to the first/last field |
-| L / R | previous / next phrase |
-| START | play this phrase / stop |
-| SELECT + Left/Right | other screens |
+| B + D‑pad | jump (4 steps, or 16 song rows; left/right: first/last column) |
+| L / R | previous / next phrase or chain |
+| SELECT + Right | open what the cursor is on (song cell → chain → phrase) |
+| SELECT + Left | back |
+| START | play / stop: the song from the cursor row (Song), from the chain's row (Chain), or the phrase alone (Phrase) |
 
 The left panel shows which pad buttons are held and the last action.
 
