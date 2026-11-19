@@ -263,14 +263,14 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 
 Write one entry per finished milestone: date, what shipped, scope swaps, what surprised us, items promoted from the backlog.
 
-### M0 — Foundation · 2026-11-19 · **exit criteria met except one: physical controller (see below)**
+### M0 — Foundation · 2026-11-19 · **complete: all exit criteria met**
 
 **Exit criteria, with evidence**
 
 | Criterion | Status | Evidence |
 |---|---|---|
 | Mock Phrase screen in the full layout renders correctly at 4×, 6× and fullscreen | ✅ | Screen captures checked block by block: 0 of 57,600 logical pixels off at 4× windowed and 6× fullscreen (also 5× auto and a letterboxed 1500×820 window in M0.3) |
-| A real controller moves the cursor; SELECT+D‑pad switches screens | ⚠️ keyboard only | Real key events (incl. a 5 ms tap) drove cursor moves, SELECT+Left navigation and START; recorded and replayed identically. **No physical gamepad has been tested yet** |
+| A real controller moves the cursor; SELECT+D‑pad switches screens | ✅ | Checked by hand with a physical gamepad (all buttons in the pad diagnostic, cursor, SELECT+D‑pad, START, A/B chords). Keyboard path also driven by real key events (incl. a 5 ms tap) and replayed identically |
 | START toggles a test tone; 0 underruns in a 10‑minute run | ✅ | 600.1 s soak on the real device (NVIDIA HDMI, 480‑frame buffer): 60,006 callbacks, 0 xruns, 0 real‑time allocations, CPU max 0.6 %. Tone run: 0 xruns |
 | A golden‑screen test passes in CI on both platforms | ✅ | CI run 44450677219: Windows (MSVC) and macOS (Clang), Debug and Release, 10/10 tests each |
 
@@ -290,7 +290,7 @@ Write one entry per finished milestone: date, what shipped, scope swaps, what su
 
 **Backlog review:** re‑read BACKLOG.md; nothing promoted. Every item still belongs after v1 or after M3.
 
-**Open before M1 starts:** test with a physical gamepad (both face layouts if available): every button should light in the left‑panel pad diagnostic, and SELECT+D‑pad, START and A/B chords should behave as on the keyboard.
+**Open items:** none. Worth repeating later with a second pad of the other face layout (Nintendo vs Xbox) when one is at hand.
 
 ---
 
