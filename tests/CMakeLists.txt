@@ -41,8 +41,9 @@ else()
 endif()
 
 # --- Smoke test --------------------------------------------------------------
-# The app must open its window, present a few frames and exit cleanly. The
-# offscreen video driver lets this run without a visible desktop (CI).
+# The app must open its window, present a few frames and exit cleanly. SDL's
+# dummy video and audio drivers let this run without a desktop or sound card
+# (CI). Not "offscreen": on macOS it needs an EGL library that does not exist.
 add_test(NAME app_smoke COMMAND tracker --frames 5 --no-vsync)
 add_test(NAME app_smoke_layout COMMAND tracker --screen layout --frames 5 --no-vsync)
 add_test(NAME app_smoke_song COMMAND tracker --screen song --frames 5 --no-vsync)
@@ -60,4 +61,4 @@ add_test(NAME app_record
 # (the app exits non-zero if any happen).
 add_test(NAME app_tone COMMAND tracker --no-vsync --tone --frames 120)
 set_tests_properties(app_smoke app_smoke_layout app_smoke_song app_screenshot app_replay app_record app_tone
-                     PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=offscreen;SDL_AUDIO_DRIVER=dummy")
+                     PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
