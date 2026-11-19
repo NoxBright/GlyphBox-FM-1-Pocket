@@ -5,6 +5,7 @@
 // line with note-offs, and a lead melody. Changing it changes the reference
 // WAV (tests/audio/demo.wav): regenerate and listen before accepting.
 
+#include "tracker/engine/model/commands.hpp"
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/model/song.hpp"
 #include "tracker/engine/sample/starter_kit.hpp"
@@ -69,6 +70,67 @@ inline std::unique_ptr<engine::model::Song> demoSong()
         put(setSongCell(*s, 0, t, static_cast<std::uint8_t>(t)));
     }
     put(setTempo(*s, 132));
+    return s;
+}
+
+// The M2 fixture: the same kit with the M2 features (commands, a table, a
+// swing groove). Reference: tests/audio/m2_demo.wav.
+inline std::unique_ptr<engine::model::Song> m2DemoSong()
+{
+    using namespace engine::model;
+    auto s = std::make_unique<Song>();
+    auto put = [&](const EditOp& op) { apply(*s, op); };
+    for (const EditOp& op : engine::starterProjectEdits(*s)) {
+        put(op);
+    }
+    auto step = [](int n, int inst, int cmd = kCmdNone, int value = 0, int vol = -1) {
+        PhraseStep p;
+        p.note = static_cast<std::uint8_t>(n);
+        p.instrument = static_cast<std::uint8_t>(inst);
+        p.cmd = static_cast<std::uint8_t>(cmd);
+        p.cmdValue = static_cast<std::uint8_t>(value);
+        if (vol >= 0) {
+            p.volume = static_cast<std::uint8_t>(vol);
+            p.flags = kStepHasVolume;
+        }
+        return p;
+    };
+    // Swing: groove 00 alternates 8 and 4 ticks (66 %).
+    put(setGrooveTicks(*s, 0, 0, 8));
+    put(setGrooveTicks(*s, 0, 1, 4));
+
+    // 00 kick; 01 snare with a retrigger roll; 02 hats by chance.
+    for (int i = 0; i < 16; i += 4) {
+        put(setPhraseStep(*s, 0, i, step(48, 0)));
+    }
+    put(setPhraseStep(*s, 1, 4, step(48, 1)));
+    put(setPhraseStep(*s, 1, 12, step(48, 1, kCmdRetrigger, 0x22)));
+    for (int i = 0; i < 16; ++i) {
+        put(setPhraseStep(*s, 2, i, step(48, 2, kCmdChance, 0xA0, i % 2 == 0 ? 0xB0 : 0x60)));
+    }
+    // 03 bass: glides and a slide down.
+    put(setPhraseStep(*s, 3, 0, step(36, 3)));
+    put(setPhraseStep(*s, 3, 4, step(43, 3, kCmdGlide, 0x20)));
+    put(setPhraseStep(*s, 3, 8, step(39, 3, kCmdGlide, 0x10)));
+    put(setPhraseStep(*s, 3, 12, step(36, 3, kCmdSlideDown, 0x06)));
+    // 04 lead: an arpeggio, then vibrato.
+    put(setPhraseStep(*s, 4, 0, step(60, 4, kCmdArpeggio, 0x37, 0x80)));
+    put(setPhraseStep(*s, 4, 8, step(67, 4, kCmdVibrato, 0x64, 0x80)));
+    PhraseStep off;
+    off.note = kNoteOff;
+    put(setPhraseStep(*s, 4, 14, off));
+    // 05 a lead note running table 00: octave flutter with a fade.
+    put(setPhraseStep(*s, 5, 2, step(72, 4, kCmdTable, 0x00, 0x60)));
+    put(setTableStep(*s, 0, 0, TableStep{0x70, kStepHasVolume, 0, kEmpty, 0, kCmdNone, 0, 0}));
+    put(setTableStep(*s, 0, 1, TableStep{0x50, kStepHasVolume, 12, kEmpty, 0, kCmdNone, 0, 0}));
+    put(setTableStep(*s, 0, 2, TableStep{0x30, kStepHasVolume, 7, kEmpty, 0, kCmdHop, 0x00, 0}));
+
+    for (int c = 0; c < 6; ++c) {
+        put(setChainStep(*s, c, 0, ChainStep{static_cast<std::uint8_t>(c), 0}));
+        put(setSongCell(*s, 0, c, static_cast<std::uint8_t>(c)));
+    }
+    put(setChainStep(*s, 3, 1, ChainStep{3, 5}));
+    put(setTempo(*s, 120));
     return s;
 }
 

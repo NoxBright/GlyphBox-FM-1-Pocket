@@ -8,6 +8,7 @@ add_executable(tracker_unit_tests
     unit/test_input_log.cpp
     unit/test_instrument_project_screens.cpp
     unit/test_layout.cpp
+    unit/test_manual.cpp
     unit/test_mix.cpp
     unit/test_model.cpp
     unit/test_pad_grammar.cpp
@@ -30,6 +31,7 @@ add_executable(tracker_unit_tests
     ${PROJECT_SOURCE_DIR}/cmake/realtime_alloc_guard.cpp)
 target_link_libraries(tracker_unit_tests PRIVATE tracker_session tracker_engine tracker_ui tracker_platform tracker_doctest)
 tracker_set_warnings(tracker_unit_tests)
+target_compile_definitions(tracker_unit_tests PRIVATE TRACKER_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_test(NAME unit COMMAND tracker_unit_tests)
 
 # --- Golden screens ---------------------------------------------------------
@@ -64,6 +66,15 @@ add_test(NAME golden_audio
 set_tests_properties(golden_audio_fixture PROPERTIES FIXTURES_SETUP demo_trk)
 set_tests_properties(golden_audio_render PROPERTIES FIXTURES_REQUIRED demo_trk FIXTURES_SETUP demo_wav)
 set_tests_properties(golden_audio PROPERTIES FIXTURES_REQUIRED demo_wav)
+# The M2 fixture: arpeggio, slides, glide, retrigger, chance, vibrato, a table and a swing groove.
+add_test(NAME golden_audio_m2_fixture COMMAND tracker_golden_audio --write-m2-demo ${TRACKER_AUDIO_OUT}/m2_demo.trk)
+add_test(NAME golden_audio_m2_render
+         COMMAND tracker_render ${TRACKER_AUDIO_OUT}/m2_demo.trk ${TRACKER_AUDIO_OUT}/m2_demo.wav --seconds 4)
+add_test(NAME golden_audio_m2
+         COMMAND tracker_golden_audio --compare ${CMAKE_CURRENT_SOURCE_DIR}/audio/m2_demo.wav ${TRACKER_AUDIO_OUT}/m2_demo.wav)
+set_tests_properties(golden_audio_m2_fixture PROPERTIES FIXTURES_SETUP m2_trk)
+set_tests_properties(golden_audio_m2_render PROPERTIES FIXTURES_REQUIRED m2_trk FIXTURES_SETUP m2_wav)
+set_tests_properties(golden_audio_m2 PROPERTIES FIXTURES_REQUIRED m2_wav)
 # tracker-render reads imported samples from the project's samples/ folder (M2.7).
 add_test(NAME render_samples_fixture
          COMMAND tracker_golden_audio --write-sample-project ${TRACKER_AUDIO_OUT}/sample_project)

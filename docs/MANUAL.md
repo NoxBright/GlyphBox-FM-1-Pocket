@@ -1,0 +1,233 @@
+# Tracker — Manual
+
+*First draft (M2.8). It describes what is built today; features still to come are marked as such.*
+
+Tracker is a music tracker played with a game controller, in the spirit of LSDJ. Everything works with the D‑pad, A, B, SELECT, START and the L/R shoulders. A keyboard works too, as a stand‑in for the controller.
+
+---
+
+## 1. Getting started
+
+Start `tracker`. A new project opens on the **Phrase** screen with a starter kit loaded: instruments 00–04 are KICK, SNARE, HAT, BASS and LEAD, so you can make sound straight away.
+
+1. Press **A** on step 0: a `C-4` with instrument `00` appears.
+2. Hold **A** and press **Left/Right** to change the note by a semitone, or **Up/Down** to change it by an octave.
+3. Press **START** to hear the phrase loop. Press **START** again to stop.
+
+### Controls
+
+| Pad | Keyboard | Notes |
+|---|---|---|
+| D‑pad | Arrow keys | |
+| A | X | |
+| B | Z | |
+| L / R | A / S | shoulders |
+| SELECT | Left or Right Shift | also the **X** face button |
+| START | Return or Space | also the **Y** face button |
+
+On a gamepad, A and B are found by the labels printed on the buttons, so Xbox and Nintendo layouts both feel right. **F11** or **Alt+Enter** toggles fullscreen. **F12** saves a screenshot.
+
+---
+
+## 2. The button grammar
+
+Every screen uses the same combinations.
+
+| Press | Does |
+|---|---|
+| D‑pad | Move the cursor (repeats while held) |
+| A on an empty field | Insert the last value used in that column |
+| A + Left / Right | Change the value by 1 (a note: a semitone) |
+| A + Up / Down | Change the value by a big step (16; a note or transpose: an octave) |
+| B + A | Clear the field |
+| B + D‑pad | Jump: 4 rows up or down (Song: 16); first or last column |
+| B (tap) | While selecting: copy. On the File screen: the folder above |
+| L / R | Previous / next item (phrase, chain, instrument, table, groove) |
+| SELECT + D‑pad | Move to another screen |
+| START | Play / stop what this screen shows |
+| SELECT + START | Play the whole song, from any screen |
+| SELECT + B | Start a selection (press again: select everything) |
+| SELECT + A | Paste |
+| SELECT + L / R | Clone (shallow / deep) |
+| B + L / B + R | Undo / redo |
+
+A held **A + D‑pad** run counts as one change for undo.
+
+---
+
+## 3. Screens
+
+```
+            PROJECT   FILE
+   SONG  →  CHAIN  →  PHRASE  →  INSTRUMENT  →  TABLE
+            GROOVE
+```
+
+**SELECT + Left/Right** moves along the middle row. Moving right *follows the cursor*: a song cell opens its chain, a chain step opens its phrase, and a phrase step opens its instrument. From the Instrument screen you reach the table the phrase step starts. **SELECT + Up/Down** reaches the screens above and below. The mini‑map at the bottom of the left panel shows where you are.
+
+Every screen has a **decode line** at the bottom that explains the field under the cursor in words.
+
+### Song
+256 rows × 8 tracks of chain numbers.
+- A inserts the last chain used. A±1 / ±16 changes it, and B+A clears it.
+- **START** plays the song from the cursor row. A ▶ on each track marks the row it is playing.
+- An empty cell, or the end of the song, sends a track back to the top of its block of filled rows.
+
+### Chain
+16 steps, each a phrase number and a transpose.
+- The transpose is in semitones, shown in hex (`0C` = +12, `FF` = −1). A+Up/Down changes it by an octave.
+- A chain ends at its first empty step.
+- **START** loops this chain on its track.
+
+### Phrase
+16 steps: `NOT IN VL FX CMD`.
+- **NOT:** the note, `OFF` (release), or `---`.
+- **IN:** the instrument. `--` keeps the one already playing.
+- **VL:** volume `00`–`FF`. `--` leaves the volume alone.
+- **FX:** a rack parameter and its value. It is stored now; the effects themselves arrive in M3.
+- **CMD:** a command (see §4).
+- **START** previews this phrase on its track.
+
+### Instrument
+TYPE, NAME, SAMPLE slot, VOLUME, ROOT, FINE, START, END, LOOP, LOOP ST, with a waveform of the sample. The waveform marks start (green), end (red) and loop start (amber).
+- A on `TYPE NONE` makes a Sample instrument.
+- **START** plays the instrument at its root note.
+
+### Table
+16 rows, played **one per tick** while a table runs: `VL TSP FX CMD`.
+- **TSP** shifts the playing note by semitones for that tick; it does not add up over rows. So rows 0 / +4 / +7 with `ZB00` on the last one make an arpeggio.
+- A table starts with `0Zxx` on a phrase step and stops at the next note that doesn't start it again.
+- After row F it loops to row 0, and `ZB x` jumps to row x.
+- **START** plays one note of the current instrument with the table running.
+
+### Project (above Chain)
+- **TEMPO:** 20–999 BPM. **TRANSPOSE:** semitones, for every track.
+- **SLOT 00–99** with **SAVE**, **LOAD** and **NEW**. A second press of A is asked for when work would be lost: saving over another project, or loading or starting new with unsaved changes. `UNSAVED` shows in the title row.
+
+### Groove (below Chain)
+Up to 16 step lengths in ticks (24 ticks = one beat; 6 = a sixteenth note).
+- `00` ends the groove, which then loops and restarts with every phrase.
+- Groove 00 is every track's groove unless `ZG` picks another.
+- **Swing:** set step 0 to `08` and step 1 to `04` (66 %). The screen shows the swing percentage and the length of a phrase.
+
+### File (above Phrase)
+Browse folders and WAV files.
+- A opens a folder or `../`, or **imports** the WAV under the cursor. B goes up one folder.
+- The import goes into the sample slot of the instrument under the Phrase cursor; L/R picks another instrument.
+- An empty instrument becomes a Sample instrument named after the file.
+
+---
+
+## 4. Commands
+
+A CMD cell is a 2‑character code followed by two hex digits. With **xy**, the value is split into two digits; with **xx**, it is one number.
+
+How long an effect lasts:
+- *step*: only the step it is on;
+- *note*: until the next note, or the same command with `00`;
+- *track*: until changed or until playback restarts.
+
+A new note resets the pitch and level left by slides and fades. Level `FF` is full volume; pitch steps are 1/16 of a semitone per tick.
+
+<!-- commands:begin (checked against the code by a test: keep one row per command, in this order) -->
+| Code | Name | Value | Does | Lasts |
+|---|---|---|---|---|
+| 0A | ARPEGGIO | xy | note, +x, +y semitones, one per tick | note |
+| 0C | CUT | xy | level to x/F at tick y (x = 0: release the note) | step |
+| 0D | SLIDE DOWN | xx | pitch down xx/16 semitone per tick | step |
+| 0G | GLIDE | xx | glide to this step's note without restarting it, xx/16 semitone per tick | until reached |
+| 0I | FADE IN | xx | level up xx per tick | step |
+| 0O | FADE OUT | xx | level down xx per tick | step |
+| 0Q | DELAY | xx | play the whole step xx ticks late | step |
+| 0R | RETRIGGER | xy | replay the note every y ticks, level down x/16 each time | step |
+| 0S | SAMPLE START | xx | start xx/256 of the way into the sample (80 = halfway) | note |
+| 0T | TREMOLO | xy | level wobble, speed x, depth y | note |
+| 0U | SLIDE UP | xx | pitch up xx/16 semitone per tick | step |
+| 0V | VIBRATO | xy | pitch wobble, speed x, depth y | note |
+| 0X | KILL | xx | release the note and stop its effects at tick xx | step |
+| 0Y | CHANCE | xx | the note plays with chance xx/FF (FF always, 00 never) | step |
+| 0Z | TABLE | xx | run table xx on this track | note |
+| ZB | HOP | xx | after this step, the next phrase starts at step x | step |
+| ZG | GROOVE | xx | this track uses groove xx from the next step | track |
+| ZT | TEMPO | xx | playback tempo xx BPM (14–FF); the song's tempo is unchanged | track |
+<!-- commands:end -->
+
+Editing a CMD cell: A+Left/Right on the code steps through the codes in the order above (A+Up/Down: 4 at a time). The decode line names the command and spells out its value, for example `CMD 0A37 ARPEGGIO +3 +7`.
+
+Inside a **table**, `ZB x` jumps to row x of the table, `0C` and `0X` act on that tick, and `0Q` and `0Y` do nothing.
+
+The chance command repeats the same way every time a project plays: it uses the project's random seed.
+
+---
+
+## 5. Selecting, copying and cloning
+
+On the Song, Chain, Phrase and Table screens:
+
+1. **SELECT + B** starts a selection at the cursor. Move to stretch it. Press **SELECT + B** again to select everything.
+2. **B** copies it, or **B + A** cuts it (copies, then clears).
+3. Move somewhere else and press **SELECT + A** to paste at the cursor row.
+
+A paste keeps its columns: copied commands land in the CMD column. On the Song screen a paste starts at the cursor's track. Each screen keeps its own clipboard.
+
+**Clone** gives something a copy of its own, so you can change it without changing the original:
+- On the **Song** screen, **SELECT + R** (deep) replaces the chain under the cursor with a new copy, and copies its phrases too. **SELECT + L** (shallow) copies the chain only; its steps still play the same phrases.
+- On the **Chain** screen, **SELECT + L/R** gives the step its own copy of its phrase.
+
+Clones use the first chain or phrase that is empty and not used anywhere.
+
+---
+
+## 6. Undo
+
+**B + L** undoes and **B + R** redoes. One button action is one step, so a paste or a clone undoes in one press. The left panel shows `UNDO`, or `NO UNDO` when there is nothing left to undo. Loading a project or starting a new one clears the history.
+
+---
+
+## 7. Playing
+
+| Where | START plays |
+|---|---|
+| Song | the song from the cursor row |
+| Chain | this chain, looping, on its track |
+| Phrase | this phrase, looping, on its track |
+| Instrument | one note at the instrument's root |
+| Table | one note with the table running |
+| anywhere | **SELECT + START**: the whole song |
+
+The right panel shows the tempo, the note each track is sounding, and the play mode (SONG, CHAIN, PHRASE or TABLE).
+
+---
+
+## 8. Projects and samples
+
+A project is a folder: `slot-NN/project.trk` plus `samples/`. Projects live in your user data folder, and the app prints the path when it starts.
+- **Saving** copies every sample the song uses into `samples/`, so the folder can be moved to another computer.
+- The starter kit's sounds (`KIT:` names) are made by the program and never stored.
+- If a sample is missing when you load, its slot stays silent and a warning tells you which file is missing.
+
+---
+
+## 9. Command line
+
+| Option | |
+|---|---|
+| `--projects DIR` | where project slots are saved |
+| `--samples DIR` | where the File screen opens |
+| `--scale N`, `--fullscreen`, `--no-vsync` | window |
+| `--no-audio` | run without sound |
+| `--record FILE` / `--replay FILE` | record or replay the controller (`--realtime` replays at normal speed) |
+| `--screenshot FILE` / `--final-shot FILE` | save the first / last frame |
+
+**Headless rendering:** `tracker-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]` plays a saved project and writes a WAV, without a window.
+
+---
+
+## Not yet
+
+These are planned but not built yet:
+- rack effects for the FX column, and the Rack and Mixer screens (M3);
+- other instrument types (M3/M4);
+- an instrument table that every note starts;
+- auditioning a file before importing it;
+- typing names.

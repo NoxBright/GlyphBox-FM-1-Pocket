@@ -190,7 +190,7 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 | M2.5 | Undo/redo built on edit ops — done (B+L / B+R; exit test: 100 random sequences) | M |
 | M2.6 | Decode line for CMD cells; play modes (song / chain / phrase preview) — done | S |
 | M2.7 | File browser + sample import — done (projects stay in numbered slots) | M |
-| M2.8 | `docs/MANUAL.md` first draft: screens, grammar, command table | S |
+| M2.8 | `docs/MANUAL.md` first draft: screens, grammar, command table — done (a test checks its command table) | S |
 
 **Exit criteria**
 - A demo song using arpeggios, slides, retriggers, a table and a swing groove.
@@ -337,6 +337,54 @@ All of M1.1–M1.8 is merged and CI is green on both platforms. Two exit criteri
 1. Make a 1‑minute song on all 8 tracks with the controller only. Save it, quit, reopen, load it and play it. Report anything awkward.
 2. Run a live‑editing soak on the real audio device, with sound, for 30 minutes.
 3. Then add that song as a second golden‑audio reference.
+
+### M2 — Expressive · 2026-11-20 · **complete: all exit criteria met by automated evidence; play‑testing by hand still to do**
+
+**Exit criteria, with evidence**
+
+| Criterion | Status | Evidence |
+|---|---|---|
+| A demo song using arpeggios, slides, retriggers, a table and a swing groove | ✅ (made in code) | `m2DemoSong()` (`tests/audio/demo_song.hpp`) uses `0A`, `0V`, `0D`, `0G`, `0R`, `0Y`, table 00 (`0Z`, rows with volume, transpose and `ZB`) and groove 00 = 08/04 (66 % swing). It is written as a `.trk`, rendered by `tracker-render` and compared with `tests/audio/m2_demo.wav`; bit‑exact on Windows. The reference was checked objectively (rhythmic envelope, no clipping) but **not listened to**, and the song was not made by hand with a controller |
+| 100 random edit+undo sequences leave the song byte‑identical | ✅ | `test_undo.cpp`: 100 seeds × 300 shell actions (edits, selections, pastes, clones, screen changes, undo/redo mixed in); undoing everything returns the song byte for byte |
+| The command table in MANUAL matches the code (checked by a test that reads both) | ✅ | `test_manual.cpp` parses the table between the `commands:begin/end` markers in `docs/MANUAL.md` and checks every code, name and value kind against `kCommands`, in order; a deliberately broken row makes it fail |
+
+**Shipped:**
+- **M2.1:** the CMD column and an 18‑command table, carried out tick by tick in the sequencer (decision 0019).
+- **M2.2:** tables and the Table screen (0020).
+- **M2.3:** the Groove screen (0021).
+- **M2.4:** selection, copy, cut, paste, and deep/shallow clone (0022).
+- **M2.5:** grouped undo/redo (0023).
+- **M2.6:** play modes: chain loop, SELECT+START for the song, the mode in the panel (0024).
+- **M2.7:** the File screen, WAV import, and samples saved with the project (0025).
+- **M2.8:** `docs/MANUAL.md`.
+- **Test counts:** 171 → 216 unit test cases, 11 → 17 golden screens, 1 → 3 golden‑audio and render pipelines.
+
+**Scope swaps and additions**
+- The CMD decode line (listed for M2.6) was built with the command table in M2.1.
+- Projects stay in numbered slots; the File screen browses samples only (decision 0025).
+- Moved to the backlog:
+  - an instrument table started by every note;
+  - groove‑paced tables;
+  - auditioning a file before import;
+  - FLAC;
+  - text entry for names;
+  - transposing a selection with A+D‑pad.
+- Added, not planned:
+  - `0Y` chance and `0S` sample start in the command table, because they cost little in the per‑tick design;
+  - per‑track grooves through `ZG`.
+
+**What surprised us**
+- Undo needed one rule above everything else: sample audio must *follow the slot names*, not be loaded beside them. Once the session derived audio from names each frame, undoing an import "just worked".
+- The golden‑screen harness kept the starter project's setup edits in the undo history, so its first golden of undo showed the wrong thing; it now starts with an empty history, like the app.
+- A new engine reported note C‑0 on every track until its first audio block (seen with `--no-audio`); fixed.
+- Because commands are resolved in the sequencer, songs without commands kept rendering bit‑identically through every change (the M1 golden audio never moved).
+
+**Backlog review:** six items added (above); nothing promoted.
+
+**Open items (for the user):**
+1. Play with the M2 features on a controller: commands, a table, a swing groove, selection and clone, undo, and a WAV import. Report anything awkward; the controls are cheap to change now.
+2. Listen to `tests/audio/demo.wav` and `tests/audio/m2_demo.wav`.
+3. The M1 open items above still stand.
 
 ---
 

@@ -11,6 +11,7 @@ An LSDJ‑inspired music tracker for desktop, played with a game controller.
 
 | Read this | For |
 |---|---|
+| [docs/MANUAL.md](docs/MANUAL.md) | How to use Tracker: controls, screens, commands |
 | [DESIGN.md](DESIGN.md) | What we're building, and the rules it must follow |
 | [PLAN.md](PLAN.md) | v1 scope, milestones, Definition of Done, how decisions are made |
 | [BACKLOG.md](BACKLOG.md) | Ideas parked for later |
