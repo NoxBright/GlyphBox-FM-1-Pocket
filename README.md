@@ -51,7 +51,7 @@ ctest --preset ninja-debug
 
 The executable is `build/<preset>/app/<Config>/tracker` (`.exe` on Windows).
 
-**Controls** (gamepad, or keyboard: A = X, B = Z, L = A key, R = S, SELECT = Shift, START = Return):
+**Controls** (gamepad: SELECT is also the X button and START also the Y button; keyboard: A = X, B = Z, L = A key, R = S, SELECT = Shift, START = Return):
 
 | On the Phrase screen | |
 |---|---|

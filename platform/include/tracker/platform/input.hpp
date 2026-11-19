@@ -35,10 +35,17 @@ struct InputConfig {
 
 // Defaults: arrows = D-pad, X = A, Z = B, A = L, S = R,
 // Left/Right Shift = SELECT, Return/Space = START.
+// Gamepads: D-pad (and left stick), A/B by label, Back = SELECT, Start = START,
+// shoulders = L/R, and the face buttons labelled Y = START and X = SELECT.
 InputConfig defaultInputConfig();
 
 // True if the pad's east button should act as A. Pure, for testing.
 bool eastIsA(FaceLayout layout, bool eastLabelledA) noexcept;
+
+// True if the pad's north button is its Y (Xbox: Y on top, X on the left;
+// Nintendo: X on top, Y on the left). Y doubles as START and X as SELECT,
+// so either the face buttons or Start/Back reach those commands. Pure, for testing.
+bool northIsY(FaceLayout layout, bool northLabelledY) noexcept;
 
 class Input {
 public:

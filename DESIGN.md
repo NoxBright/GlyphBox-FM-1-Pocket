@@ -131,10 +131,11 @@ Physical sources (gamepad via SDL3 Gamepad API, keyboard, later MIDI controller)
 |---|---|---|
 | D‑pad | D‑pad, left stick (with hysteresis) | Arrow keys |
 | A / B | Face buttons, see below | X / Z |
-| SELECT / START | Back (View) / Start (Menu) | Left or Right Shift / Return or Space |
+| SELECT / START | Back (View) / Start (Menu), **and also the face buttons labelled X / Y** | Left or Right Shift / Return or Space |
 | L / R | Shoulder buttons | A / S |
 
-- **Face layout** is a mapping option, not code: `ByLabel` (default: whichever button the pad's own label says is A), `Xbox` (south = A), `Nintendo` (east = A).
+- **Face layout** is a mapping option, not code: `ByLabel` (default: whichever button the pad's own label says is A), `Xbox` (south = A), `Nintendo` (east = A). The same rule finds **Y** (START) and **X** (SELECT): on Xbox‑style pads Y is on top and X on the left, on Nintendo‑style pads the other way round.
+- **Two ways to SELECT and START:** the face buttons X and Y are right under the thumb that presses A and B, while Back/Start are often small and far away. Both work everywhere; nothing is lost on a pad without one pair.
 - Keyboard bindings are SDL scancode names, i.e. positions, so AZERTY and other layouts get the same physical arrangement. A bindings file arrives with the Settings screen (M4.6).
 - **No lost taps:** the held state is sampled once per frame, and key/button *press events* between two frames are latched and added to the next sample, so a tap shorter than a frame still reaches the grammar.
 

@@ -27,6 +27,16 @@ InputConfig defaultInputConfig()
     return c;
 }
 
+bool northIsY(FaceLayout layout, bool northLabelledY) noexcept
+{
+    switch (layout) {
+    case FaceLayout::Xbox: return true;
+    case FaceLayout::Nintendo: return false;
+    case FaceLayout::ByLabel: return northLabelledY;
+    }
+    return true;
+}
+
 bool eastIsA(FaceLayout layout, bool eastLabelledA) noexcept
 {
     switch (layout) {
@@ -76,6 +86,14 @@ PadBits gamepadButtonBit(SDL_Gamepad* pad, SDL_GamepadButton b, FaceLayout layou
         const bool isEast = b == SDL_GAMEPAD_BUTTON_EAST;
         return padBit(isEast == eastIsA(layout, eastLabelledA) ? PadButton::A : PadButton::B);
     }
+    case SDL_GAMEPAD_BUTTON_NORTH:
+    case SDL_GAMEPAD_BUTTON_WEST: {
+        // Y doubles as START, X as SELECT, by the label printed on the pad.
+        const bool northLabelledY =
+            SDL_GetGamepadButtonLabel(pad, SDL_GAMEPAD_BUTTON_NORTH) == SDL_GAMEPAD_BUTTON_LABEL_Y;
+        const bool isNorth = b == SDL_GAMEPAD_BUTTON_NORTH;
+        return padBit(isNorth == northIsY(layout, northLabelledY) ? PadButton::Start : PadButton::Select);
+    }
     default: return 0;
     }
 }
@@ -84,7 +102,7 @@ constexpr SDL_GamepadButton kMappedButtons[] = {
     SDL_GAMEPAD_BUTTON_DPAD_UP,       SDL_GAMEPAD_BUTTON_DPAD_DOWN,      SDL_GAMEPAD_BUTTON_DPAD_LEFT,
     SDL_GAMEPAD_BUTTON_DPAD_RIGHT,    SDL_GAMEPAD_BUTTON_BACK,           SDL_GAMEPAD_BUTTON_START,
     SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_GAMEPAD_BUTTON_SOUTH,
-    SDL_GAMEPAD_BUTTON_EAST,
+    SDL_GAMEPAD_BUTTON_EAST,          SDL_GAMEPAD_BUTTON_NORTH,          SDL_GAMEPAD_BUTTON_WEST,
 };
 
 } // namespace

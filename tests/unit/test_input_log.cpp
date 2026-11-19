@@ -118,6 +118,15 @@ TEST_CASE("face layout decides which button is A")
     CHECK_FALSE(platform::eastIsA(FaceLayout::ByLabel, false));
 }
 
+TEST_CASE("Y doubles as START and X as SELECT, by label")
+{
+    using platform::FaceLayout;
+    CHECK(platform::northIsY(FaceLayout::Xbox, false));      // Xbox: Y on top
+    CHECK_FALSE(platform::northIsY(FaceLayout::Nintendo, true)); // Nintendo: X on top
+    CHECK(platform::northIsY(FaceLayout::ByLabel, true));
+    CHECK_FALSE(platform::northIsY(FaceLayout::ByLabel, false));
+}
+
 TEST_CASE("default keyboard bindings cover every pad button")
 {
     const platform::InputConfig c = platform::defaultInputConfig();
