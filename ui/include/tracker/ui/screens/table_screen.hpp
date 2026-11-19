@@ -14,6 +14,7 @@
 // Reached with SELECT + Right from the Instrument screen; it opens the table of
 // the phrase step the cursor was on, if that step has 0Z.
 
+#include "tracker/ui/screens/selection.hpp"
 #include "tracker/ui/shell/screen.hpp"
 
 #include <cstdint>
@@ -28,6 +29,7 @@ public:
     void draw(Framebuffer& fb, const ScreenContext& ctx) const override;
     void play(ScreenContext& ctx) override;
     int currentTrack() const override { return track_; }
+    void leave() override { sel_.end(); }
 
     int table() const noexcept { return table_; }
     int row() const noexcept { return row_; }
@@ -53,6 +55,9 @@ private:
     std::uint8_t lastFxValue_ = 0x00;
     std::uint8_t lastCmd_ = 0x01;
     std::uint8_t lastCmdValue_ = 0x00;
+
+    Selection sel_;
+    Clipboard<engine::model::TableStep> clip_;
 };
 
 } // namespace tracker::ui

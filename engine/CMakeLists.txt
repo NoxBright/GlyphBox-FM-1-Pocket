@@ -7,6 +7,7 @@ add_library(tracker_engine STATIC
     src/render/offline.cpp
     src/engine.cpp
     src/model/edit.cpp
+    src/model/queries.cpp
     src/sample/sample_data.cpp
     src/sample/sample_library.cpp
     src/sample/sample_params.cpp

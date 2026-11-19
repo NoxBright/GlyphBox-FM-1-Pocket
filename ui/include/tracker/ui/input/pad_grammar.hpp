@@ -12,6 +12,8 @@
 //   A press            Confirm         (not while B or SELECT is held)
 //   B + A, A + B       Cut             (either order)
 //   SELECT + B         SelectionStart
+//   SELECT + A         Paste
+//   SELECT + L / R     Clone (dir Left = shallow, Right = deep), once per press
 //   B tap              Back            (on release, only if B was not part of a chord)
 //   START press        PlayStop
 //   L / R              PrevItem / NextItem (repeat)
@@ -38,11 +40,13 @@ enum class ActionType : std::uint8_t {
     PlayStop,
     PrevItem,
     NextItem,
+    Paste,
+    Clone,
 };
 
 struct Action {
     ActionType type = ActionType::Move;
-    Direction dir = Direction::Up; // meaningful for Move, ValueChange, PageJump, NavScreen
+    Direction dir = Direction::Up; // meaningful for Move, ValueChange, PageJump, NavScreen, Clone
     constexpr bool operator==(const Action&) const = default;
 };
 

@@ -15,6 +15,7 @@
 //                  opened from on the Chain screen, track 1 by default
 // Every change is an edit op through the document.
 
+#include "tracker/ui/screens/selection.hpp"
 #include "tracker/ui/shell/screen.hpp"
 
 #include <cstdint>
@@ -29,8 +30,10 @@ public:
     void draw(Framebuffer& fb, const ScreenContext& ctx) const override;
     void play(ScreenContext& ctx) override;
     int currentTrack() const override { return track_; }
+    void leave() override { sel_.end(); }
 
     int phrase() const noexcept { return phrase_; }
+    const Selection& selection() const noexcept { return sel_; }
     int row() const noexcept { return row_; }
     int field() const noexcept { return field_; }
     void setPhrase(int phrase) noexcept;
@@ -64,6 +67,9 @@ private:
     std::uint8_t lastFxValue_ = 0x00;
     std::uint8_t lastCmd_ = 0x01;
     std::uint8_t lastCmdValue_ = 0x00;
+
+    Selection sel_;
+    Clipboard<engine::model::PhraseStep> clip_;
 };
 
 } // namespace tracker::ui

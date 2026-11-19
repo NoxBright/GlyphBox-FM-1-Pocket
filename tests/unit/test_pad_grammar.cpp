@@ -179,3 +179,21 @@ TEST_CASE("the same input always gives the same actions")
     };
     CHECK(record() == record());
 }
+
+TEST_CASE("SELECT + A pastes; SELECT + L/R clone once per press (M2.4)")
+{
+    PadGrammar g;
+    g.update(bits({PadButton::Select}));
+    CHECK(toVector(g.update(bits({PadButton::Select, PadButton::A}))) == std::vector<Action>{{ActionType::Paste}});
+    g.update(bits({PadButton::Select}));
+    CHECK(toVector(g.update(bits({PadButton::Select, PadButton::R}))) ==
+          std::vector<Action>{{ActionType::Clone, Direction::Right}});
+    for (int i = 0; i < 30; ++i) {
+        CHECK(g.update(bits({PadButton::Select, PadButton::R})).empty()); // no repeat
+    }
+    g.update(bits({PadButton::Select}));
+    CHECK(toVector(g.update(bits({PadButton::Select, PadButton::L}))) ==
+          std::vector<Action>{{ActionType::Clone, Direction::Left}});
+    g.update(0);
+    CHECK(toVector(g.update(bits({PadButton::A}))) == std::vector<Action>{{ActionType::Confirm}});
+}

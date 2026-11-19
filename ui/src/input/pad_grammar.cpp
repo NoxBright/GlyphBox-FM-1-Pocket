@@ -69,7 +69,9 @@ ActionList PadGrammar::update(PadBits held) noexcept
     } else if (bPressed && sel) {
         out.push({ActionType::SelectionStart});
         bChorded_ = true;
-    } else if (aPressed && !sel) {
+    } else if (aPressed && sel) {
+        out.push({ActionType::Paste});
+    } else if (aPressed) {
         out.push({ActionType::Confirm});
     }
 
@@ -98,12 +100,21 @@ ActionList PadGrammar::update(PadBits held) noexcept
         }
     }
 
-    // Shoulders.
-    if (isHeld(held, PadButton::L) && repeatTick(PadButton::L)) {
-        out.push({ActionType::PrevItem});
-    }
-    if (isHeld(held, PadButton::R) && repeatTick(PadButton::R)) {
-        out.push({ActionType::NextItem});
+    // Shoulders: previous / next item, or with SELECT a clone (once per press).
+    if (sel) {
+        if (isHeld(pressed, PadButton::L)) {
+            out.push({ActionType::Clone, Direction::Left});
+        }
+        if (isHeld(pressed, PadButton::R)) {
+            out.push({ActionType::Clone, Direction::Right});
+        }
+    } else {
+        if (isHeld(held, PadButton::L) && repeatTick(PadButton::L)) {
+            out.push({ActionType::PrevItem});
+        }
+        if (isHeld(held, PadButton::R) && repeatTick(PadButton::R)) {
+            out.push({ActionType::NextItem});
+        }
     }
 
     // B tap: Back on release, unless B took part in a chord.
@@ -129,6 +140,8 @@ std::string_view actionShortName(ActionType type) noexcept
     case ActionType::PlayStop: return "PLAY";
     case ActionType::PrevItem: return "PREV";
     case ActionType::NextItem: return "NEXT";
+    case ActionType::Paste: return "PASTE";
+    case ActionType::Clone: return "CLONE";
     }
     return "?";
 }

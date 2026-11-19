@@ -41,6 +41,10 @@ AppShell::AppShell()
 
 void AppShell::setScreen(int id) noexcept
 {
+    const int next = (id == Project || id == Groove) ? id : std::clamp(id, 0, ScreenCount - 1);
+    if (next != current_) {
+        active().leave();
+    }
     current_ = (id == Project || id == Groove) ? id : std::clamp(id, 0, ScreenCount - 1);
 }
 

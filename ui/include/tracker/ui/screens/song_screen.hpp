@@ -11,6 +11,7 @@
 //   START          play the song from the cursor row (or stop)
 //   SELECT + Right open the chain under the cursor
 
+#include "tracker/ui/screens/selection.hpp"
 #include "tracker/ui/shell/screen.hpp"
 
 #include <cstdint>
@@ -25,8 +26,10 @@ public:
     void draw(Framebuffer& fb, const ScreenContext& ctx) const override;
     void play(ScreenContext& ctx) override;
     int currentTrack() const override { return track_; }
+    void leave() override { sel_.end(); }
 
     int row() const noexcept { return row_; }
+    const Selection& selection() const noexcept { return sel_; }
     int track() const noexcept { return track_; }
     int top() const noexcept { return top_; }
 
@@ -36,11 +39,16 @@ public:
 private:
     void setRow(int row) noexcept;
     void commit(ScreenContext& ctx, std::uint8_t chain);
+    void paste(ScreenContext& ctx);
+    void clone(ScreenContext& ctx, bool deep);
 
     int row_ = 0;
     int track_ = 0;
     int top_ = 0; // first visible row
     std::uint8_t lastChain_ = 0x00;
+
+    Selection sel_;
+    Clipboard<engine::model::SongRow> clip_;
 };
 
 } // namespace tracker::ui

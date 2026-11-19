@@ -1,0 +1,231 @@
+// M2.4: selection, copy, cut, paste and clone on the grid screens.
+
+#include "tracker/engine/document.hpp"
+#include "tracker/engine/model/commands.hpp"
+#include "tracker/engine/model/edit.hpp"
+#include "tracker/engine/model/queries.hpp"
+#include "tracker/engine/sample/starter_kit.hpp"
+#include "tracker/ui/framebuffer.hpp"
+#include "tracker/ui/shell/app_shell.hpp"
+
+#include <doctest.h>
+
+#include <memory>
+#include <vector>
+
+using namespace tracker;
+using namespace tracker::ui;
+using namespace tracker::engine::model;
+
+namespace {
+
+struct NullTransport : Transport {
+    void playSong(int) override {}
+    void playPhrase(int, int) override {}
+    void stop() override {}
+};
+
+struct Rig {
+    engine::Document doc;
+    NullTransport transport;
+    Telemetry telemetry;
+    ScreenContext ctx{doc, transport, telemetry};
+    AppShell shell;
+    Framebuffer fb;
+
+    explicit Rig(int screen)
+    {
+        for (const EditOp& op : engine::starterProjectEdits(doc.song())) {
+            REQUIRE(doc.edit(op));
+        }
+        shell.setScreen(screen);
+    }
+    void act(ActionType type, Direction dir = Direction::Up, int times = 1)
+    {
+        for (int i = 0; i < times; ++i) {
+            ActionList l;
+            l.push({type, dir});
+            shell.update(l, 0, ctx);
+            shell.draw(fb, ctx); // every state must draw
+        }
+    }
+    void move(Direction d, int times = 1) { act(ActionType::Move, d, times); }
+    const PhraseStep& step(int phrase, int row) const
+    {
+        return doc.song().phrases[static_cast<std::size_t>(phrase)].steps[static_cast<std::size_t>(row)];
+    }
+    void put(int phrase, int row, int note, int cmd = kCmdNone, int value = 0)
+    {
+        PhraseStep s;
+        s.note = static_cast<std::uint8_t>(note);
+        s.instrument = 0x01;
+        s.cmd = static_cast<std::uint8_t>(cmd);
+        s.cmdValue = static_cast<std::uint8_t>(value);
+        REQUIRE(doc.edit(setPhraseStep(doc.song(), phrase, row, s)));
+    }
+};
+
+} // namespace
+
+TEST_CASE("free chains and phrases are unreferenced and empty")
+{
+    auto s = std::make_unique<Song>();
+    CHECK(firstFreeChain(*s) == 0);
+    s->rows[3].chain[2] = 0x00; // referenced, though empty
+    CHECK(chainUsed(*s, 0));
+    CHECK(firstFreeChain(*s) == 1);
+    s->chains[1].steps[0].phrase = 0x00; // holds something, and references phrase 00
+    CHECK(firstFreeChain(*s) == 2);
+    CHECK(phraseUsed(*s, 0));
+    CHECK(firstFreePhrase(*s) == 1);
+    const int taken[] = {1, 2};
+    CHECK(firstFreePhrase(*s, taken) == 3);
+}
+
+TEST_CASE("phrase: copy a column block and paste it lower; other columns stay")
+{
+    Rig r(AppShell::Phrase);
+    for (int i = 0; i < 4; ++i) {
+        r.put(0, i, 48 + i, kCmdArpeggio, 0x37);
+    }
+    r.put(0, 9, 60); // keeps its instrument, gets a new note
+    r.act(ActionType::SelectionStart);
+    CHECK(r.shell.phraseScreen().selection().active);
+    r.move(Direction::Down, 3);
+    r.act(ActionType::Back); // copy: rows 0-3, note column only
+    CHECK_FALSE(r.shell.phraseScreen().selection().active);
+    CHECK(r.shell.phraseScreen().selection().status == "COPIED 4 ROWS");
+
+    r.move(Direction::Down, 5); // row 8
+    r.act(ActionType::Paste);
+    CHECK(r.step(0, 8).note == 48);
+    CHECK(r.step(0, 11).note == 51);
+    CHECK(r.step(0, 8).instrument == kEmpty); // only the note column was copied
+    CHECK(r.step(0, 8).cmd == kCmdNone);
+    CHECK(r.step(0, 9).instrument == 0x01);
+    CHECK(r.shell.phraseScreen().selection().status == "PASTED 4 ROWS");
+
+    r.move(Direction::Down, 6); // row 14: only 2 rows fit
+    r.act(ActionType::Paste);
+    CHECK(r.step(0, 15).note == 49);
+    CHECK(r.shell.phraseScreen().selection().status == "PASTED 2 ROWS");
+}
+
+TEST_CASE("phrase: cut clears the block; SELECT+B twice takes everything; leaving ends a selection")
+{
+    Rig r(AppShell::Phrase);
+    r.put(0, 0, 48, kCmdArpeggio, 0x37);
+    r.put(0, 1, 50, kCmdArpeggio, 0x47);
+    r.act(ActionType::PageJump, Direction::Right); // CMD value
+    r.act(ActionType::SelectionStart);
+    r.move(Direction::Left); // the CMD code: same group
+    r.move(Direction::Down);
+    r.act(ActionType::Cut);
+    CHECK(r.step(0, 0).cmd == kCmdNone);
+    CHECK(r.step(0, 1).cmd == kCmdNone);
+    CHECK(r.step(0, 0).note == 48);
+
+    r.act(ActionType::SelectionStart);
+    r.act(ActionType::SelectionStart); // everything
+    r.act(ActionType::Back);
+    r.act(ActionType::NextItem); // phrase 01
+    r.act(ActionType::PageJump, Direction::Up); // row 0: a paste starts at the cursor row
+    r.act(ActionType::Paste);
+    CHECK(r.doc.song().phrases[1] == r.doc.song().phrases[0]);
+
+    r.act(ActionType::SelectionStart);
+    r.act(ActionType::NavScreen, Direction::Left);
+    r.act(ActionType::NavScreen, Direction::Right);
+    CHECK_FALSE(r.shell.phraseScreen().selection().active);
+
+    r.act(ActionType::SelectionStart);
+    const auto before = r.doc.editsMade();
+    r.act(ActionType::Confirm); // ends the selection, edits nothing
+    CHECK_FALSE(r.shell.phraseScreen().selection().active);
+    CHECK(r.doc.editsMade() == before);
+}
+
+TEST_CASE("chain: clone gives the step its own copy of the phrase")
+{
+    Rig r(AppShell::Chain);
+    r.put(0, 0, 48);
+    REQUIRE(r.doc.edit(setChainStep(r.doc.song(), 0, 0, ChainStep{0x00, 3})));
+    REQUIRE(r.doc.edit(setChainStep(r.doc.song(), 0, 1, ChainStep{0x00, 0})));
+    r.act(ActionType::Clone, Direction::Right);
+    const Chain& c = r.doc.song().chains[0];
+    CHECK(c.steps[0].phrase == 0x01);
+    CHECK(c.steps[0].transpose == 3);
+    CHECK(c.steps[1].phrase == 0x00);
+    CHECK(r.doc.song().phrases[1] == r.doc.song().phrases[0]);
+    CHECK(r.shell.chainScreen().selection().status == "PHRASE 00 CLONED TO 01");
+
+    // Copy both steps' transposes and paste them on rows 4-5.
+    r.move(Direction::Right);
+    r.act(ActionType::SelectionStart);
+    r.move(Direction::Down);
+    r.act(ActionType::Back);
+    r.move(Direction::Down, 3);
+    r.act(ActionType::Paste);
+    CHECK(c.steps[4].transpose == 3);
+    CHECK(c.steps[4].phrase == kEmpty);
+}
+
+TEST_CASE("song: blocks paste from the cursor track; deep and shallow clones")
+{
+    Rig r(AppShell::Song);
+    REQUIRE(r.doc.edit(setSongCell(r.doc.song(), 0, 0, 0x00)));
+    REQUIRE(r.doc.edit(setSongCell(r.doc.song(), 0, 1, 0x01)));
+    REQUIRE(r.doc.edit(setSongCell(r.doc.song(), 1, 0, 0x02)));
+    r.act(ActionType::SelectionStart);
+    r.move(Direction::Right);
+    r.move(Direction::Down);
+    r.act(ActionType::Back);     // rows 0-1, tracks 1-2
+    r.move(Direction::Right, 3); // track 5
+    r.move(Direction::Down, 3);  // row 4
+    r.act(ActionType::Paste);
+    auto cell = [&](int row, int t) {
+        return r.doc.song().rows[static_cast<std::size_t>(row)].chain[static_cast<std::size_t>(t)];
+    };
+    CHECK(cell(4, 4) == 0x00);
+    CHECK(cell(4, 5) == 0x01);
+    CHECK(cell(5, 4) == 0x02);
+    CHECK(cell(5, 5) == kEmpty);
+
+    // Chain 00 plays phrase 00 twice and phrase 01 once.
+    r.put(0, 0, 48);
+    r.put(1, 0, 50);
+    REQUIRE(r.doc.edit(setChainStep(r.doc.song(), 0, 0, ChainStep{0x00, 0})));
+    REQUIRE(r.doc.edit(setChainStep(r.doc.song(), 0, 1, ChainStep{0x01, 0})));
+    REQUIRE(r.doc.edit(setChainStep(r.doc.song(), 0, 2, ChainStep{0x00, 5})));
+
+    Rig d(AppShell::Song);
+    d.doc.replaceSong(r.doc.song());
+    d.act(ActionType::Clone, Direction::Right); // deep, on row 0 track 1 (chain 00)
+    const std::uint8_t nc = d.doc.song().rows[0].chain[0];
+    CHECK(nc == 0x03); // 00-02 are in use
+    const Chain& c = d.doc.song().chains[nc];
+    CHECK(c.steps[0].phrase == c.steps[2].phrase); // one source phrase, one copy
+    CHECK(c.steps[0].phrase != 0x00);
+    CHECK(c.steps[1].phrase != 0x01);
+    CHECK(c.steps[2].transpose == 5);
+    CHECK(d.doc.song().phrases[c.steps[0].phrase] == d.doc.song().phrases[0]);
+    CHECK(d.doc.song().phrases[c.steps[1].phrase] == d.doc.song().phrases[1]);
+
+    Rig s(AppShell::Song);
+    s.doc.replaceSong(r.doc.song());
+    s.act(ActionType::Clone, Direction::Left); // shallow
+    CHECK(s.doc.song().rows[0].chain[0] == 0x03);
+    CHECK(s.doc.song().chains[3] == s.doc.song().chains[0]);
+}
+
+TEST_CASE("table: copy every row and paste into another table")
+{
+    Rig r(AppShell::Table);
+    REQUIRE(r.doc.edit(setTableStep(r.doc.song(), 0, 0, TableStep{0x80, kStepHasVolume, 7, kEmpty, 0, kCmdNone, 0, 0})));
+    r.act(ActionType::SelectionStart);
+    r.act(ActionType::SelectionStart);
+    r.act(ActionType::Back);
+    r.act(ActionType::NextItem);
+    r.act(ActionType::Paste);
+    CHECK(r.doc.song().tables[1] == r.doc.song().tables[0]);
+}

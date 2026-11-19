@@ -147,7 +147,9 @@ Physical sources (gamepad via SDL3 Gamepad API, keyboard, later MIDI controller)
 | A | Insert / confirm (tap); A+D‑pad = change value (L/R ±1, U/D ±big step) |
 | B | Back / cancel; B+A = cut/delete; B+D‑pad = page jump |
 | SELECT + D‑pad | Move between screens (the screen map) |
-| SELECT + B | Start selection; then B = copy, A = paste |
+| SELECT + B | Start selection (again: everything); the D‑pad stretches it; then B = copy, B+A = cut |
+| SELECT + A | Paste the copied block at the cursor row |
+| SELECT + L / R | Clone shallow / deep (Song: a chain, deep also its phrases; Chain: a phrase) |
 | START | Play / stop (context: song vs. chain vs. phrase) |
 | L / R | Reserved modifiers (DEFAULT: L = previous item in pool, R = next item in pool). Must never be *required* for a core action, so an SNES/GB‑style pad still works fully |
 
@@ -199,6 +201,8 @@ Screens are arranged on a 2D grid; SELECT+D‑pad moves between neighbours.
 - **START everywhere** now stops when anything is sounding (playback *or* a ringing preview), and otherwise asks the current screen what to play. Stop releases every voice, previews included.
 
 - **Groove** (SELECT+Down from Chain, SELECT+Up back; the mini‑map lights `G`): the 16 step lengths of a groove in ticks, 1–32, with a bar per step (one pixel per tick). 00 ends the groove, which loops and restarts with each phrase. A on 00 inserts the last length; A±1 / ±4; B+A sets 00; L/R change groove. The panel shows swing (2‑step grooves) and the phrase length in ticks and ms (M2.3, decision 0021).
+
+**Selection, copy, paste, clone — as built (M2.4, decision 0022).** On Song, Chain, Phrase and Table screens a selection is rows × column groups (Phrase: note, instrument, volume, FX, CMD; Song: tracks), drawn in the Selection colour. A paste starts at the cursor row and keeps its columns (Song: starts at the cursor track); each screen has its own clipboard. Clone uses the first chain/phrase that nothing references and that is empty; if none is left, nothing changes and the decode line says so.
 
 **Starter kit (M1.6a, decision 0016).** Every new project gets five sounds generated in code (`engine/sample/starter_kit.*`): KICK, SNARE, HAT, BASS (loops, root C‑3) and LEAD (loops, root C‑4) in sample slots 00–04, with Sample instruments 00–04 playing them. The looping tones are whole numbers of waveform cycles long, so their loops are seamless. Slots are named `KIT:<NAME>`; save/load (M1.7) regenerates them from the name instead of storing audio.
 

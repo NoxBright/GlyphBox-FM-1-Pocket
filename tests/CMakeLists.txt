@@ -18,6 +18,7 @@ add_executable(tracker_unit_tests
     unit/test_render.cpp
     unit/test_save_load.cpp
     unit/test_sample.cpp
+    unit/test_selection.cpp
     unit/test_sequencer.cpp
     unit/test_song_chain_screens.cpp
     unit/test_spsc_queue.cpp

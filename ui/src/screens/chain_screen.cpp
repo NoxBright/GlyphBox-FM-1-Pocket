@@ -1,12 +1,14 @@
 #include "tracker/ui/screens/chain_screen.hpp"
 
 #include "tracker/engine/model/edit.hpp"
+#include "tracker/engine/model/queries.hpp"
 #include "tracker/ui/layout.hpp"
 #include "tracker/ui/screens/screen_util.hpp"
 #include "tracker/ui/text.hpp"
 
 #include <algorithm>
 #include <cstdio>
+#include <string>
 
 namespace tracker::ui {
 
@@ -32,6 +34,19 @@ int notesInPhrase(const engine::model::Phrase& p) noexcept
     return n;
 }
 
+// Selection groups: phrase, transpose.
+constexpr int kGroupCount = 2;
+constexpr int kGroupFrom[kGroupCount] = {2, 5};
+constexpr int kGroupTo[kGroupCount] = {3, 6};
+
+void copyGroups(const ChainStep& from, ChainStep& to, int g0, int g1) noexcept
+{
+    if (g0 <= 0 && 0 <= g1) to.phrase = from.phrase;
+    if (g0 <= 1 && 1 <= g1) to.transpose = from.transpose;
+}
+
+void clearGroups(ChainStep& s, int g0, int g1) noexcept { copyGroups(ChainStep{}, s, g0, g1); }
+
 } // namespace
 
 void ChainScreen::open(int chain, int track, int songRow) noexcept
@@ -55,6 +70,11 @@ void ChainScreen::commit(ScreenContext& ctx, const ChainStep& s)
 
 void ChainScreen::handle(const Action& a, ScreenContext& ctx)
 {
+    if (blockAction(a, sel_, clip_, row_, field_, kGroupCount, ctx.doc.song().chains[static_cast<std::size_t>(chain_)].steps,
+                    copyGroups, clearGroups,
+                    [&](int r, const ChainStep& st) { ctx.doc.edit(setChainStep(ctx.doc.song(), chain_, r, st)); })) {
+        return;
+    }
     ChainStep s = ctx.doc.song().chains[static_cast<std::size_t>(chain_)].steps[static_cast<std::size_t>(row_)];
     switch (a.type) {
     case ActionType::Move:
@@ -96,6 +116,26 @@ void ChainScreen::handle(const Action& a, ScreenContext& ctx)
         break;
     }
     case ActionType::Cut: ctx.doc.edit(setChainStep(ctx.doc.song(), chain_, row_, ChainStep{})); break;
+    case ActionType::Clone: {
+        // SELECT + L/R on a phrase: give this step its own copy of the phrase.
+        if (field_ != Phrase || s.phrase == kEmpty) {
+            break;
+        }
+        const int copy = firstFreePhrase(ctx.doc.song());
+        if (copy < 0) {
+            sel_.status = "NO FREE PHRASE LEFT";
+            break;
+        }
+        const engine::model::Phrase source = ctx.doc.song().phrases[s.phrase];
+        for (int i = 0; i < kPhraseSteps; ++i) {
+            ctx.doc.edit(setPhraseStep(ctx.doc.song(), copy, i, source.steps[static_cast<std::size_t>(i)]));
+        }
+        const std::uint8_t from = s.phrase;
+        s.phrase = static_cast<std::uint8_t>(copy);
+        commit(ctx, s);
+        sel_.status = "PHRASE " + std::string(hex2(from).view()) + " CLONED TO " + std::string(hex2(s.phrase).view());
+        break;
+    }
     default: break;
     }
 }
@@ -125,6 +165,11 @@ void ChainScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         }
     }
 
+    if (sel_.active) {
+        drawSelectionBlock(fb, kGroupFrom[sel_.left(field_)], kGroupTo[sel_.right(field_)], kFirstRow + sel_.top(row_),
+                           kFirstRow + sel_.bottom(row_));
+    }
+
     for (int i = 0; i < kChainSteps; ++i) {
         const int row = kFirstRow + i;
         const ChainStep& s = chain.steps[static_cast<std::size_t>(i)];
@@ -150,7 +195,9 @@ void ChainScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     }
 
     fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);
-    if (field_ == Phrase) {
+    if (drawSelectionStatus(fb, sel_, sel_.bottom(row_) - sel_.top(row_) + 1)) {
+        // selection hint or the last block action's result
+    } else if (field_ == Phrase) {
         drawTextAt(fb, 0, kDecodeRow, "PHRASE", Colour::Label);
         if (empty) {
             drawTextAt(fb, 7, kDecodeRow, "-- END OF CHAIN", Colour::Empty);

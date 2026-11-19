@@ -12,6 +12,7 @@
 //   START          play the song from the row this chain was opened from
 //   SELECT + Right open the phrase under the cursor
 
+#include "tracker/ui/screens/selection.hpp"
 #include "tracker/ui/shell/screen.hpp"
 
 #include <cstdint>
@@ -26,8 +27,10 @@ public:
     void draw(Framebuffer& fb, const ScreenContext& ctx) const override;
     void play(ScreenContext& ctx) override;
     int currentTrack() const override { return track_; }
+    void leave() override { sel_.end(); }
 
     int chain() const noexcept { return chain_; }
+    const Selection& selection() const noexcept { return sel_; }
     int row() const noexcept { return row_; }
     int field() const noexcept { return field_; }
 
@@ -46,6 +49,9 @@ private:
     int track_ = 0;
     int songRow_ = 0;
     std::uint8_t lastPhrase_ = 0x00;
+
+    Selection sel_;
+    Clipboard<engine::model::ChainStep> clip_;
 };
 
 } // namespace tracker::ui

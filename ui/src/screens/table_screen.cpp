@@ -53,6 +53,32 @@ Signed3 signed3(int v) noexcept
     return s;
 }
 
+// Selection groups: volume, transpose, FX, CMD.
+constexpr int kGroupCount = 4;
+constexpr int kGroupOf[TableScreen::FieldCount] = {0, 1, 2, 2, 3, 3};
+constexpr int kGroupFrom[kGroupCount] = {2, 5, 9, 14};
+constexpr int kGroupTo[kGroupCount] = {3, 7, 12, 17};
+
+void copyGroups(const TableStep& from, TableStep& to, int g0, int g1) noexcept
+{
+    auto in = [&](int g) { return g >= g0 && g <= g1; };
+    if (in(0)) {
+        to.volume = from.volume;
+        to.flags = static_cast<std::uint8_t>((to.flags & ~kStepHasVolume) | (from.flags & kStepHasVolume));
+    }
+    if (in(1)) to.transpose = from.transpose;
+    if (in(2)) {
+        to.fxAddress = from.fxAddress;
+        to.fxValue = from.fxValue;
+    }
+    if (in(3)) {
+        to.cmd = from.cmd;
+        to.cmdValue = from.cmdValue;
+    }
+}
+
+void clearGroups(TableStep& s, int g0, int g1) noexcept { copyGroups(TableStep{}, s, g0, g1); }
+
 std::uint8_t rootNoteOf(const Song& song, int instrument) noexcept
 {
     const Instrument& inst = song.instruments[static_cast<std::size_t>(instrument)];
@@ -169,6 +195,11 @@ void TableScreen::clear(ScreenContext& ctx)
 
 void TableScreen::handle(const Action& a, ScreenContext& ctx)
 {
+    if (blockAction(a, sel_, clip_, row_, kGroupOf[field_], kGroupCount,
+                    ctx.doc.song().tables[static_cast<std::size_t>(table_)].steps, copyGroups, clearGroups,
+                    [&](int r, const TableStep& s) { ctx.doc.edit(setTableStep(ctx.doc.song(), table_, r, s)); })) {
+        return;
+    }
     switch (a.type) {
     case ActionType::Move:
         switch (a.dir) {
@@ -230,6 +261,11 @@ void TableScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         }
     }
 
+    if (sel_.active) {
+        drawSelectionBlock(fb, kGroupFrom[sel_.left(kGroupOf[field_])], kGroupTo[sel_.right(kGroupOf[field_])],
+                           kFirstRow + sel_.top(row_), kFirstRow + sel_.bottom(row_));
+    }
+
     Hex2 cursorHex{};
     Signed3 cursorSigned{};
     std::string_view cursorText;
@@ -285,6 +321,9 @@ void TableScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);
     const TableStep& s = table.steps[static_cast<std::size_t>(row_)];
     char text[40];
+    if (drawSelectionStatus(fb, sel_, sel_.bottom(row_) - sel_.top(row_) + 1)) {
+        return;
+    }
     switch (field_) {
     case Volume:
         if ((s.flags & kStepHasVolume) == 0) {

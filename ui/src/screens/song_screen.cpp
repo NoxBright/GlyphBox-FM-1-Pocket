@@ -1,11 +1,14 @@
 #include "tracker/ui/screens/song_screen.hpp"
 
 #include "tracker/engine/model/edit.hpp"
+#include "tracker/engine/model/queries.hpp"
 #include "tracker/ui/layout.hpp"
 #include "tracker/ui/screens/screen_util.hpp"
 #include "tracker/ui/text.hpp"
 
 #include <algorithm>
+#include <string>
+#include <vector>
 
 namespace tracker::ui {
 
@@ -28,6 +31,18 @@ int phrasesInChain(const Chain& c) noexcept
     }
     return n;
 }
+
+// Selection groups are tracks.
+void copyTracks(const SongRow& from, SongRow& to, int g0, int g1) noexcept
+{
+    for (int t = g0; t <= g1; ++t) {
+        to.chain[static_cast<std::size_t>(t)] = from.chain[static_cast<std::size_t>(t)];
+    }
+}
+
+void clearTracks(SongRow& r, int g0, int g1) noexcept { copyTracks(SongRow{}, r, g0, g1); }
+
+std::string hexText(int v) { return std::string(hex2(static_cast<std::uint8_t>(v)).view()); }
 
 } // namespace
 
@@ -54,8 +69,96 @@ void SongScreen::commit(ScreenContext& ctx, std::uint8_t chain)
     }
 }
 
+// The copied block lands at the cursor: its first track on the cursor's track.
+void SongScreen::paste(ScreenContext& ctx)
+{
+    sel_.status.clear();
+    if (clip_.empty()) {
+        sel_.status = "NOTHING COPIED YET";
+        return;
+    }
+    int n = 0;
+    for (std::size_t i = 0; i < clip_.rows.size() && row_ + static_cast<int>(i) < kSongRows; ++i) {
+        for (int g = clip_.firstGroup; g <= clip_.lastGroup; ++g) {
+            const int t = track_ + g - clip_.firstGroup;
+            if (t < kTrackCount) {
+                ctx.doc.edit(setSongCell(ctx.doc.song(), row_ + static_cast<int>(i), t,
+                                         clip_.rows[i].chain[static_cast<std::size_t>(g)]));
+            }
+        }
+        ++n;
+    }
+    sel_.status = rowsText("PASTED", n);
+}
+
+// SELECT + R: the cell gets a new chain with new copies of its phrases (deep);
+// SELECT + L: a new chain that plays the same phrases (shallow).
+void SongScreen::clone(ScreenContext& ctx, bool deep)
+{
+    const Song& song = ctx.doc.song();
+    const std::uint8_t source = chainAtCursor(song);
+    if (source == kEmpty) {
+        return;
+    }
+    const int chain = firstFreeChain(song);
+    if (chain < 0) {
+        sel_.status = "NO FREE CHAIN LEFT";
+        return;
+    }
+    Chain copy = song.chains[source];
+    std::vector<int> taken;
+    if (deep) {
+        // Find every new phrase first, so nothing changes if one is missing.
+        std::vector<std::pair<int, int>> map; // source phrase -> new phrase
+        for (ChainStep& s : copy.steps) {
+            if (s.phrase >= kPhraseCount) {
+                continue;
+            }
+            auto it = std::find_if(map.begin(), map.end(), [&](const auto& m) { return m.first == s.phrase; });
+            if (it == map.end()) {
+                const int p = firstFreePhrase(song, taken);
+                if (p < 0) {
+                    sel_.status = "NO FREE PHRASE LEFT";
+                    return;
+                }
+                taken.push_back(p);
+                map.emplace_back(s.phrase, p);
+                it = map.end() - 1;
+            }
+            s.phrase = static_cast<std::uint8_t>(it->second);
+        }
+        for (const auto& [from, to] : map) {
+            const Phrase phrase = ctx.doc.song().phrases[static_cast<std::size_t>(from)];
+            for (int i = 0; i < kPhraseSteps; ++i) {
+                ctx.doc.edit(setPhraseStep(ctx.doc.song(), to, i, phrase.steps[static_cast<std::size_t>(i)]));
+            }
+        }
+    }
+    for (int i = 0; i < kChainSteps; ++i) {
+        ctx.doc.edit(setChainStep(ctx.doc.song(), chain, i, copy.steps[static_cast<std::size_t>(i)]));
+    }
+    commit(ctx, static_cast<std::uint8_t>(chain));
+    sel_.status = "CHAIN " + hexText(source) + (deep ? " AND " + std::to_string(taken.size()) + " PHRASES" : std::string()) +
+                  " CLONED TO " + hexText(chain);
+}
+
 void SongScreen::handle(const Action& a, ScreenContext& ctx)
 {
+    if (a.type == ActionType::Paste && !sel_.active) {
+        paste(ctx);
+        return;
+    }
+    if (blockAction(a, sel_, clip_, row_, track_, kTrackCount, ctx.doc.song().rows, copyTracks, clearTracks,
+                    [&](int r, const SongRow& x) {
+                        for (int t = 0; t < kTrackCount; ++t) {
+                            const std::uint8_t c = x.chain[static_cast<std::size_t>(t)];
+                            if (ctx.doc.song().rows[static_cast<std::size_t>(r)].chain[static_cast<std::size_t>(t)] != c) {
+                                ctx.doc.edit(setSongCell(ctx.doc.song(), r, t, c));
+                            }
+                        }
+                    })) {
+        return;
+    }
     const std::uint8_t cell = chainAtCursor(ctx.doc.song());
     switch (a.type) {
     case ActionType::Move:
@@ -88,6 +191,7 @@ void SongScreen::handle(const Action& a, ScreenContext& ctx)
         break;
     }
     case ActionType::Cut: ctx.doc.edit(setSongCell(ctx.doc.song(), row_, track_, kEmpty)); break;
+    case ActionType::Clone: clone(ctx, a.dir == Direction::Right); break;
     default: break;
     }
 }
@@ -101,6 +205,15 @@ void SongScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
 
     for (int t = 0; t < kTrackCount; ++t) {
         drawTextAt(fb, chainCol(t), 2, hexDigit(t + 1), t == track_ ? Colour::Title : Colour::Label);
+    }
+
+    if (sel_.active) {
+        const int from = std::max(sel_.top(row_), top_);
+        const int to = std::min(sel_.bottom(row_), top_ + kVisibleRows - 1);
+        if (from <= to) {
+            drawSelectionBlock(fb, chainCol(sel_.left(track_)), chainCol(sel_.right(track_)) + 1, kFirstRow + from - top_,
+                               kFirstRow + to - top_);
+        }
     }
 
     for (int i = 0; i < kVisibleRows; ++i) {
@@ -131,7 +244,9 @@ void SongScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     drawTextAt(fb, 12, 20, hex2(static_cast<std::uint8_t>(row_)).view(), Colour::Value);
 
     fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);
-    if (cell == kEmpty) {
+    if (drawSelectionStatus(fb, sel_, sel_.bottom(row_) - sel_.top(row_) + 1)) {
+        // selection hint or the last block action's result
+    } else if (cell == kEmpty) {
         drawTextAt(fb, 0, kDecodeRow, "CHAIN", Colour::Label);
         drawTextAt(fb, 6, kDecodeRow, "-- EMPTY", Colour::Empty);
     } else {

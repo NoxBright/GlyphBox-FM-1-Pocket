@@ -97,6 +97,33 @@ bool fieldEmpty(const PhraseStep& s, int field) noexcept
 
 int clampTo(int v, int lo, int hi) noexcept { return std::clamp(v, lo, hi); }
 
+// Selection groups: note, instrument, volume, FX, CMD.
+constexpr int kGroupCount = 5;
+constexpr int kGroupOf[PhraseScreen::FieldCount] = {0, 1, 2, 3, 3, 4, 4};
+constexpr int kGroupFrom[kGroupCount] = {2, 6, 9, 12, 17};
+constexpr int kGroupTo[kGroupCount] = {4, 7, 10, 15, 20};
+
+void copyGroups(const PhraseStep& from, PhraseStep& to, int g0, int g1) noexcept
+{
+    auto in = [&](int g) { return g >= g0 && g <= g1; };
+    if (in(0)) to.note = from.note;
+    if (in(1)) to.instrument = from.instrument;
+    if (in(2)) {
+        to.volume = from.volume;
+        to.flags = static_cast<std::uint8_t>((to.flags & ~kStepHasVolume) | (from.flags & kStepHasVolume));
+    }
+    if (in(3)) {
+        to.fxAddress = from.fxAddress;
+        to.fxValue = from.fxValue;
+    }
+    if (in(4)) {
+        to.cmd = from.cmd;
+        to.cmdValue = from.cmdValue;
+    }
+}
+
+void clearGroups(PhraseStep& s, int g0, int g1) noexcept { copyGroups(PhraseStep{}, s, g0, g1); }
+
 } // namespace
 
 void PhraseScreen::setPhrase(int phrase) noexcept { phrase_ = std::clamp(phrase, 0, kPhraseCount - 1); }
@@ -254,6 +281,11 @@ void PhraseScreen::clear(ScreenContext& ctx)
 
 void PhraseScreen::handle(const Action& a, ScreenContext& ctx)
 {
+    if (blockAction(a, sel_, clip_, row_, kGroupOf[field_], kGroupCount,
+                    ctx.doc.song().phrases[static_cast<std::size_t>(phrase_)].steps, copyGroups, clearGroups,
+                    [&](int r, const PhraseStep& s) { ctx.doc.edit(setPhraseStep(ctx.doc.song(), phrase_, r, s)); })) {
+        return;
+    }
     switch (a.type) {
     case ActionType::Move:
         switch (a.dir) {
@@ -503,6 +535,11 @@ void PhraseScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         }
     }
 
+    if (sel_.active) {
+        drawSelectionBlock(fb, kGroupFrom[sel_.left(kGroupOf[field_])], kGroupTo[sel_.right(kGroupOf[field_])],
+                           kFirstStepRow + sel_.top(row_), kFirstStepRow + sel_.bottom(row_));
+    }
+
     for (int i = 0; i < kPhraseSteps; ++i) {
         const int row = kFirstStepRow + i;
         const PhraseStep& s = phrase.steps[static_cast<std::size_t>(i)];
@@ -526,7 +563,9 @@ void PhraseScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     drawInstrumentContext(fb, song, instrumentFor(phrase, row_, lastInstrument_));
 
     fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);
-    drawDecode(fb, song, field_, cur, track_);
+    if (!drawSelectionStatus(fb, sel_, sel_.bottom(row_) - sel_.top(row_) + 1)) {
+        drawDecode(fb, song, field_, cur, track_);
+    }
 }
 
 } // namespace tracker::ui

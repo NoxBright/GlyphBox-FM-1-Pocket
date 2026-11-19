@@ -36,6 +36,9 @@ public:
     // START while stopped: what this screen plays.
     virtual void play(ScreenContext& ctx) = 0;
 
+    // The shell moves to another screen: drop transient state (a selection).
+    virtual void leave() {}
+
     // The track the cursor is on (highlighted in the track monitor).
     virtual int currentTrack() const { return 0; }
 };
