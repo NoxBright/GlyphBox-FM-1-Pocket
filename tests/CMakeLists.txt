@@ -17,6 +17,20 @@ target_link_libraries(tracker_unit_tests PRIVATE tracker_engine tracker_ui track
 tracker_set_warnings(tracker_unit_tests)
 add_test(NAME unit COMMAND tracker_unit_tests)
 
+# --- Golden screens ---------------------------------------------------------
+# Replays input logs headless and compares final frames with reference PNGs in
+# tests/golden. To accept intended changes: set TRACKER_UPDATE_GOLDENS=1 and run
+# `ctest -R golden`, then review the changed PNGs before committing.
+add_executable(tracker_golden_tests
+    golden/main.cpp
+    golden/test_golden.cpp)
+target_link_libraries(tracker_golden_tests PRIVATE tracker_ui tracker_doctest tracker_stb_image)
+target_compile_definitions(tracker_golden_tests PRIVATE
+    TRACKER_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
+    TRACKER_GOLDEN_OUT="${CMAKE_CURRENT_BINARY_DIR}/golden_out")
+tracker_set_warnings(tracker_golden_tests)
+add_test(NAME golden COMMAND tracker_golden_tests)
+
 # --- Structural checks -----------------------------------------------------
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
@@ -37,7 +51,7 @@ add_test(NAME app_screenshot
          COMMAND tracker --frames 1 --no-vsync --screenshot ${CMAKE_CURRENT_BINARY_DIR}/app_screenshot.png)
 # Replay a recorded input log end to end and save the final frame.
 add_test(NAME app_replay
-         COMMAND tracker --no-vsync --replay ${CMAKE_CURRENT_SOURCE_DIR}/data/nav_demo.log
+         COMMAND tracker --no-vsync --no-audio --replay ${CMAKE_CURRENT_SOURCE_DIR}/golden/nav_demo.log
                  --final-shot ${CMAKE_CURRENT_BINARY_DIR}/nav_demo_final.png)
 # Recording must write a valid log.
 add_test(NAME app_record

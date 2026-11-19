@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <span>
@@ -52,17 +51,17 @@ struct PanelState {
     const MockView* view = nullptr;
 };
 
+// Fixed mock waveform (78 sin 2t + 34 sin(5t + 0.6) + 12 sin 11t, truncated).
+// Stored as constants rather than computed, so golden screenshots cannot
+// differ between platforms' maths libraries.
 const std::array<std::int8_t, 64>& scopeSamples()
 {
-    static const auto samples = [] {
-        std::array<std::int8_t, 64> s{};
-        for (std::size_t i = 0; i < s.size(); ++i) {
-            const double t = static_cast<double>(i) / static_cast<double>(s.size()) * 6.283185307179586;
-            const double v = 78.0 * std::sin(2.0 * t) + 34.0 * std::sin(5.0 * t + 0.6) + 12.0 * std::sin(11.0 * t);
-            s[i] = static_cast<std::int8_t>(v);
-        }
-        return s;
-    }();
+    static constexpr std::array<std::int8_t, 64> samples = {
+        19,  55,  73,  71,  62,  58,  61,  61,  53,  40,  36,  47,  66,  77,  68,  43,
+        16,  -5,  -23, -47, -79, -106, -115, -101, -75, -54, -45, -41, -32, -18, -7,  -8,
+        -19, -25, -14, 14,  47,  71,  83,  91,  102, 112, 107, 81,  43,  9,   -8,  -12,
+        -16, -25, -36, -38, -31, -23, -29, -51, -80, -98, -98, -88, -77, -68, -52, -22,
+    };
     return samples;
 }
 

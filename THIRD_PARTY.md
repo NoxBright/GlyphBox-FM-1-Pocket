@@ -17,6 +17,8 @@ Add a row in the same change that brings anything in. Code copied from a referen
 | SDL3 | 3.4.20 (SHA‑256 `f3bb06f5…8581f`) | CMake FetchContent, static | `tracker_platform` only | zlib |
 | doctest | 2.5.3 (SHA‑256 `cfd518a3…21421`) | CMake FetchContent, single header | `tracker_unit_tests` only | MIT |
 | stb_image_write | v1.16, commit `cd941c53` (SHA‑256 `158a962a…ebc38a`) | CMake FetchContent, single header | `tracker_ui` (PNG encoding) | Public domain / MIT |
+| stb_image | v2.30, commit `cd941c53` (SHA‑256 `e8f08200…51a14e`) | CMake FetchContent, single header, PNG only | `tracker_golden_tests` only | Public domain / MIT |
+| GitHub Actions: `actions/checkout@v7`, `actions/upload-artifact@v7`, `ilammy/msvc-dev-cmd@v1` | major‑version tags | CI only, never shipped | `.github/workflows/ci.yml` | MIT |
 
 Planned, each to be added when its task lands:
 

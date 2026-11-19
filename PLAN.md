@@ -149,7 +149,7 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 | M0.4 | Text renderer from `torrent_6x7.h`; cursor highlight; first hand‑drawn extra glyphs (▶, arrows, block); PNG framebuffer dump | M |
 | M0.5 | Virtual pad: gamepad + keyboard mapping, key repeat, chord detection, input record/replay | M |
 | M0.6 | Audio device, SPSC queues, test tone, underrun counter, debug overlay (CPU %, buffer, underruns) | M |
-| M0.7 | Golden‑screen test, CI on Windows + macOS (doctest itself landed early, in M0.3, because the Definition of Done needs unit tests) | S |
+| M0.7 | Golden‑screen tests (headless replay of input logs, pixel comparison with reference PNGs, update mode), CI on Windows + macOS (doctest itself landed early, in M0.3, because the Definition of Done needs unit tests) | S |
 
 **Exit criteria**
 - A static mock Phrase screen in the full layout (side panels, bezels, decode line) renders correctly at 4×, 6× and fullscreen.

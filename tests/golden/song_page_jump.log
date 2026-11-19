@@ -1,0 +1,13 @@
+# tracker input log v1
+# Song: page-jump down (B+Down), hold Left to repeat across tracks, start playback, hold A and SELECT to light the pad diagnostic.
+0 0000
+2 0020
+4 0022
+6 0020
+8 0000
+10 0004
+40 0000
+42 0080
+44 0000
+46 0050
+end 50

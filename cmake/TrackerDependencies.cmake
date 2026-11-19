@@ -35,3 +35,13 @@ FetchContent_Declare(stb_image_write
 FetchContent_MakeAvailable(stb_image_write)
 add_library(tracker_stb_image_write INTERFACE)
 target_include_directories(tracker_stb_image_write SYSTEM INTERFACE "${stb_image_write_SOURCE_DIR}")
+
+# stb_image v2.30 (public domain / MIT), same stb commit. PNG decoding for the
+# golden-screen tests only; never linked into the app.
+FetchContent_Declare(stb_image
+    URL      https://raw.githubusercontent.com/nothings/stb/cd941c531007b8d530cbdcded6e933c8a1e54de3/stb_image.h
+    URL_HASH SHA256=e8f08200bd8f9749c2b31abce23d47a73f98f267e179d35781e2dc9a2251a14e
+    DOWNLOAD_NO_EXTRACT TRUE)
+FetchContent_MakeAvailable(stb_image)
+add_library(tracker_stb_image INTERFACE)
+target_include_directories(tracker_stb_image SYSTEM INTERFACE "${stb_image_SOURCE_DIR}")

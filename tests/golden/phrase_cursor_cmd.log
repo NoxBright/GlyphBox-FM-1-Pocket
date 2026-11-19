@@ -1,0 +1,10 @@
+# tracker input log v1
+# Phrase: cursor right to the CMD column, down two steps onto 0A37 (arpeggio decode line).
+0 0000
+2 0008
+4 0000
+6 0002
+8 0000
+10 0002
+12 0000
+end 16

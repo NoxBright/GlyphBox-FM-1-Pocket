@@ -1,0 +1,64 @@
+# Build and test on every push and pull request (PLAN.md §5.1).
+# Both platforms use the Ninja Multi-Config preset; on Windows the MSVC
+# developer environment is loaded first so Ninja finds cl.exe.
+name: CI
+
+on:
+  push:
+    branches: [main, "m*/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows (MSVC)
+            os: windows-latest
+          - name: macOS (Clang)
+            os: macos-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: MSVC developer environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install Ninja (Windows)
+        if: runner.os == 'Windows'
+        run: choco install ninja --no-progress -y
+
+      - name: Install Ninja (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Configure
+        run: cmake --preset ninja
+
+      - name: Build (Debug)
+        run: cmake --build --preset ninja-debug
+
+      - name: Test (Debug)
+        run: ctest --preset ninja-debug
+
+      - name: Build (Release)
+        run: cmake --build --preset ninja-release
+
+      - name: Test (Release)
+        run: ctest --preset ninja-release
+
+      - name: Upload golden-screen diffs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: golden-out-${{ runner.os }}
+          path: build/ninja/tests/golden_out/
+          if-no-files-found: ignore

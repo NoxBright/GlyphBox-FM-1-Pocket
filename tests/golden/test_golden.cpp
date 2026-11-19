@@ -1,0 +1,198 @@
+// Golden-screen tests (PLAN.md §5.3, M0.7).
+//
+// Each case replays an input log through the real controller grammar and UI
+// shell, headless (no window, no audio), and compares the final frame pixel for
+// pixel with a PNG stored next to this file. Everything on this path is integer
+// drawing, so the result is identical on every platform.
+//
+// When a screen changes on purpose, regenerate the references:
+//   set TRACKER_UPDATE_GOLDENS=1 and run the `golden` test, then review the
+//   changed PNGs in the diff before committing.
+// A failing case writes <name>.actual.png into the build folder.
+
+#include "tracker/ui/demo_shell.hpp"
+#include "tracker/ui/framebuffer.hpp"
+#include "tracker/ui/input/input_log.hpp"
+#include "tracker/ui/input/pad_grammar.hpp"
+#include "tracker/ui/palette.hpp"
+#include "tracker/ui/png.hpp"
+#include "tracker/ui/test_screen.hpp"
+
+#include <doctest.h>
+
+#define STBI_ONLY_PNG
+#define STBI_NO_STDIO
+#define STB_IMAGE_STATIC
+#define STB_IMAGE_IMPLEMENTATION
+#include <stb_image.h>
+
+#include <cstdint>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+using namespace tracker;
+using namespace tracker::ui;
+
+namespace {
+
+enum class Start { Phrase, Song, LayoutTest };
+
+struct Case {
+    const char* name;
+    Start start;
+    const char* log; // nullptr: render one frame with no input
+};
+
+constexpr Case kCases[] = {
+    {"layout_test", Start::LayoutTest, nullptr},
+    {"phrase_start", Start::Phrase, nullptr},
+    {"song_start", Start::Song, nullptr},
+    {"phrase_cursor_cmd", Start::Phrase, "phrase_cursor_cmd.log"},
+    {"song_page_jump", Start::Song, "song_page_jump.log"},
+    {"nav_demo", Start::Phrase, "nav_demo.log"},
+};
+
+const fs::path kGoldenDir = TRACKER_GOLDEN_DIR;
+const fs::path kOutDir = TRACKER_GOLDEN_OUT;
+
+bool updating()
+{
+    constexpr const char* kVar = "TRACKER_UPDATE_GOLDENS";
+    std::string value;
+#if defined(_MSC_VER)
+    char* v = nullptr;
+    std::size_t n = 0;
+    if (_dupenv_s(&v, &n, kVar) == 0 && v != nullptr) {
+        value = v;
+        std::free(v);
+    }
+#else
+    if (const char* v = std::getenv(kVar)) {
+        value = v;
+    }
+#endif
+    return !value.empty() && value != "0";
+}
+
+std::string readText(const fs::path& p)
+{
+    std::ifstream f(p, std::ios::binary);
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    return ss.str();
+}
+
+std::vector<std::uint8_t> readBytes(const fs::path& p)
+{
+    std::ifstream f(p, std::ios::binary);
+    return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+}
+
+void writeBytes(const fs::path& p, const std::vector<std::uint8_t>& bytes)
+{
+    fs::create_directories(p.parent_path());
+    std::ofstream f(p, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
+
+// Same loop as the app: one grammar update and one shell update per frame.
+Framebuffer render(const Case& c)
+{
+    Framebuffer fb;
+    if (c.start == Start::LayoutTest) {
+        drawLayoutTestScreen(fb);
+        return fb;
+    }
+    InputLog log;
+    if (c.log != nullptr) {
+        std::string error;
+        const bool ok = InputLog::parse(readText(kGoldenDir / c.log), log, error);
+        REQUIRE_MESSAGE(ok, c.log, ": ", error);
+    }
+    PadGrammar grammar;
+    DemoShell shell;
+    shell.setScreen(c.start == Start::Song ? DemoShell::Song : DemoShell::Phrase);
+    const std::uint32_t frames = log.length() > 0 ? log.length() : 1;
+    for (std::uint32_t f = 0; f < frames; ++f) {
+        const PadBits held = log.at(f);
+        shell.update(grammar.update(held), held);
+    }
+    shell.draw(fb);
+    return fb;
+}
+
+} // namespace
+
+TEST_CASE("golden screens match their reference PNGs")
+{
+    const Palette palette = defaultPalette();
+
+    for (const Case& c : kCases) {
+        CAPTURE(c.name);
+        const Framebuffer fb = render(c);
+        const std::vector<std::uint8_t> png = encodePng(fb, palette, 1);
+        REQUIRE_FALSE(png.empty());
+
+        const fs::path golden = kGoldenDir / (std::string(c.name) + ".png");
+        const fs::path actual = kOutDir / (std::string(c.name) + ".actual.png");
+
+        if (updating()) {
+            writeBytes(golden, png);
+            MESSAGE("updated ", golden.string());
+            continue;
+        }
+
+        if (!fs::exists(golden)) {
+            writeBytes(actual, png);
+            FAIL_CHECK("no reference image ", golden.string(), "; wrote ", actual.string(),
+                       ". Review it, then set TRACKER_UPDATE_GOLDENS=1 to accept.");
+            continue;
+        }
+
+        const std::vector<std::uint8_t> file = readBytes(golden);
+        int w = 0;
+        int h = 0;
+        int comp = 0;
+        stbi_uc* expected = stbi_load_from_memory(file.data(), static_cast<int>(file.size()), &w, &h, &comp, 3);
+        REQUIRE_MESSAGE(expected != nullptr, "cannot decode ", golden.string());
+
+        // Compare colours, not file bytes: an encoder change must not break goldens.
+        long diffs = 0;
+        int firstX = -1;
+        int firstY = -1;
+        if (w == Framebuffer::kWidth && h == Framebuffer::kHeight) {
+            const auto px = fb.pixels();
+            for (int y = 0; y < h; ++y) {
+                for (int x = 0; x < w; ++x) {
+                    const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) +
+                                          static_cast<std::size_t>(x);
+                    const std::uint32_t argb = palette.argb[px[i]];
+                    const stbi_uc* e = expected + i * 3;
+                    if (e[0] != static_cast<stbi_uc>(argb >> 16) || e[1] != static_cast<stbi_uc>(argb >> 8) ||
+                        e[2] != static_cast<stbi_uc>(argb)) {
+                        if (diffs++ == 0) {
+                            firstX = x;
+                            firstY = y;
+                        }
+                    }
+                }
+            }
+        } else {
+            diffs = -1;
+        }
+        stbi_image_free(expected);
+
+        if (diffs != 0) {
+            writeBytes(actual, png);
+        }
+        CHECK_MESSAGE(diffs == 0, c.name, ": ",
+                      diffs < 0 ? std::string("reference has the wrong size")
+                                : std::to_string(diffs) + " pixel(s) differ, first at (" + std::to_string(firstX) +
+                                      "," + std::to_string(firstY) + "); see " + actual.string());
+    }
+}
