@@ -38,6 +38,11 @@ public:
     // Applies several ops in order; stops at the first rejected one.
     bool edit(std::span<const model::EditOp> ops);
 
+    // Makes the song equal to `target` (loading a project, starting a new one).
+    // Every differing 8-byte block becomes an edit op, so the engine's mirror
+    // follows exactly as it does for any other edit. Returns the number of ops.
+    std::size_t replaceSong(const model::Song& target);
+
     // Sends queued ops to the engine. Call once per UI frame.
     void flush();
 

@@ -2,6 +2,7 @@
 
 #include "tracker/engine/engine.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 namespace tracker::engine {
@@ -36,6 +37,25 @@ bool Document::edit(std::span<const model::EditOp> ops)
         }
     }
     return true;
+}
+
+std::size_t Document::replaceSong(const model::Song& target)
+{
+    const auto* want = reinterpret_cast<const std::uint8_t*>(&target);
+    std::size_t ops = 0;
+    for (std::size_t offset = 0; offset < sizeof(model::Song); offset += model::EditOp::kMaxBytes) {
+        const std::size_t n = std::min(model::EditOp::kMaxBytes, sizeof(model::Song) - offset);
+        const auto* have = reinterpret_cast<const std::uint8_t*>(song_.get()) + offset;
+        if (std::memcmp(have, want + offset, n) == 0) {
+            continue;
+        }
+        const model::EditOp op =
+            model::makeEdit(*song_, static_cast<std::uint32_t>(offset), std::span<const std::uint8_t>(want + offset, n));
+        if (edit(op)) {
+            ++ops;
+        }
+    }
+    return ops;
 }
 
 void Document::flush()

@@ -1,6 +1,13 @@
 # app: entry point and wiring. Talks to SDL only through tracker_platform.
+
+# The open project and its folders on disk (M1.7). A library so tests can use it.
+add_library(tracker_session STATIC session.cpp)
+target_include_directories(tracker_session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(tracker_session PUBLIC tracker_ui tracker_engine PRIVATE tracker_platform)
+tracker_set_warnings(tracker_session)
+
 add_executable(tracker
     main.cpp
     ${PROJECT_SOURCE_DIR}/cmake/realtime_alloc_guard.cpp)
-target_link_libraries(tracker PRIVATE tracker_platform tracker_ui tracker_engine)
+target_link_libraries(tracker PRIVATE tracker_session tracker_platform tracker_ui tracker_engine)
 tracker_set_warnings(tracker)

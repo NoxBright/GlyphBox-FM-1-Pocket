@@ -32,6 +32,18 @@ std::string sdlVersion()
            std::to_string(SDL_VERSIONNUM_MICRO(v));
 }
 
+std::filesystem::path userDataDir()
+{
+    char* path = SDL_GetPrefPath("NoxBright", "Tracker");
+    if (path == nullptr) {
+        return {};
+    }
+    const std::string utf8(path);
+    std::filesystem::path out(std::u8string(utf8.begin(), utf8.end())); // SDL paths are UTF-8
+    SDL_free(path);
+    return out;
+}
+
 std::uint64_t nowNs() noexcept { return SDL_GetTicksNS(); }
 
 void sleepNs(std::uint64_t ns) noexcept { SDL_DelayPrecise(ns); }

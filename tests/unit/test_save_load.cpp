@@ -1,0 +1,397 @@
+// M1.7: saving and loading projects — Document::replaceSong, atomic files,
+// project folders, and the Project screen's Save/Load/New.
+
+#include "session.hpp"
+
+#include "tracker/engine/document.hpp"
+#include "tracker/engine/engine.hpp"
+#include "tracker/engine/io/project_format.hpp"
+#include "tracker/engine/model/edit.hpp"
+#include "tracker/engine/sample/sample_library.hpp"
+#include "tracker/engine/sample/starter_kit.hpp"
+#include "tracker/platform/files.hpp"
+#include "tracker/ui/framebuffer.hpp"
+#include "tracker/ui/shell/app_shell.hpp"
+
+#include <doctest.h>
+
+#include <chrono>
+#include <cstring>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace tracker;
+using namespace tracker::engine::model;
+namespace fs = std::filesystem;
+
+namespace {
+
+bool sameBytes(const Song& a, const Song& b) { return std::memcmp(&a, &b, sizeof(Song)) == 0; }
+
+// A fresh, empty folder under the system temp folder, removed afterwards.
+struct TempDir {
+    fs::path path;
+    TempDir()
+    {
+        static int counter = 0;
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        path = fs::temp_directory_path() / ("tracker-test-" + std::to_string(stamp) + "-" + std::to_string(++counter));
+        fs::create_directories(path);
+    }
+    ~TempDir()
+    {
+        std::error_code ec;
+        fs::remove_all(path, ec);
+    }
+};
+
+std::vector<std::uint8_t> bytes(std::string_view s) { return {s.begin(), s.end()}; }
+
+} // namespace
+
+// --- Document::replaceSong --------------------------------------------------------------
+
+TEST_CASE("replaceSong makes the document and the engine's mirror equal the target")
+{
+    auto engine = std::make_unique<engine::Engine>(48000);
+    engine::Document doc(engine.get());
+    REQUIRE(doc.edit(setTempo(doc.song(), 90)));
+    REQUIRE(doc.edit(setPhraseStep(doc.song(), 3, 4, PhraseStep{48, 0, 0, 0, 0, 0, 0, 0})));
+
+    auto target = std::make_unique<Song>();
+    for (const EditOp& op : engine::starterProjectEdits(*target)) {
+        apply(*target, op);
+    }
+    apply(*target, setSongCell(*target, 10, 2, 0x05));
+    apply(*target, setTempo(*target, 174));
+
+    const std::size_t ops = doc.replaceSong(*target);
+    CHECK(ops > 0);
+    CHECK(sameBytes(doc.song(), *target));
+    CHECK(doc.replaceSong(*target) == 0); // already equal: nothing to send
+
+    std::vector<float> buffer(256 * 2);
+    do {
+        doc.flush();
+        engine->process(buffer.data(), 256);
+    } while (doc.pending() > 0);
+    engine->process(buffer.data(), 0);
+    CHECK(sameBytes(engine->mirror(), *target));
+}
+
+TEST_CASE("replaceSong handles a whole-song change bigger than the engine queue")
+{
+    auto engine = std::make_unique<engine::Engine>(48000);
+    engine::Document doc(engine.get());
+    auto target = std::make_unique<Song>();
+    std::memset(&target->phrases, 0x11, sizeof(target->phrases)); // every byte of the big pools differs
+    std::memset(&target->chains, 0x22, sizeof(target->chains));
+    std::memset(&target->tables, 0x33, sizeof(target->tables));
+    const std::size_t ops = doc.replaceSong(*target);
+    CHECK(ops > engine::Engine::kEditQueueCapacity);
+    std::vector<float> buffer(256 * 2);
+    while (doc.pending() > 0) {
+        doc.flush();
+        engine->process(buffer.data(), 256);
+    }
+    engine->process(buffer.data(), 0);
+    CHECK(sameBytes(engine->mirror(), *target));
+}
+
+// --- Files ---------------------------------------------------------------------------
+
+TEST_CASE("atomic writes create folders, replace old contents and leave no temporary")
+{
+    TempDir dir;
+    const fs::path file = dir.path / "a" / "b" / "project.trk";
+    std::string error;
+    REQUIRE(platform::writeFileAtomic(file, bytes("first version"), error));
+    REQUIRE(platform::writeFileAtomic(file, bytes("second"), error));
+    std::vector<std::uint8_t> back;
+    REQUIRE(platform::readFile(file, back, error));
+    CHECK(back == bytes("second"));
+    CHECK_FALSE(fs::exists(dir.path / "a" / "b" / "project.trk.tmp"));
+
+    REQUIRE(platform::writeFileAtomic(file, {}, error)); // empty files are files too
+    REQUIRE(platform::readFile(file, back, error));
+    CHECK(back.empty());
+
+    CHECK_FALSE(platform::readFile(dir.path / "missing.trk", back, error));
+    CHECK_FALSE(error.empty());
+}
+
+// --- Project folders -------------------------------------------------------------------
+
+namespace {
+
+struct SessionRig {
+    TempDir dir;
+    engine::Document doc;
+    engine::SampleLibrary library;
+    app::ProjectSession session{doc, library, dir.path};
+    SessionRig() { session.newProject(); }
+};
+
+} // namespace
+
+TEST_CASE("new project: starter kit, nothing modified, no slot")
+{
+    SessionRig r;
+    CHECK_FALSE(r.session.modified());
+    CHECK(r.session.currentSlot() == -1);
+    for (int i = 0; i < engine::kStarterKitSize; ++i) {
+        CHECK(r.library.get(i) != nullptr);
+    }
+    CHECK(r.library.get(engine::kStarterKitSize) == nullptr);
+    REQUIRE(r.doc.edit(setTempo(r.doc.song(), 100)));
+    CHECK(r.session.modified());
+}
+
+TEST_CASE("save then load restores the song exactly, in a project folder with samples/")
+{
+    SessionRig r;
+    REQUIRE(r.doc.edit(setTempo(r.doc.song(), 151)));
+    REQUIRE(r.doc.edit(setChainStep(r.doc.song(), 2, 0, ChainStep{7, 3})));
+    auto saved = std::make_unique<Song>(r.doc.song());
+
+    const ui::StoreResult s = r.session.save(3);
+    CHECK(s.ok);
+    CHECK(s.message == "SAVED TO SLOT 03");
+    CHECK(fs::is_regular_file(r.dir.path / "slot-03" / "project.trk"));
+    CHECK(fs::is_directory(r.dir.path / "slot-03" / "samples"));
+    CHECK(r.session.exists(3));
+    CHECK_FALSE(r.session.exists(4));
+    CHECK(r.session.currentSlot() == 3);
+    CHECK_FALSE(r.session.modified());
+
+    // The file is the format's encoding of the song, byte for byte.
+    std::vector<std::uint8_t> file;
+    std::string error;
+    REQUIRE(platform::readFile(r.session.file(3), file, error));
+    CHECK(file == engine::io::encodeProject(*saved));
+
+    r.session.newProject();
+    CHECK(r.doc.song().project.tempo == kDefaultTempo);
+
+    const ui::StoreResult l = r.session.load(3);
+    CHECK(l.ok);
+    CHECK(l.message == "LOADED SLOT 03");
+    CHECK(sameBytes(r.doc.song(), *saved));
+    CHECK_FALSE(r.session.modified());
+    CHECK(r.session.warnings().empty());
+}
+
+TEST_CASE("loading in a fresh session regenerates the starter kit from the slot names")
+{
+    TempDir dir;
+    {
+        engine::Document doc;
+        engine::SampleLibrary library;
+        app::ProjectSession session(doc, library, dir.path);
+        session.newProject();
+        REQUIRE(session.save(0).ok);
+    }
+    engine::Document doc; // an empty song, no samples
+    engine::SampleLibrary library;
+    app::ProjectSession session(doc, library, dir.path);
+    REQUIRE(session.load(0).ok);
+    const auto kit = engine::makeStarterKit();
+    for (int i = 0; i < engine::kStarterKitSize; ++i) {
+        const engine::SampleData* s = library.get(i);
+        REQUIRE(s != nullptr);
+        CHECK(s->frames == kit[static_cast<std::size_t>(i)]->frames);
+    }
+}
+
+TEST_CASE("samples that are not kit sounds load as empty slots, with a warning each")
+{
+    SessionRig r;
+    REQUIRE(r.doc.edit(setSampleFile(r.doc.song(), 0x10, "LOOP.WAV")));
+    REQUIRE(r.doc.edit(setSampleFile(r.doc.song(), 0x11, "GONE.WAV")));
+    REQUIRE(r.session.save(1).ok);
+    std::string error;
+    REQUIRE(platform::writeFileAtomic(r.session.folder(1) / "samples" / "LOOP.WAV", bytes("RIFF"), error));
+
+    const ui::StoreResult l = r.session.load(1);
+    CHECK(l.ok);
+    CHECK(l.message == "LOADED SLOT 01 (2 WARNINGS)");
+    REQUIRE(r.session.warnings().size() == 2);
+    CHECK(r.session.warnings()[0] == "LOOP.WAV: sample import arrives in M2.7");
+    CHECK(r.session.warnings()[1] == "GONE.WAV: missing from samples/");
+    CHECK(r.library.get(0x10) == nullptr);
+    CHECK(r.library.get(0) != nullptr); // the kit is untouched
+}
+
+TEST_CASE("an empty slot or a damaged file loads nothing and keeps the open song")
+{
+    SessionRig r;
+    REQUIRE(r.doc.edit(setTempo(r.doc.song(), 99)));
+    const auto before = std::make_unique<Song>(r.doc.song());
+
+    const ui::StoreResult empty = r.session.load(7);
+    CHECK_FALSE(empty.ok);
+    CHECK(empty.message == "SLOT 07 IS EMPTY");
+
+    REQUIRE(r.session.save(8).ok);
+    std::vector<std::uint8_t> file;
+    std::string error;
+    REQUIRE(platform::readFile(r.session.file(8), file, error));
+    file[2000] ^= 0x40;
+    REQUIRE(platform::writeFileAtomic(r.session.file(8), file, error));
+    REQUIRE(r.doc.edit(setTempo(r.doc.song(), 98)));
+
+    const ui::StoreResult damaged = r.session.load(8);
+    CHECK_FALSE(damaged.ok);
+    CHECK(damaged.message == "THE FILE IS DAMAGED (CHECKSUM MISMATCH)");
+    CHECK(r.doc.song().project.tempo == 98);
+    CHECK(r.session.modified());
+    CHECK_FALSE(r.session.save(ui::ProjectStore::kSlotCount).ok);
+}
+
+// --- Project screen ---------------------------------------------------------------------
+
+namespace {
+
+struct FakeStore : ui::ProjectStore {
+    std::vector<std::string> calls;
+    bool slots[kSlotCount] = {};
+    bool dirty = false;
+    int open = -1;
+    ui::StoreResult save(int slot) override
+    {
+        calls.push_back("save " + std::to_string(slot));
+        slots[slot] = true;
+        open = slot;
+        dirty = false;
+        return {true, "SAVED"};
+    }
+    ui::StoreResult load(int slot) override
+    {
+        calls.push_back("load " + std::to_string(slot));
+        return {false, "SLOT IS EMPTY"};
+    }
+    ui::StoreResult newProject() override
+    {
+        calls.push_back("new");
+        dirty = false;
+        open = -1;
+        return {true, "NEW PROJECT"};
+    }
+    bool exists(int slot) const override { return slots[slot]; }
+    bool modified() const override { return dirty; }
+    int currentSlot() const override { return open; }
+};
+
+struct NoTransport : ui::Transport {
+    int stops = 0;
+    void playSong(int) override {}
+    void playPhrase(int, int) override {}
+    void stop() override { ++stops; }
+};
+
+struct ScreenRig {
+    engine::Document doc;
+    FakeStore store;
+    NoTransport transport;
+    ui::Telemetry telemetry;
+    ui::ScreenContext ctx{doc, transport, telemetry, nullptr, &store};
+    ui::ProjectScreen screen;
+
+    void act(ui::ActionType t, ui::Direction d = ui::Direction::Up) { screen.handle({t, d}, ctx); }
+    void to(int field)
+    {
+        while (screen.field() > field) {
+            act(ui::ActionType::Move, ui::Direction::Up);
+        }
+        while (screen.field() < field) {
+            act(ui::ActionType::Move, ui::Direction::Down);
+        }
+    }
+    void press() { act(ui::ActionType::Confirm); }
+};
+
+} // namespace
+
+TEST_CASE("project screen: slot steps by 1 and 10 within 00-99")
+{
+    ScreenRig r;
+    r.to(ui::ProjectScreen::Slot);
+    r.act(ui::ActionType::ValueChange, ui::Direction::Right);
+    CHECK(r.screen.slot() == 1);
+    r.act(ui::ActionType::ValueChange, ui::Direction::Up);
+    CHECK(r.screen.slot() == 11);
+    for (int i = 0; i < 20; ++i) {
+        r.act(ui::ActionType::ValueChange, ui::Direction::Up);
+    }
+    CHECK(r.screen.slot() == 99);
+    r.act(ui::ActionType::ValueChange, ui::Direction::Left);
+    CHECK(r.screen.slot() == 98);
+    CHECK(r.store.calls.empty());
+}
+
+TEST_CASE("project screen: save asks again only before overwriting another project")
+{
+    ScreenRig r;
+    r.to(ui::ProjectScreen::Save);
+    r.press(); // empty slot 00: saves at once
+    CHECK(r.store.calls == std::vector<std::string>{"save 0"});
+    CHECK(r.screen.message() == "SAVED");
+    r.press(); // slot 00 is the open project: saving again needs no question
+    CHECK(r.store.calls.size() == 2);
+
+    r.store.slots[5] = true; // another project lives in slot 05
+    r.to(ui::ProjectScreen::Slot);
+    for (int i = 0; i < 5; ++i) {
+        r.act(ui::ActionType::ValueChange, ui::Direction::Right);
+    }
+    r.to(ui::ProjectScreen::Save);
+    r.press();
+    CHECK(r.store.calls.size() == 2);
+    CHECK(r.screen.pending() == ui::ProjectScreen::Save);
+    r.press();
+    CHECK(r.store.calls.back() == "save 5");
+    CHECK(r.screen.pending() == -1);
+    CHECK(r.transport.stops == 0); // saving does not stop playback
+}
+
+TEST_CASE("project screen: load and new ask again when there are unsaved changes; anything else cancels")
+{
+    ScreenRig r;
+    r.store.dirty = true;
+    r.to(ui::ProjectScreen::New);
+    r.press();
+    CHECK(r.screen.pending() == ui::ProjectScreen::New);
+    r.act(ui::ActionType::Move, ui::Direction::Up); // cancels
+    CHECK(r.screen.pending() == -1);
+    r.to(ui::ProjectScreen::New);
+    r.press();
+    r.act(ui::ActionType::Cut); // also cancels
+    r.press();                  // a first press again
+    CHECK(r.store.calls.empty());
+    r.press();
+    CHECK(r.store.calls == std::vector<std::string>{"new"});
+    CHECK(r.transport.stops == 1);
+
+    r.to(ui::ProjectScreen::Load);
+    r.press(); // nothing unsaved now: loads at once (and the fake fails)
+    CHECK(r.store.calls.back() == "load 0");
+    CHECK(r.screen.message() == "SLOT IS EMPTY");
+}
+
+TEST_CASE("project screen: without storage, the file actions do nothing")
+{
+    engine::Document doc;
+    NoTransport transport;
+    ui::Telemetry telemetry;
+    ui::ScreenContext ctx{doc, transport, telemetry};
+    ui::ProjectScreen screen;
+    for (int i = 0; i < ui::ProjectScreen::Save; ++i) {
+        screen.handle({ui::ActionType::Move, ui::Direction::Down}, ctx);
+    }
+    screen.handle({ui::ActionType::Confirm, ui::Direction::Up}, ctx);
+    CHECK(screen.pending() == -1);
+    ui::Framebuffer fb;
+    screen.draw(fb, ctx); // draws "NO STORAGE" without touching a store
+}

@@ -14,6 +14,7 @@ add_executable(tracker_unit_tests
     unit/test_palette.cpp
     unit/test_png.cpp
     unit/test_project_format.cpp
+    unit/test_save_load.cpp
     unit/test_sample.cpp
     unit/test_sequencer.cpp
     unit/test_song_chain_screens.cpp
@@ -23,7 +24,7 @@ add_executable(tracker_unit_tests
     unit/test_widgets.cpp
     unit/test_window_scale.cpp
     ${PROJECT_SOURCE_DIR}/cmake/realtime_alloc_guard.cpp)
-target_link_libraries(tracker_unit_tests PRIVATE tracker_engine tracker_ui tracker_platform tracker_doctest)
+target_link_libraries(tracker_unit_tests PRIVATE tracker_session tracker_engine tracker_ui tracker_platform tracker_doctest)
 tracker_set_warnings(tracker_unit_tests)
 add_test(NAME unit COMMAND tracker_unit_tests)
 

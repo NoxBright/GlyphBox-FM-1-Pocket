@@ -3,6 +3,7 @@
 # into the public interface or into any other layer (DESIGN.md §5.1).
 add_library(tracker_platform STATIC
     src/audio.cpp
+    src/files.cpp
     src/input.cpp
     src/platform.cpp
     src/window.cpp)

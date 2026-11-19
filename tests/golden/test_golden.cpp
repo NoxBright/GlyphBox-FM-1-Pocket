@@ -31,6 +31,7 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -62,6 +63,7 @@ constexpr Case kCases[] = {
     {"instrument_kick", Start::Instrument, nullptr},
     {"instrument_bass", Start::Instrument, "instrument_bass.log"},
     {"project_edit", Start::Project, "project_edit.log"},
+    {"project_save", Start::Project, "project_save.log"},
 };
 
 // Playback requests are ignored: golden screens are about what is drawn.
@@ -69,6 +71,29 @@ struct NullTransport : Transport {
     void playSong(int) override {}
     void playPhrase(int, int) override {}
     void stop() override {}
+};
+
+// Project slots in memory: what the Project screen shows without touching the disk.
+struct MemoryStore : ProjectStore {
+    const engine::Document& doc;
+    std::uint64_t clean = 0;
+    bool slots[kSlotCount] = {};
+    int open = -1;
+    explicit MemoryStore(const engine::Document& d) : doc(d), clean(d.editsMade()) {}
+    StoreResult save(int slot) override
+    {
+        slots[slot] = true;
+        open = slot;
+        clean = doc.editsMade();
+        char text[24];
+        std::snprintf(text, sizeof(text), "SAVED TO SLOT %02d", slot);
+        return {true, text};
+    }
+    StoreResult load(int) override { return {false, "NOT IN GOLDEN TESTS"}; }
+    StoreResult newProject() override { return {false, "NOT IN GOLDEN TESTS"}; }
+    bool exists(int slot) const override { return slots[slot]; }
+    bool modified() const override { return doc.editsMade() != clean; }
+    int currentSlot() const override { return open; }
 };
 
 const fs::path kGoldenDir = TRACKER_GOLDEN_DIR;
@@ -139,7 +164,8 @@ Framebuffer render(const Case& c)
     }
     NullTransport transport;
     const Telemetry telemetry; // stopped, no audio: deterministic panels
-    ScreenContext ctx{doc, transport, telemetry, &library};
+    MemoryStore store(doc);
+    ScreenContext ctx{doc, transport, telemetry, &library, &store};
     PadGrammar grammar;
     AppShell shell;
     shell.setScreen(c.start == Start::Song         ? AppShell::Song

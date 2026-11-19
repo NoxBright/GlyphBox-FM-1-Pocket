@@ -170,7 +170,7 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 | M1.6a | Screen framework (shell, screen map, side panels on live telemetry) + **Phrase screen** with the full editing grammar and phrase preview; built‑in starter kit (5 generated samples, instruments 00–04 in every new project) so the first screen already makes sound — done | M |
 | M1.6b | **Song** and **Chain** screens; context navigation (a chain opens its phrases); song playback from the cursor row — done | M |
 | M1.6c | **Instrument** screen (sample basics) and **Project** screen (tempo, transpose); save/load land here with M1.7 — done | M |
-| M1.7 | File format v1: chunked binary, atomic save, project folder with `samples/` | M |
+| M1.7 | File format v1: chunked binary, atomic save, project folder with `samples/`; Save/Load/New on the Project screen (numbered slots until M2.7) — done | M |
 | M1.8 | `tracker-render` headless CLI + first golden‑audio test | S |
 
 **Exit criteria**

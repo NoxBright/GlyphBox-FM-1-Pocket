@@ -4,6 +4,7 @@
 // appear in a platform header (DESIGN.md §5.1).
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 
 namespace tracker::platform {
@@ -27,6 +28,11 @@ private:
 
 // SDL version linked into the build, e.g. "3.4.20".
 std::string sdlVersion();
+
+// The per-user folder for Tracker's data (projects, settings), e.g.
+// %APPDATA%/NoxBright/Tracker on Windows, ~/Library/Application Support/... on
+// macOS. Created if missing. Empty if the OS gives none.
+std::filesystem::path userDataDir();
 
 // Monotonic clock in nanoseconds, and a precise sleep.
 std::uint64_t nowNs() noexcept;

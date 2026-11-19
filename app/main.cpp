@@ -1,7 +1,8 @@
 // Tracker entry point.
-// M1.6: a new project with the built-in starter kit opens on the Phrase screen.
+// M1.7: a new project with the built-in starter kit opens on the Phrase screen.
 // Song, Chain, Phrase, Instrument and Project screens, edited with a controller
-// or keyboard, played through the audio engine. Save/load arrive in M1.7.
+// or keyboard, played through the audio engine; projects are saved to and loaded
+// from numbered slots on the Project screen.
 //
 // Options:
 //   --screen NAME       start on: phrase (default), song, or layout (diagnostic, no input)
@@ -16,13 +17,13 @@
 //   --realtime          pace a replay at 60 frames per second (default: as fast as possible)
 //   --tone              start with the M0 test tone playing (diagnostic)
 //   --no-audio          do not open an audio device
+//   --projects DIR      where project slots live (default: the user data folder)
 // Keys: F12 saves screenshot-NNN.png (4x). Default pad keys: arrows, X = A, Z = B,
 // A = L, S = R, Shift = SELECT, Return/Space = START.
 #include "tracker/engine/document.hpp"
 #include "tracker/engine/engine.hpp"
 #include "tracker/engine/realtime.hpp"
 #include "tracker/engine/sample/sample_library.hpp"
-#include "tracker/engine/sample/starter_kit.hpp"
 #include "tracker/engine/version.hpp"
 #include "tracker/platform/audio.hpp"
 #include "tracker/platform/input.hpp"
@@ -36,6 +37,8 @@
 #include "tracker/ui/png.hpp"
 #include "tracker/ui/shell/app_shell.hpp"
 #include "tracker/ui/test_screen.hpp"
+
+#include "session.hpp"
 
 #include <cstdint>
 #include <cstdio>
@@ -64,6 +67,7 @@ struct Options {
     bool tone = false;
     bool audio = true;
     bool realtime = false;
+    std::string projectsDir;
 };
 
 bool parseOptions(int argc, char** argv, Options& out)
@@ -85,6 +89,8 @@ bool parseOptions(int argc, char** argv, Options& out)
             out.recordPath = argv[++i];
         } else if (std::strcmp(a, "--replay") == 0 && hasValue) {
             out.replayPath = argv[++i];
+        } else if (std::strcmp(a, "--projects") == 0 && hasValue) {
+            out.projectsDir = argv[++i];
         } else if (std::strcmp(a, "--screen") == 0 && hasValue) {
             const char* name = argv[++i];
             if (std::strcmp(name, "phrase") == 0) {
@@ -260,14 +266,16 @@ int main(int argc, char** argv)
     engine::SampleLibrary library(engine.get());
     engine::Document doc(engine.get());
 
-    // New project: the starter kit in slots 00-04, instruments 00-04 playing it.
-    const auto kit = engine::makeStarterKit(kSampleRate);
-    for (std::size_t i = 0; i < kit.size(); ++i) {
-        library.assign(static_cast<int>(i), kit[i]);
+    // Projects live in numbered slot folders; start with a new project (the
+    // starter kit in slots 00-04, instruments 00-04 playing it).
+    std::filesystem::path projectsDir = opts.projectsDir;
+    if (projectsDir.empty()) {
+        const std::filesystem::path data = platform::userDataDir();
+        projectsDir = data.empty() ? std::filesystem::path("projects") : data / "projects";
     }
-    for (const engine::model::EditOp& op : engine::starterProjectEdits(doc.song())) {
-        doc.edit(op);
-    }
+    app::ProjectSession session(doc, library, projectsDir, kSampleRate);
+    session.newProject();
+    std::printf("  projects: %s\n", projectsDir.string().c_str());
 
     std::unique_ptr<platform::AudioDevice> audio;
     if (opts.audio) {
@@ -293,7 +301,7 @@ int main(int argc, char** argv)
     shell.setScreen(opts.screen == StartScreen::Song ? ui::AppShell::Song : ui::AppShell::Phrase);
     EngineTransport transport(*engine);
     ui::Telemetry telemetry;
-    ui::ScreenContext ctx{doc, transport, telemetry, &library};
+    ui::ScreenContext ctx{doc, transport, telemetry, &library, &session};
     engine::ScopeFrame scope;
     bool haveScope = false;
     ui::InputLog recording;
