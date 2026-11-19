@@ -313,6 +313,12 @@ The song is small POD (< 1 MB without audio). So:
 
 This avoids the data races LGPT and many trackers live with, gives undo/redo for free (ops are invertible), and makes "record a session, replay it" testing possible.
 
+**As built (M1.2, decision 0012):**
+- An **edit op** is a byte patch: up to 8 bytes at an offset inside `Song`, carrying the bytes *before* and *after* (24 bytes, plain data). `invert()` swaps them. Ops are only built with typed helpers (`setPhraseStep`, `setSongCell`, `setRackParam`, …) that compute offsets and capture the current bytes; longer writes (names, file names) split into several ops. `classify(offset)` tells the engine which pool and entry an op touched.
+- **`engine::Document`** (UI thread) owns the authoritative song. `edit(op)` rejects invalid ops and *stale* ones (whose `before` no longer matches), applies the op, and queues it for the engine. If the engine's 4096‑op queue is full, ops wait in an overflow buffer and `flush()` (once per UI frame) sends them in order. Nothing is ever dropped.
+- **The engine** owns the mirror and drains its edit queue at the start of every `process()` call, even an empty one, so edits always land on a block boundary and never wait for audio.
+- **Proven by tests:** 5,000 random edits undone in reverse give back an empty song; with a real audio thread running, 20,000 random edits leave the mirror byte‑identical to the document, with no audio‑thread allocations; a burst larger than the queue still arrives complete.
+
 ### 5.4 Audio engine
 
 - Internal format: **float32 stereo**, DEFAULT 48 kHz (44.1/96 selectable). Block size independent of device buffer: `Engine::process` accepts any frame count, and the result is bit‑identical whatever the block size (tested).

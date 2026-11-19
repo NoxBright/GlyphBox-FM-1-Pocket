@@ -222,12 +222,12 @@ int main(int argc, char** argv)
 
     // Audio: the engine must outlive the device that calls it.
     constexpr int kSampleRate = 48000;
-    tracker::engine::Engine engine(kSampleRate);
+    auto engine = std::make_unique<tracker::engine::Engine>(kSampleRate); // heap: ~180 KB of queues and mirror
     std::unique_ptr<tracker::platform::AudioDevice> audio;
     if (opts.audio) {
         tracker::platform::AudioConfig audioConfig;
         audioConfig.sampleRate = kSampleRate;
-        audio = tracker::platform::AudioDevice::create(audioConfig, &renderAudio, &engine, error);
+        audio = tracker::platform::AudioDevice::create(audioConfig, &renderAudio, engine.get(), error);
         if (audio) {
             const auto s = audio->stats();
             std::printf("  audio: %s, %d Hz, device buffer %d frames\n", s.deviceName.c_str(), s.sampleRate,
@@ -244,7 +244,7 @@ int main(int argc, char** argv)
     shell.setScreen(opts.screen == StartScreen::Song ? tracker::ui::DemoShell::Song : tracker::ui::DemoShell::Phrase);
     if (opts.tone) {
         shell.setPlaying(true);
-        engine.post({tracker::engine::Command::Type::ToneOn});
+        engine->post({tracker::engine::Command::Type::ToneOn});
     }
     tracker::engine::ScopeFrame scope;
     bool haveScope = false;
@@ -287,17 +287,17 @@ int main(int argc, char** argv)
             const bool wasPlaying = shell.playing();
             shell.update(grammar.update(held), held);
             if (shell.playing() != wasPlaying) {
-                engine.post({shell.playing() ? tracker::engine::Command::Type::ToneOn
+                engine->post({shell.playing() ? tracker::engine::Command::Type::ToneOn
                                              : tracker::engine::Command::Type::ToneOff});
             }
 
             // Live audio view: newest scope frame, peaks since last frame, device stats.
             tracker::ui::AudioView view;
             if (audio) {
-                while (engine.popScope(scope)) {
+                while (engine->popScope(scope)) {
                     haveScope = true;
                 }
-                const tracker::engine::Levels levels = engine.takeLevels();
+                const tracker::engine::Levels levels = engine->takeLevels();
                 const tracker::platform::AudioStats s = audio->stats();
                 view.live = true;
                 view.peakLeft = levels.peakLeft;

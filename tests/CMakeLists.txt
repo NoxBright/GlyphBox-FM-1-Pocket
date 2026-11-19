@@ -1,6 +1,7 @@
 # --- Unit tests (doctest) ---------------------------------------------------
 add_executable(tracker_unit_tests
     unit/main.cpp
+    unit/test_edit.cpp
     unit/test_engine.cpp
     unit/test_framebuffer.cpp
     unit/test_input_log.cpp

@@ -4,17 +4,27 @@
 // but its shape is the final one:
 //
 //   UI thread    --post(Command)-->  [SPSC queue]  --> audio thread
+//   UI thread    --postEdit(op)--->  [SPSC queue]  --> audio thread (song mirror)
 //   audio thread --ScopeFrame----->  [SPSC queue]  --> UI thread (popScope)
 //   audio thread --peak levels---->  [atomics]     --> UI thread (takeLevels)
 //
 // process() runs on the audio thread: no allocation, no locks, no I/O.
 // Output is float32 interleaved stereo and fully deterministic.
+//
+// The engine owns a mirror of the song (DESIGN.md §5.3). It is only ever
+// changed by edit ops, applied at the start of each process() call, so the
+// audio thread never reads data the UI thread is writing.
+//
+// Allocate the engine on the heap: its queues and mirror are ~180 KB.
 
+#include "tracker/engine/model/edit.hpp"
+#include "tracker/engine/model/song.hpp"
 #include "tracker/engine/spsc_queue.hpp"
 
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 
 namespace tracker::engine {
 
@@ -41,12 +51,23 @@ public:
     static constexpr float kFadeSeconds = 0.005f;   // 5 ms on/off ramp: no clicks
     static constexpr int kScopeDecimation = 4;      // 64 samples x 4 = 256 frames
 
-    explicit Engine(int sampleRate) noexcept;
+    static constexpr std::size_t kEditQueueCapacity = 4096;
+
+    // Allocates the song mirror: construct on the UI thread, before audio starts.
+    explicit Engine(int sampleRate);
 
     // --- UI thread -----------------------------------------------------------
     bool post(const Command& c) noexcept { return commands_.tryPush(c); } // false if the queue is full
+    bool postEdit(const model::EditOp& op) noexcept { return edits_.tryPush(op); } // false if full
     bool popScope(ScopeFrame& out) noexcept { return scope_.tryPop(out); }
     Levels takeLevels() noexcept;
+
+    // Number of edit ops the audio thread has applied so far.
+    std::uint64_t editsApplied() const noexcept { return editsApplied_.load(std::memory_order_acquire); }
+
+    // The engine's copy of the song. Only safe to read while process() is not
+    // running (tests, or after the audio device has stopped).
+    const model::Song& mirror() const noexcept { return *mirror_; }
 
     // --- Audio thread --------------------------------------------------------
     void process(float* interleavedStereo, int frames) noexcept;
@@ -54,11 +75,15 @@ public:
     int sampleRate() const noexcept { return sampleRate_; }
 
 private:
+    void applyEdits() noexcept;
     void applyCommands() noexcept;
     void captureScope(float mono) noexcept;
     static void raisePeak(std::atomic<std::uint32_t>& slot, float value) noexcept;
 
     int sampleRate_;
+    std::unique_ptr<model::Song> mirror_;
+    SpscQueue<model::EditOp, kEditQueueCapacity> edits_;
+    std::atomic<std::uint64_t> editsApplied_{0};
     SpscQueue<Command, 64> commands_;
     SpscQueue<ScopeFrame, 8> scope_;
     std::atomic<std::uint32_t> peakLeftBits_{0};

@@ -12,9 +12,25 @@ constexpr double kTwoPi = 6.283185307179586;
 
 } // namespace
 
-Engine::Engine(int sampleRate) noexcept : sampleRate_(sampleRate > 0 ? sampleRate : 48000)
+Engine::Engine(int sampleRate)
+    : sampleRate_(sampleRate > 0 ? sampleRate : 48000), mirror_(std::make_unique<model::Song>())
 {
     gainStep_ = kToneAmplitude / (kFadeSeconds * static_cast<float>(sampleRate_));
+}
+
+void Engine::applyEdits() noexcept
+{
+    // Drain everything queued so far: edits always land at a block boundary.
+    model::EditOp op;
+    std::uint64_t applied = 0;
+    while (edits_.tryPop(op)) {
+        if (model::apply(*mirror_, op)) {
+            ++applied;
+        }
+    }
+    if (applied != 0) {
+        editsApplied_.fetch_add(applied, std::memory_order_release);
+    }
 }
 
 Levels Engine::takeLevels() noexcept
@@ -75,6 +91,7 @@ void Engine::captureScope(float mono) noexcept
 
 void Engine::process(float* out, int frames) noexcept
 {
+    applyEdits(); // even for an empty block, so edits never wait for audio
     if (frames <= 0 || out == nullptr) {
         return;
     }

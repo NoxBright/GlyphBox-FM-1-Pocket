@@ -1,0 +1,88 @@
+#pragma once
+
+// Edit ops (DESIGN.md §5.3, decision 0012).
+//
+// Every change to a Song is a byte patch: up to 8 bytes at a fixed offset
+// inside the Song, carrying both the bytes before and after. One op is 24
+// bytes of plain data, so it travels through the lock-free queue to the audio
+// thread, which applies the identical patch to its mirror. Swapping before and
+// after inverts it, which is all undo needs.
+//
+// Build ops with the typed helpers below (they compute offsets and capture the
+// current bytes); never hand-craft offsets.
+
+#include "tracker/engine/model/song.hpp"
+
+#include <array>
+#include <cstdint>
+#include <span>
+#include <string_view>
+#include <type_traits>
+#include <vector>
+
+namespace tracker::engine::model {
+
+struct EditOp {
+    static constexpr std::size_t kMaxBytes = 8;
+
+    std::uint32_t offset = 0; // byte offset inside Song
+    std::uint8_t length = 0;  // 1..kMaxBytes
+    std::array<std::uint8_t, kMaxBytes> after{};
+    std::array<std::uint8_t, kMaxBytes> before{};
+
+    bool operator==(const EditOp&) const = default;
+};
+
+static_assert(std::is_trivially_copyable_v<EditOp>);
+static_assert(sizeof(EditOp) == 24);
+
+// --- Core ----------------------------------------------------------------------
+
+// True if the op addresses bytes inside a Song.
+bool isValid(const EditOp& op) noexcept;
+
+// Writes op.after into the song. Returns false (and changes nothing) for an
+// invalid op. Real-time safe: no allocation.
+bool apply(Song& song, const EditOp& op) noexcept;
+
+// The op that undoes `op`.
+EditOp invert(const EditOp& op) noexcept;
+
+// Generic builder: an op that sets `bytes` (1..8) at `offset`, with `before`
+// captured from `song`. Returns an op with length 0 if out of range.
+EditOp makeEdit(const Song& song, std::uint32_t offset, std::span<const std::uint8_t> bytes) noexcept;
+
+// Splits a longer write into consecutive ops of at most 8 bytes, skipping
+// chunks that would not change anything.
+std::vector<EditOp> makeEdits(const Song& song, std::uint32_t offset, std::span<const std::uint8_t> bytes);
+
+// --- Typed builders ------------------------------------------------------------
+// Each returns an op whose `before` is the song's current value.
+
+EditOp setSongCell(const Song& s, int row, int track, std::uint8_t chain) noexcept;
+EditOp setChainStep(const Song& s, int chain, int step, ChainStep value) noexcept;
+EditOp setPhraseStep(const Song& s, int phrase, int step, PhraseStep value) noexcept;
+EditOp setTableStep(const Song& s, int table, int step, TableStep value) noexcept;
+EditOp setGrooveTicks(const Song& s, int groove, int step, std::uint8_t ticks) noexcept;
+EditOp setInstrumentType(const Song& s, int instrument, InstrumentType type) noexcept;
+EditOp setInstrumentParam(const Song& s, int instrument, int param, std::uint8_t value) noexcept;
+EditOp setRackEffect(const Song& s, int track, int slot, EffectType type) noexcept; // slot 1-8
+EditOp setRackParam(const Song& s, int track, int slot, int param, std::uint8_t value) noexcept; // slot 0-8
+EditOp setTempo(const Song& s, std::uint16_t bpm) noexcept;
+
+std::vector<EditOp> setInstrumentName(const Song& s, int instrument, std::string_view name);
+std::vector<EditOp> setSampleFile(const Song& s, int slot, std::string_view file);
+
+// --- What an op touched ----------------------------------------------------------
+
+enum class Pool : std::uint8_t { Project, Rows, Chains, Phrases, Instruments, Tables, Grooves, Racks, Samples, Invalid };
+
+struct EditTarget {
+    Pool pool = Pool::Invalid;
+    int index = -1; // row / chain / phrase / instrument / table / groove / track / sample slot
+};
+
+// Which pool entry an offset falls in (the first byte of an op decides).
+EditTarget classify(std::uint32_t offset) noexcept;
+
+} // namespace tracker::engine::model
