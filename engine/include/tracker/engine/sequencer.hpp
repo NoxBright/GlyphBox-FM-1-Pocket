@@ -57,6 +57,9 @@ struct StepEvent {
     bool legato = false;              // NoteOn without restarting the voice (0G): change pitch only
 };
 
+// What the sequencer is playing (M2.6, decision 0024).
+enum class PlayMode : std::uint8_t { Stopped, Song, Chain, Phrase, Table };
+
 // Where a track is, for the UI's play markers.
 struct TrackPosition {
     bool playing = false;
@@ -64,6 +67,7 @@ struct TrackPosition {
     std::uint8_t chainStep = 0;
     std::uint8_t phraseStep = 0;
     std::uint8_t phrase = model::kEmpty; // phrase id of the current step
+    std::uint8_t chain = model::kEmpty;  // chain being walked (song or chain mode), or kEmpty
     std::uint8_t table = model::kEmpty;  // table running on the track, or kEmpty
     std::uint8_t tableRow = 0;
 };
@@ -79,6 +83,10 @@ public:
     // song walk, no chain transpose). Used by START on the Phrase screen.
     void playPhrase(const model::Song& song, int track, int phrase) noexcept;
 
+    // Chain preview: only `track` plays, looping chain `chain` (with its
+    // transposes; no song walk). Used by START on the Chain screen.
+    void playChain(const model::Song& song, int track, int chain) noexcept;
+
     // Table preview: only `track` plays, one `note` with `instrument` and table
     // `table` running (no phrase). Used by START on the Table screen.
     void playTable(const model::Song& song, int track, int instrument, int note, int table) noexcept;
@@ -87,6 +95,7 @@ public:
     void stop() noexcept;
 
     bool playing() const noexcept { return playing_; }
+    PlayMode mode() const noexcept { return playing_ ? mode_ : PlayMode::Stopped; }
 
     // Runs `frames` samples of time and writes the events that fall in them to
     // `out`, in time order. Returns how many were written. If `out` is too small
@@ -110,6 +119,7 @@ private:
         std::uint8_t instrument = model::kEmpty;
         bool noteOn = false;
         int previewPhrase = -1;              // >= 0: phrase preview mode
+        int previewChain = -1;               // >= 0: chain preview mode
         std::uint8_t phrase = model::kEmpty; // phrase of the current step
         int groove = 0;                      // ZG
         int hopTo = -1;                      // ZB: the next phrase starts at this step
@@ -163,6 +173,8 @@ private:
     std::array<Track, model::kTrackCount> tracks_{};
     std::uint64_t ticks_ = 0;
     std::uint64_t dropped_ = 0;
+    PlayMode mode_ = PlayMode::Stopped;
+    std::array<std::uint8_t, model::kTrackCount> chainAt_{}; // chain of each track's current step
     int tempoOverride_ = 0;   // ZT: playback tempo, 0 = the song's
     std::uint32_t rng_ = 1;   // 0Y: seeded from the project at play, so renders repeat
 

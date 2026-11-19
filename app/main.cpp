@@ -189,6 +189,12 @@ public:
         engine_.post(c);
     }
     void stop() override { engine_.post({tracker::engine::Command::Type::Stop}); }
+    void playChain(int track, int chain) override
+    {
+        tracker::engine::Command c{tracker::engine::Command::Type::PlayChain, static_cast<float>(chain)};
+        c.track = static_cast<std::uint8_t>(track);
+        engine_.post(c);
+    }
     void previewNote(int track, int instrument, int note) override
     {
         tracker::engine::Command c{tracker::engine::Command::Type::PreviewNote, static_cast<float>(note)};
@@ -357,8 +363,10 @@ int main(int argc, char** argv)
             tt.phrase = p.phrase;
             tt.note = engine->soundingNote(t);
             tt.table = p.table;
+            tt.chain = p.chain;
             tt.tableRow = p.tableRow;
         }
+        telemetry.mode = engine->playMode();
         telemetry.audio = ui::AudioView{};
         if (audio) {
             while (engine->popScope(scope)) {

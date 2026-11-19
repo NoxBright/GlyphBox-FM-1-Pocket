@@ -360,3 +360,45 @@ TEST_CASE("engine: play and stop through commands, positions published, no alloc
     CHECK_FALSE(engine->playPosition(0).playing);
     CHECK(engine->eventsTotal() == 2); // + the release
 }
+
+// --- M2.6: play modes -------------------------------------------------------------------
+
+TEST_CASE("chain preview loops one chain on one track, with its transposes; modes are reported")
+{
+    auto s = std::make_unique<Song>();
+    s->project.tempo = 125;
+    s->rows[0].chain[0] = 0x00; // the song plays chain 00 on track 0
+    s->chains[0].steps[0] = ChainStep{0x00, 0};
+    s->chains[3].steps[0] = ChainStep{0x00, 0};
+    s->chains[3].steps[1] = ChainStep{0x01, 12};
+    s->phrases[0].steps[0] = note(48, 0x01);
+    s->phrases[1].steps[0] = note(50, 0x01);
+
+    Sequencer seq(kRate);
+    CHECK(seq.mode() == PlayMode::Stopped);
+    seq.playChain(*s, 5, 3);
+    CHECK(seq.mode() == PlayMode::Chain);
+    const auto ons = noteOns(run(seq, *s, 5760 * 16 * 6)); // six phrases = three passes of the chain
+    REQUIRE(ons.size() == 6);
+    for (std::size_t i = 0; i < ons.size(); ++i) {
+        CHECK(ons[i].e.track == 5);
+        CHECK(ons[i].e.note == (i % 2 == 0 ? 48 : 62));
+    }
+    CHECK(seq.position(5).chain == 3);
+    CHECK_FALSE(seq.position(0).playing);
+
+    seq.playPhrase(*s, 2, 1);
+    CHECK(seq.mode() == PlayMode::Phrase);
+    run(seq, *s, 100);
+    CHECK(seq.position(2).chain == kEmpty);
+    seq.play(*s, 0);
+    CHECK(seq.mode() == PlayMode::Song);
+    run(seq, *s, 100);
+    CHECK(seq.position(0).chain == 0x00);
+    seq.stop();
+    CHECK(seq.mode() == PlayMode::Stopped);
+
+    // A chain without a phrase on its first step plays nothing.
+    seq.playChain(*s, 0, 7);
+    CHECK(seq.mode() == PlayMode::Stopped);
+}

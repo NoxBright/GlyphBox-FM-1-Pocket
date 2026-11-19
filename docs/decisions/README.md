@@ -27,3 +27,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0021](0021-groove-screen.md) | Groove screen | accepted |
 | [0022](0022-selection-and-clone.md) | Selection, copy, paste and clone | accepted |
 | [0023](0023-undo.md) | Undo and redo | accepted |
+| [0024](0024-play-modes.md) | Play modes | accepted |

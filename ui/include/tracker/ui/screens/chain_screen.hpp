@@ -33,6 +33,7 @@ public:
     const Selection& selection() const noexcept { return sel_; }
     int row() const noexcept { return row_; }
     int field() const noexcept { return field_; }
+    int songRow() const noexcept { return songRow_; }
 
     // Context from the Song screen: which chain, on which track, from which row.
     void open(int chain, int track, int songRow) noexcept;

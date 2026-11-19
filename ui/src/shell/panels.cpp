@@ -111,6 +111,18 @@ void drawRightPanel(Framebuffer& fb, const PanelState& st)
         stat(2, "XRN", static_cast<unsigned>(std::min<std::uint32_t>(a.xruns, 999)), a.xruns > 0);
         stat(3, "ALC", static_cast<unsigned>(std::min<std::uint32_t>(a.rtAllocations, 999)), a.rtAllocations > 0);
     }
+
+    // What START is playing (M2.6): SONG, CHAIN, PHRASE or TABLE.
+    if (st.telemetry && st.telemetry->mode != engine::PlayMode::Stopped) {
+        std::string_view mode = "SONG";
+        switch (st.telemetry->mode) {
+        case engine::PlayMode::Chain: mode = "CHAIN"; break;
+        case engine::PlayMode::Phrase: mode = "PHRASE"; break;
+        case engine::PlayMode::Table: mode = "TABLE"; break;
+        default: break;
+        }
+        drawText(fb, x, kRightPanel.bottom() - kGlyphH - 3, mode, Colour::Play);
+    }
 }
 
 } // namespace

@@ -225,7 +225,7 @@ void SongScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         drawTextAt(fb, 0, screenRow, hex2(static_cast<std::uint8_t>(r)).view(), r % 4 == 0 ? Colour::Text : Colour::Label);
         for (int t = 0; t < kTrackCount; ++t) {
             const TrackTelemetry& tt = ctx.telemetry.tracks[static_cast<std::size_t>(t)];
-            if (tt.playing && tt.songRow == r) {
+            if (tt.playing && tt.songRow == r && ctx.telemetry.mode == engine::PlayMode::Song) {
                 drawTextAt(fb, markerCol(t), screenRow, kPlayMarker, Colour::Play);
             }
             const std::uint8_t c = song.rows[static_cast<std::size_t>(r)].chain[static_cast<std::size_t>(t)];

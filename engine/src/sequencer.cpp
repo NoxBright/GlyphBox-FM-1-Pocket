@@ -60,6 +60,22 @@ void Sequencer::playPhrase(const Song& song, int track, int phrase) noexcept
     t.previewPhrase = phrase;
     t.active = true;
     playing_ = true;
+    mode_ = PlayMode::Phrase;
+}
+
+void Sequencer::playChain(const Song& song, int track, int chain) noexcept
+{
+    resetTracks(song);
+    if (track < 0 || track >= kTrackCount || chain < 0 || chain >= kChainCount ||
+        !validPhrase(song.chains[static_cast<std::size_t>(chain)].steps[0].phrase)) {
+        playing_ = false;
+        return;
+    }
+    Track& t = tracks_[static_cast<std::size_t>(track)];
+    t.previewChain = chain;
+    t.active = true;
+    playing_ = true;
+    mode_ = PlayMode::Chain;
 }
 
 void Sequencer::playTable(const Song& song, int track, int instrument, int note, int table) noexcept
@@ -76,6 +92,7 @@ void Sequencer::playTable(const Song& song, int track, int instrument, int note,
     t.instrument = static_cast<std::uint8_t>(instrument);
     t.active = true;
     playing_ = true;
+    mode_ = PlayMode::Table;
 }
 
 void Sequencer::play(const Song& song, int row) noexcept
@@ -91,6 +108,7 @@ void Sequencer::play(const Song& song, int row) noexcept
         t.active = validChain(cellAt(song, row, i)) && enterChainAt(song, t, row);
     }
     playing_ = true;
+    mode_ = PlayMode::Song;
     releasePending_ = release;
 }
 
@@ -115,6 +133,9 @@ TrackPosition Sequencer::position(int track) const noexcept
     p.phraseStep = static_cast<std::uint8_t>(t.phraseStep);
     p.phrase = p.playing && t.previewNote < 0 ? t.phrase : kEmpty;
     p.table = p.playing && t.table >= 0 ? static_cast<std::uint8_t>(t.table) : kEmpty;
+    p.chain = !p.playing || t.previewPhrase >= 0 || t.previewNote >= 0 ? kEmpty
+              : t.previewChain >= 0                                    ? static_cast<std::uint8_t>(t.previewChain)
+                                                                       : chainAt_[static_cast<std::size_t>(track)];
     p.tableRow = static_cast<std::uint8_t>(t.tableRow);
     return p;
 }
@@ -185,6 +206,13 @@ void Sequencer::advanceStepInner(const Song& song, Track& t) noexcept
     if (t.previewPhrase >= 0) {
         return; // phrase preview: loop the same phrase
     }
+    if (t.previewChain >= 0) {
+        // Chain preview: the next step with a phrase, or back to the first.
+        const Chain& chain = song.chains[static_cast<std::size_t>(t.previewChain)];
+        const int next = t.chainStep + 1;
+        t.chainStep = next < kChainSteps && validPhrase(chain.steps[static_cast<std::size_t>(next)].phrase) ? next : 0;
+        return;
+    }
 
     const std::uint8_t chainId = cellAt(song, t.songRow, track);
     if (validChain(chainId)) {
@@ -220,7 +248,9 @@ bool Sequencer::readStep(const Song& song, int index, Track& t, StepEvent& e) no
     if (t.previewPhrase >= 0) {
         phraseId = static_cast<std::uint8_t>(t.previewPhrase);
     } else {
-        const std::uint8_t chainId = cellAt(song, t.songRow, index);
+        const std::uint8_t chainId =
+            t.previewChain >= 0 ? static_cast<std::uint8_t>(t.previewChain) : cellAt(song, t.songRow, index);
+        chainAt_[static_cast<std::size_t>(index)] = chainId;
         if (!validChain(chainId)) {
             return false; // emptied by an edit since the step began: play nothing
         }

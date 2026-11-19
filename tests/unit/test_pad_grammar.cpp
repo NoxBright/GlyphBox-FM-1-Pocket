@@ -197,3 +197,13 @@ TEST_CASE("SELECT + A pastes; SELECT + L/R clone once per press (M2.4)")
     g.update(0);
     CHECK(toVector(g.update(bits({PadButton::A}))) == std::vector<Action>{{ActionType::Confirm}});
 }
+
+TEST_CASE("SELECT + START plays the song (M2.6)")
+{
+    PadGrammar g;
+    g.update(bits({PadButton::Select}));
+    CHECK(toVector(g.update(bits({PadButton::Select, PadButton::Start}))) ==
+          std::vector<Action>{{ActionType::PlaySong}});
+    g.update(0);
+    CHECK(toVector(g.update(bits({PadButton::Start}))) == std::vector<Action>{{ActionType::PlayStop}});
+}

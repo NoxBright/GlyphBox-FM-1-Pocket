@@ -151,7 +151,8 @@ Physical sources (gamepad via SDL3 Gamepad API, keyboard, later MIDI controller)
 | SELECT + A | Paste the copied block at the cursor row |
 | SELECT + L / R | Clone shallow / deep (Song: a chain, deep also its phrases; Chain: a phrase) |
 | B + L / R | Undo / redo (one user action per step; a held A + D‑pad run is one step) |
-| START | Play / stop (context: song vs. chain vs. phrase) |
+| START | Play / stop what this screen shows: song from the cursor row, loop this chain, preview this phrase, audition instrument/table |
+| SELECT + START | Play the whole song, from any screen |
 | L / R | Reserved modifiers (DEFAULT: L = previous item in pool, R = next item in pool). Must never be *required* for a core action, so an SNES/GB‑style pad still works fully |
 
 Exact rules (implemented in `ui/input/pad_grammar.*`, one test per rule):
@@ -193,13 +194,14 @@ Screens are arranged on a 2D grid; SELECT+D‑pad moves between neighbours.
 
 **Song and Chain screens — as built (M1.6b).**
 - **Song:** 256 rows × 8 tracks of chain ids, 16 rows visible, scrolling with the cursor; one ▶ per track at its own row. A inserts the last chain used; A+Left/Right ±1, A+Up/Down ±16 (`00`–`FE`); B+A clears; B+Up/Down jumps 16 rows, B+Left/Right to the first/last track. **START plays the song from the cursor row.** The decode line gives the chain's phrase count, and warns `SILENT` for a chain with none.
-- **Chain:** 16 steps of phrase + transpose (`S▶PH TSP`). A inserts the last phrase used; A+Left/Right ±1, A+Up/Down: phrase ±16, transpose ±12 (an octave). Transpose is signed, shown as hex (`0C` = +12, `FF` = −1) and as semitones on the decode line. B+A clears the step. L/R previous/next chain. START plays the song from the row the chain was opened from (chain preview arrives with the play modes in M2.6).
+- **Chain:** 16 steps of phrase + transpose (`S▶PH TSP`). A inserts the last phrase used; A+Left/Right ±1, A+Up/Down: phrase ±16, transpose ±12 (an octave). Transpose is signed, shown as hex (`0C` = +12, `FF` = −1) and as semitones on the decode line. B+A clears the step. L/R previous/next chain. **START loops this chain on its track** (M2.6); SELECT+START plays the song from the row the chain was opened from.
 - **Context navigation:** SELECT+Right **follows the cursor**: a song cell opens its chain, keeping its track and row; a chain step opens its phrase, and that phrase's preview then plays on the chain's track (and its FX decode reads that track's rack). From an empty cell the next screen keeps what it showed. SELECT+Left goes back without changing anything.
 
 **Instrument and Project screens — as built (M1.6c).**
 - **Instrument:** TYPE, NAME, SAMPLE slot, VOLUME, ROOT, FINE, START, END, LOOP, LOOP ST, with value bars and a **waveform of the sample** marking start (green), end (red) and loop start (amber, dotted so it stays visible where it meets the start). Up/Down chooses a setting; A+Left/Right ±1 (sample points: 1/256 of the length), A+Up/Down ±16 (root: an octave; points: 1/16). A on `TYPE NONE` makes a Sample instrument; switching back and forth keeps its settings (only NONE and SAMPLE for now). B+A resets a setting to its default. L/R previous/next instrument. **START auditions the instrument at its root note** on its track (engine `PreviewNote`, held until stopped). The name is shown; text entry arrives with the File screen (M2.7). SELECT+Right from the Phrase screen opens the instrument of the cursor's step.
 - **Project** (SELECT+Up from Chain, SELECT+Down back; the mini‑map lights `P`): TEMPO 20–999 BPM (±1 / ±10), TRANSPOSE in semitones for every track (±1 / ±12); B+A resets. The decode line gives the step length at the current tempo. SLOT 00–99 and SAVE / LOAD / NEW (A); an action that would lose work (SAVE over another project, LOAD or NEW with unsaved changes) asks for a second press, and `UNSAVED` shows in the title row (M1.7, decision 0018).
 - **START everywhere** now stops when anything is sounding (playback *or* a ringing preview), and otherwise asks the current screen what to play. Stop releases every voice, previews included.
+- **Play modes — as built (M2.6, decision 0024):** SONG, CHAIN, PHRASE, TABLE. The engine publishes the mode and each track's chain; the right panel shows the mode word while playing; the Song screen marks rows only in SONG mode.
 
 - **Groove** (SELECT+Down from Chain, SELECT+Up back; the mini‑map lights `G`): the 16 step lengths of a groove in ticks, 1–32, with a bar per step (one pixel per tick). 00 ends the groove, which loops and restarts with each phrase. A on 00 inserts the last length; A±1 / ±4; B+A sets 00; L/R change groove. The panel shows swing (2‑step grooves) and the phrase length in ticks and ms (M2.3, decision 0021).
 

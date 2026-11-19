@@ -40,6 +40,7 @@ struct Command {
         PlayPhrase,       // value = phrase id, track = which track plays it
         PreviewNote,      // value = note, track, instrument: audition one note (held until Stop)
         PlayTable,        // value = note, track, instrument, table: audition a table (until Stop)
+        PlayChain,        // value = chain, track: loop one chain on one track
         Stop,             // stops the sequencer and releases every voice
     };
     Type type = Type::ToneOff;
@@ -98,6 +99,9 @@ public:
     // running (tests, or after the audio device has stopped).
     const model::Song& mirror() const noexcept { return *mirror_; }
 
+    // What the sequencer is playing. Any thread.
+    PlayMode playMode() const noexcept { return static_cast<PlayMode>(mode_.load(std::memory_order_relaxed)); }
+
     // Where each track is playing (for the play markers). Any thread.
     TrackPosition playPosition(int track) const noexcept;
 
@@ -143,6 +147,8 @@ private:
     std::atomic<std::uint32_t> peakRightBits_{0};
     std::array<std::atomic<std::uint32_t>, model::kTrackCount> positions_{};
     std::array<std::atomic<std::uint32_t>, model::kTrackCount> trackInfo_{}; // phrase << 8 | sounding note
+    std::array<std::atomic<std::uint8_t>, model::kTrackCount> chainInfo_{};
+    std::atomic<std::uint8_t> mode_{0};
 
     // Audio-thread state.
     std::array<const SampleData*, model::kSampleSlots> samples_{};

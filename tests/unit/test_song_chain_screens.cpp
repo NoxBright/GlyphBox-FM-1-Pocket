@@ -21,6 +21,8 @@ struct Recorder : Transport {
     std::vector<std::pair<int, int>> phrases;
     int stops = 0;
     void playSong(int row) override { songs.push_back(row); }
+    std::vector<std::pair<int, int>> chains;
+    void playChain(int track, int chain) override { chains.emplace_back(track, chain); }
     void playPhrase(int track, int phrase) override { phrases.emplace_back(track, phrase); }
     void stop() override { ++stops; }
 };
@@ -127,6 +129,7 @@ TEST_CASE("song: every track draws its own play marker")
     Framebuffer fb;
     r.shell.draw(fb, r.ctx);
     CHECK(count(fb, Colour::Play) == 0);
+    r.telemetry.mode = tracker::engine::PlayMode::Song;
     r.telemetry.tracks[2].playing = true;
     r.telemetry.tracks[2].songRow = 3;
     r.shell.draw(fb, r.ctx);
@@ -135,7 +138,12 @@ TEST_CASE("song: every track draws its own play marker")
     r.telemetry.tracks[6].playing = true;
     r.telemetry.tracks[6].songRow = 9;
     r.shell.draw(fb, r.ctx);
-    CHECK(count(fb, Colour::Play) > one);
+    const long two = count(fb, Colour::Play);
+    CHECK(two > one);
+    // Previewing a chain or phrase: no song-row markers (the T and mode stay in the play colour).
+    r.telemetry.mode = tracker::engine::PlayMode::Chain;
+    r.shell.draw(fb, r.ctx);
+    CHECK(count(fb, Colour::Play) < two); // "CHAIN" replaces "SONG"; both markers are gone
 }
 
 // --- Chain -------------------------------------------------------------------------
@@ -201,9 +209,13 @@ TEST_CASE("moving right follows the cursor: song cell -> chain -> phrase, keepin
     REQUIRE(r.transport.phrases.size() == 1);
     CHECK(r.transport.phrases[0] == std::pair<int, int>{3, 7});
 
-    // Back on the chain, START plays the song from the row the chain was opened from.
+    // Back on the chain, START loops the chain on its track (M2.6);
+    // SELECT+START plays the song from the row the chain was opened from.
     r.nav(Direction::Left);
     r.act(ActionType::PlayStop);
+    REQUIRE(r.transport.chains.size() == 1);
+    CHECK(r.transport.chains[0] == std::pair<int, int>{3, 0x05});
+    r.act(ActionType::PlaySong);
     REQUIRE(r.transport.songs.size() == 1);
     CHECK(r.transport.songs[0] == 2);
 }
@@ -217,7 +229,7 @@ TEST_CASE("moving right from an empty cell keeps what the next screen showed")
     CHECK(r.shell.chainScreen().chain() == 4);
 }
 
-TEST_CASE("chain play markers come from each track's song row and chain step")
+TEST_CASE("chain play markers come from each track's chain and chain step")
 {
     Rig r(AppShell::Song);
     r.a(); // row 0 track 1 -> chain 00
@@ -227,13 +239,14 @@ TEST_CASE("chain play markers come from each track's song row and chain step")
     CHECK(count(fb, Colour::Play) == 0);
     r.telemetry.tracks[0].playing = true;
     r.telemetry.tracks[0].songRow = 0;
+    r.telemetry.tracks[0].chain = 0x00;
     r.telemetry.tracks[0].chainStep = 2;
     r.shell.draw(fb, r.ctx);
     const long withMarker = count(fb, Colour::Play);
     CHECK(withMarker > 0);
     // A track playing a different chain draws no marker here (only the side
     // panel's T▶ stays in the play colour).
-    r.telemetry.tracks[0].songRow = 1; // row 1 is empty
+    r.telemetry.tracks[0].chain = 0x05; // another chain
     r.shell.draw(fb, r.ctx);
     const long withoutMarker = count(fb, Colour::Play);
     CHECK(withoutMarker < withMarker);

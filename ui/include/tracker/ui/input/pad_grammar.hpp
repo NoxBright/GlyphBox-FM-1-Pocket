@@ -17,6 +17,7 @@
 //   B + L / R          Undo / Redo (repeat)
 //   B tap              Back            (on release, only if B was not part of a chord)
 //   START press        PlayStop
+//   SELECT + START     PlaySong (the whole song, from any screen)
 //   L / R              PrevItem / NextItem (repeat)
 
 #include "tracker/common/pad.hpp"
@@ -45,6 +46,7 @@ enum class ActionType : std::uint8_t {
     Clone,
     Undo,
     Redo,
+    PlaySong,
 };
 
 struct Action {

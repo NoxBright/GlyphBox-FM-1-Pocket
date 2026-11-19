@@ -5,6 +5,7 @@
 // The app fills it from the engine; tests fill it by hand.
 
 #include "tracker/engine/model/constants.hpp"
+#include "tracker/engine/sequencer.hpp"
 
 #include <array>
 #include <cstdint>
@@ -19,6 +20,7 @@ struct TrackTelemetry {
     std::uint8_t phraseStep = 0;
     std::uint8_t phrase = engine::model::kEmpty; // phrase id being played
     std::uint8_t note = engine::model::kEmpty;   // note sounding, or kEmpty
+    std::uint8_t chain = engine::model::kEmpty;  // chain being walked, or kEmpty
     std::uint8_t table = engine::model::kEmpty;  // table running, or kEmpty
     std::uint8_t tableRow = 0;
 };
@@ -38,6 +40,7 @@ struct AudioView {
 
 struct Telemetry {
     std::array<TrackTelemetry, engine::model::kTrackCount> tracks{};
+    engine::PlayMode mode = engine::PlayMode::Stopped;
     AudioView audio;
 
     bool anyPlaying() const noexcept
@@ -69,6 +72,8 @@ public:
     virtual ~Transport() = default;
     virtual void playSong(int row) = 0;
     virtual void playPhrase(int track, int phrase) = 0;
+    // Loop one chain on one track.
+    virtual void playChain(int /*track*/, int /*chain*/) {}
     virtual void stop() = 0;
     // Audition one note of an instrument on a track, held until stop().
     virtual void previewNote(int /*track*/, int /*instrument*/, int /*note*/) {}

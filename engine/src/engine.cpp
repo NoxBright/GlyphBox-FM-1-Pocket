@@ -81,6 +81,9 @@ void Engine::applyCommands() noexcept
         case Command::Type::PlayPhrase:
             sequencer_.playPhrase(*mirror_, c.track, static_cast<int>(c.value));
             break;
+        case Command::Type::PlayChain:
+            sequencer_.playChain(*mirror_, c.track, static_cast<int>(c.value));
+            break;
         case Command::Type::PlayTable:
             sequencer_.playTable(*mirror_, c.track, c.instrument, static_cast<int>(c.value), c.table);
             break;
@@ -105,6 +108,7 @@ void Engine::applyCommands() noexcept
 
 void Engine::publishPositions() noexcept
 {
+    mode_.store(static_cast<std::uint8_t>(sequencer_.mode()), std::memory_order_relaxed);
     for (int i = 0; i < model::kTrackCount; ++i) {
         const TrackPosition p = sequencer_.position(i);
         const std::uint32_t packed = (p.playing ? 0x01000000u : 0u) | (std::uint32_t{p.songRow} << 16) |
@@ -112,6 +116,7 @@ void Engine::publishPositions() noexcept
         positions_[static_cast<std::size_t>(i)].store(packed, std::memory_order_relaxed);
         const TrackVoices& tv = voices_[static_cast<std::size_t>(i)];
         const std::uint8_t note = tv.main.active() && !tv.main.releasing() ? tv.note : model::kEmpty;
+        chainInfo_[static_cast<std::size_t>(i)].store(p.chain, std::memory_order_relaxed);
         trackInfo_[static_cast<std::size_t>(i)].store((std::uint32_t{p.tableRow} << 24) | (std::uint32_t{p.table} << 16) |
                                                           (std::uint32_t{p.phrase} << 8) | note,
                                                        std::memory_order_relaxed);
@@ -141,6 +146,7 @@ TrackPosition Engine::playPosition(int track) const noexcept
     p.phrase = p.playing ? static_cast<std::uint8_t>(info >> 8) : model::kEmpty;
     p.table = static_cast<std::uint8_t>(info >> 16);
     p.tableRow = static_cast<std::uint8_t>((info >> 24) & 0x0F);
+    p.chain = chainInfo_[static_cast<std::size_t>(track)].load(std::memory_order_relaxed);
     return p;
 }
 

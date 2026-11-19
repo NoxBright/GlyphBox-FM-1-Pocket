@@ -72,7 +72,8 @@ TEST_CASE("replaying a log through grammar and shell is deterministic")
     hold(padBit(PadButton::Select), 2);
     hold(padBit(PadButton::Select) | padBit(PadButton::Left), 2); // to Chain
     hold(0, 2);
-    hold(padBit(PadButton::Start), 2); // play
+    hold(padBit(PadButton::Select), 2);
+    hold(padBit(PadButton::Select) | padBit(PadButton::Start), 2); // play the song
     hold(0, 2);
 
     struct Recorder : Transport {

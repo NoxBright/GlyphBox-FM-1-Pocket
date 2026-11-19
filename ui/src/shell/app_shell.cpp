@@ -126,6 +126,11 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
             }
             // Other Up/Down neighbours (File, Rack, Wave) arrive with their screens.
             break;
+        case ActionType::PlaySong:
+            // From the Song screen's cursor row there; elsewhere from the row
+            // the Chain screen was opened from.
+            ctx.transport.playSong(current_ == Song ? song_->row() : chain_->songRow());
+            break;
         case ActionType::PlayStop:
             if (ctx.telemetry.anySound()) {
                 ctx.transport.stop(); // also ends an instrument preview that is still ringing

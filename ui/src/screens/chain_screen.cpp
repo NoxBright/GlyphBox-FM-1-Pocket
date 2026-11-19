@@ -140,7 +140,7 @@ void ChainScreen::handle(const Action& a, ScreenContext& ctx)
     }
 }
 
-void ChainScreen::play(ScreenContext& ctx) { ctx.transport.playSong(songRow_); }
+void ChainScreen::play(ScreenContext& ctx) { ctx.transport.playChain(track_, chain_); }
 
 void ChainScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
 {
@@ -159,8 +159,7 @@ void ChainScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     bool playingStep[kChainSteps] = {};
     for (int t = 0; t < kTrackCount; ++t) {
         const TrackTelemetry& tt = ctx.telemetry.tracks[static_cast<std::size_t>(t)];
-        if (tt.playing && tt.chainStep < kChainSteps &&
-            song.rows[tt.songRow].chain[static_cast<std::size_t>(t)] == chain_) {
+        if (tt.playing && tt.chainStep < kChainSteps && tt.chain == chain_) {
             playingStep[tt.chainStep] = true;
         }
     }
