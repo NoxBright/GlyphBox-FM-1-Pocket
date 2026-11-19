@@ -2,6 +2,7 @@
 # May depend on common. Must not depend on SDL, ui, platform or app (DESIGN.md §5.1).
 add_library(tracker_engine STATIC
     src/document.cpp
+    src/io/project_format.cpp
     src/engine.cpp
     src/model/edit.cpp
     src/sample/sample_data.cpp

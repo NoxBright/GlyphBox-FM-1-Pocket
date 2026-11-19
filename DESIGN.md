@@ -385,6 +385,7 @@ Instruments are internal types, not external plugins. **No VST/CLAP in v1** (sco
 - `project.trk` is a **chunked binary** (RIFF‑style: 4‑char id + length + payload) with a format version. Unknown chunks are skipped, so newer files degrade gracefully in older builds.
 - Saves are atomic (write temp → rename). Autosave every N minutes to a rotating backup.
 - A debug JSON dump exists for diffing and tests, not as the main format.
+- **Format v1 — as built (M1.7, decision 0017):** `TRKP` + u16 version + reserved, then chunks `PROJ ROWS CHNS PHRS INST TABL GROV RACK SMPL`, then `CRC ` (CRC‑32 of everything before it); little‑endian. Pools are stored as their bytes (no padding by construction); project settings field by field. Reading is forgiving where old files must keep working (unknown, missing, short or long chunks; no CRC — each with a warning) and strict where data would be wrong (bad magic, newer version, truncation, CRC mismatch — nothing is loaded). A save → load → save round trip is byte‑identical. Pure functions in `engine/io/project_format.hpp`; no file access in the engine.
 
 ---
 

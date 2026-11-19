@@ -13,6 +13,7 @@ add_executable(tracker_unit_tests
     unit/test_phrase_screen.cpp
     unit/test_palette.cpp
     unit/test_png.cpp
+    unit/test_project_format.cpp
     unit/test_sample.cpp
     unit/test_sequencer.cpp
     unit/test_song_chain_screens.cpp
