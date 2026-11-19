@@ -14,3 +14,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0008](0008-mit-licence.md) | MIT licence | accepted |
 | [0009](0009-screen-structure.md) | Screen structure, informed by the Dirtywave M8 | accepted |
 | [0010](0010-common-layer.md) | A header-only common layer for shared plain types | accepted |
+| [0011](0011-empty-marker-and-step-encoding.md) | FF means empty; 255 chains and phrases; volume presence flag | accepted |

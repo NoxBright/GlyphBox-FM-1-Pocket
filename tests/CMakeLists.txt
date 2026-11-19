@@ -5,6 +5,7 @@ add_executable(tracker_unit_tests
     unit/test_framebuffer.cpp
     unit/test_input_log.cpp
     unit/test_layout.cpp
+    unit/test_model.cpp
     unit/test_pad_grammar.cpp
     unit/test_palette.cpp
     unit/test_png.cpp

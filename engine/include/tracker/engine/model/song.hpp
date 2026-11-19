@@ -1,0 +1,215 @@
+#pragma once
+
+// The song: every piece of musical data, as plain fixed-size structs
+// (DESIGN.md §4). No pointers, no heap, no constructors with side effects:
+// a Song can be copied with memcpy, compared with ==, and mirrored to the
+// audio thread (DESIGN.md §5.3). Default-constructed = an empty project.
+//
+// Layout is pinned by static_asserts at the bottom of this file. Changing a
+// struct changes the file format (PLAN.md §5.2 item 5): bump the format
+// version and keep a loader for the old one.
+
+#include "tracker/engine/model/constants.hpp"
+
+#include <array>
+#include <cstdint>
+#include <type_traits>
+
+namespace tracker::engine::model {
+
+// --- Song arrangement -----------------------------------------------------------
+
+// One row of the Song screen: a chain id (or kEmpty) per track.
+struct SongRow {
+    std::array<std::uint8_t, kTrackCount> chain = filled<kTrackCount>(kEmpty);
+    bool operator==(const SongRow&) const = default;
+};
+
+// --- Chain -----------------------------------------------------------------------
+
+struct ChainStep {
+    std::uint8_t phrase = kEmpty;  // phrase id 00-FE, or kEmpty
+    std::int8_t transpose = 0;     // semitones, -128..127 (shown as hex 00-FF)
+    bool operator==(const ChainStep&) const = default;
+};
+
+struct Chain {
+    std::array<ChainStep, kChainSteps> steps{};
+    bool operator==(const Chain&) const = default;
+};
+
+// --- Phrase (DESIGN.md §4.1: Note | Inst | Vol | FX | CMD) -------------------------
+
+struct PhraseStep {
+    std::uint8_t note = kNoteEmpty;    // 0-119, kNoteOff, kNoteEmpty
+    std::uint8_t instrument = kEmpty;  // 00-7F, kEmpty = keep current
+    std::uint8_t volume = 0;           // 00-FF, only meaningful with kStepHasVolume
+    std::uint8_t flags = 0;            // kStepHasVolume
+    std::uint8_t fxAddress = kEmpty;   // slot.param (see fxAddress()), kEmpty = none
+    std::uint8_t fxValue = 0;
+    std::uint8_t cmd = kCmdNone;       // command id, kCmdNone = none
+    std::uint8_t cmdValue = 0;
+    bool operator==(const PhraseStep&) const = default;
+};
+
+struct Phrase {
+    std::array<PhraseStep, kPhraseSteps> steps{};
+    bool operator==(const Phrase&) const = default;
+};
+
+// --- Table (runs once per tick) ----------------------------------------------------
+
+struct TableStep {
+    std::uint8_t volume = 0;          // only meaningful with kStepHasVolume
+    std::uint8_t flags = 0;
+    std::int8_t transpose = 0;        // semitones relative to the playing note
+    std::uint8_t fxAddress = kEmpty;
+    std::uint8_t fxValue = 0;
+    std::uint8_t cmd = kCmdNone;
+    std::uint8_t cmdValue = 0;
+    std::uint8_t reserved = 0;        // keeps the step 8 bytes; must stay 0
+    bool operator==(const TableStep&) const = default;
+};
+
+struct Table {
+    std::array<TableStep, kTableSteps> steps{};
+    bool operator==(const Table&) const = default;
+};
+
+// --- Groove ----------------------------------------------------------------------
+
+// Ticks per step, played in order until the first 0, then looping.
+// An all-zero groove is unused and plays as kDefaultTicksPerStep.
+struct Groove {
+    std::array<std::uint8_t, kGrooveSteps> ticks{};
+    bool operator==(const Groove&) const = default;
+};
+
+// --- Instrument (DESIGN.md §6) ---------------------------------------------------
+
+enum class InstrumentType : std::uint8_t {
+    None = 0,
+    Sample,
+    Pulse,
+    Wave,
+    Noise,
+    MidiOut,
+};
+
+// Every type uses the same 64-byte block (DESIGN.md §6: changing type never
+// reallocates). The meaning of `params` depends on `type`; typed accessors
+// arrive with each instrument (M1.4, M3.1, M4.3).
+struct Instrument {
+    InstrumentType type = InstrumentType::None;
+    std::array<std::uint8_t, 3> reserved{};             // must stay 0
+    std::array<char, kNameLength> name{};
+    std::array<std::uint8_t, 48> params{};
+    bool operator==(const Instrument&) const = default;
+};
+
+// --- Rack (DESIGN.md §4.2, §5.4) ------------------------------------------------
+
+enum class EffectType : std::uint8_t {
+    None = 0,
+    Filter,
+    Drive,
+    BitCrush,
+    Eq,
+    Compressor,
+    Chorus,
+    Delay,
+};
+
+struct RackSlot {
+    EffectType type = EffectType::None;          // unused for slot 0 (channel strip)
+    std::array<std::uint8_t, 15> reserved{};     // must stay 0
+    std::array<std::uint8_t, kRackParams> params{};
+    bool operator==(const RackSlot&) const = default;
+};
+
+struct Rack {
+    RackSlot strip = defaultStrip();             // slot 0
+    std::array<RackSlot, kRackSlots> slots{};    // slots 1-8
+
+    static constexpr RackSlot defaultStrip() noexcept
+    {
+        RackSlot s;
+        s.params[kStripVolume] = 0xC0;
+        s.params[kStripPan] = 0x80;  // centre
+        s.params[kStripSendA] = 0x00;
+        s.params[kStripSendB] = 0x00;
+        s.params[kStripWidth] = 0xFF;
+        return s;
+    }
+    bool operator==(const Rack&) const = default;
+};
+
+// --- Samples ---------------------------------------------------------------------
+
+// A reference to a file in the project's samples/ folder. The audio data itself
+// lives outside the song (DESIGN.md §5.3) and is loaded by name.
+struct SampleSlot {
+    std::array<char, kSampleFileLength> file{}; // empty = unused
+    bool operator==(const SampleSlot&) const = default;
+};
+
+// --- Project settings ------------------------------------------------------------
+
+struct ProjectSettings {
+    std::array<char, kProjectNameLength> name{};
+    std::uint16_t tempo = kDefaultTempo;
+    std::int8_t transpose = 0;
+    std::uint8_t reserved = 0;
+    std::uint32_t randomSeed = 0x00C0FFEE; // seeds every random element (DESIGN.md §5.4)
+    bool operator==(const ProjectSettings&) const = default;
+};
+
+// --- The song --------------------------------------------------------------------
+
+struct Song {
+    ProjectSettings project{};
+    std::array<SongRow, kSongRows> rows{};
+    std::array<Chain, kChainCount> chains{};
+    std::array<Phrase, kPhraseCount> phrases{};
+    std::array<Instrument, kInstrumentCount> instruments{};
+    std::array<Table, kTableCount> tables{};
+    std::array<Groove, kGrooveCount> grooves = defaultGrooves();
+    std::array<Rack, kTrackCount> racks{};
+    std::array<SampleSlot, kSampleSlots> samples{};
+
+    static constexpr std::array<Groove, kGrooveCount> defaultGrooves() noexcept
+    {
+        std::array<Groove, kGrooveCount> g{};
+        g[0].ticks[0] = kDefaultTicksPerStep; // groove 00: 6 ticks per step
+        return g;
+    }
+    bool operator==(const Song&) const = default;
+};
+
+// --- Layout pins -------------------------------------------------------------------
+// Sizes are part of the file format and of the audio-thread mirror.
+
+static_assert(sizeof(SongRow) == 8);
+static_assert(sizeof(ChainStep) == 2 && sizeof(Chain) == 32);
+static_assert(sizeof(PhraseStep) == 8 && sizeof(Phrase) == 128);
+static_assert(sizeof(TableStep) == 8 && sizeof(Table) == 128);
+static_assert(sizeof(Groove) == 16);
+static_assert(sizeof(Instrument) == 64);
+static_assert(sizeof(RackSlot) == 32 && sizeof(Rack) == 288);
+static_assert(sizeof(SampleSlot) == 64);
+static_assert(sizeof(ProjectSettings) == 24);
+
+// Byte-aligned except ProjectSettings (u16/u32), so no hidden padding anywhere:
+static_assert(alignof(PhraseStep) == 1 && alignof(Chain) == 1 && alignof(Rack) == 1);
+static_assert(sizeof(Song) == sizeof(ProjectSettings) + kSongRows * sizeof(SongRow) + kChainCount * sizeof(Chain) +
+                                  kPhraseCount * sizeof(Phrase) + kInstrumentCount * sizeof(Instrument) +
+                                  kTableCount * sizeof(Table) + kGrooveCount * sizeof(Groove) +
+                                  kTrackCount * sizeof(Rack) + kSampleSlots * sizeof(SampleSlot),
+              "Song must have no padding between pools");
+
+// DESIGN.md §5.3: the song is small plain data.
+static_assert(sizeof(Song) < 1024 * 1024, "the song must stay under 1 MB");
+static_assert(std::is_trivially_copyable_v<Song>, "the song must be copyable as plain bytes");
+static_assert(std::is_standard_layout_v<Song>);
+
+} // namespace tracker::engine::model

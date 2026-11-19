@@ -183,19 +183,26 @@ Screens are arranged on a 2D grid; SELECT+D‑pad moves between neighbours.
 
 ## 4. Musical data model
 
-Fixed‑capacity pools, hex‑indexed, plain data (no pointers, no heap inside the song). DEFAULT sizes:
+Fixed‑capacity pools, hex‑indexed, plain data (no pointers, no heap inside the song). Implemented in `engine/include/tracker/engine/model/` (M1.1); sizes and layout are pinned by `static_assert`s, and the whole `Song` is **78,456 bytes**, trivially copyable and comparable with `==`.
 
-| Entity | Count | Shape |
-|---|---|---|
-| Tracks | **8** (decided) | Monophonic, one instrument voice each |
-| Song | 256 rows × 8 tracks | Each cell = chain id or empty |
-| Chain | 256 | 16 steps × (phrase id, transpose) |
-| Phrase | 256 | 16 steps × (note, instrument, volume, fx, cmd) |
-| Instrument | 128 | Type + parameters (see §6) |
-| Table | 128 | 16 steps × (volume, transpose, fx, cmd), runs per tick |
-| Rack | 8 (one per track) | Channel strip + 8 effect slots (see §5.4) |
-| Groove | 32 | 16 steps of tick counts |
-| Sample slots | 128 | Reference into the sample store |
+| Entity | Count | Ids | Shape (bytes) |
+|---|---|---|---|
+| Tracks | **8** | 1–8 | Monophonic, one instrument voice each |
+| Song | 256 rows × 8 tracks | rows `00`–`FF` | Each cell = chain id or `FF` (empty) |
+| Chain | **255** | `00`–`FE` | 16 steps × (phrase id, transpose) = 32 |
+| Phrase | **255** | `00`–`FE` | 16 steps × 8 bytes = 128 |
+| Instrument | 128 | `00`–`7F` | type + name + 48 parameter bytes = 64 (§6) |
+| Table | 128 | `00`–`7F` | 16 steps × 8 bytes, runs per tick = 128 |
+| Rack | 8 (one per track) | — | channel strip + 8 effect slots, 32 bytes each = 288 (§5.4) |
+| Groove | 32 | `00`–`1F` | 16 tick counts; `0` ends the groove; all‑zero = unused (plays 6) |
+| Sample slots | 128 | `00`–`7F` | file name in the project's `samples/` folder (64 chars) |
+
+**Byte encodings** (decision 0011):
+- **`FF` = empty** for every id‑like byte: song cells, chain steps, the Instrument column and the FX address. That is why chains and phrases are `00`–`FE`.
+- **Notes:** `00`–`77` = C‑0 … B‑9, `FE` = `OFF`, `FF` = `---`.
+- **Volume** keeps the full `00`–`FF` range; a per‑step flags byte marks whether it is set (`--` when not).
+- **FX address:** high nibble = slot (`0` channel strip, `1`–`8` effects), low nibble = parameter. **CMD:** id `00` = none.
+- **Phrase step**, 8 bytes: note, instrument, volume, flags, FX address, FX value, CMD id, CMD value.
 
 ### 4.1 Phrase row — DECIDED
 
