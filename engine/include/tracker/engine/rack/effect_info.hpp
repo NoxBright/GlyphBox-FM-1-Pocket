@@ -1,0 +1,70 @@
+#pragma once
+
+// What every rack effect's parameters are, as static data (DESIGN.md §5.4,
+// decision 0027): name, unit, range, curve and default for each of up to 16
+// parameters. The UI labels and decodes FX cells from this table without
+// asking the engine; the effects map 00-FF onto their ranges with the same
+// functions, so what the screen says is what plays.
+
+#include "tracker/engine/model/song.hpp"
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <string_view>
+
+namespace tracker::engine {
+
+class Effect;
+
+enum class Curve : std::uint8_t {
+    Linear,      // min + (max - min) x v/FF
+    Exponential, // min x (max/min)^(v/FF): frequencies, times, ratios
+    Stepped,     // Linear, rounded to whole numbers (modes, bits)
+    Decibels,    // Linear in dB (shown in dB, used as a gain)
+    Centered,    // 00 = -max, 80 = exactly 0, FF = almost +max (EQ gains, pan)
+    Volume,      // the (v/FF)^2 volume curve, shown in dB
+};
+
+struct ParamInfo {
+    std::string_view name; // at most 9 characters
+    std::string_view unit; // "HZ", "MS", "DB", "%", "" ...
+    float min = 0.0f;
+    float max = 1.0f;
+    Curve curve = Curve::Linear;
+    std::uint8_t defaultValue = 0;
+    std::array<std::string_view, 4> steps{}; // names for a Stepped parameter's values, if any
+};
+
+struct EffectInfo {
+    model::EffectType type = model::EffectType::None;
+    std::string_view name; // at most 6 characters ("FILTER")
+    int paramCount = 0;
+    std::array<ParamInfo, model::kRackParams> params{};
+};
+
+// The table for an effect type (None: no parameters).
+const EffectInfo& effectInfo(model::EffectType type) noexcept;
+
+// The channel strip (rack slot 0): VOLUME, PAN, SEND A, SEND B, WIDTH.
+const EffectInfo& stripInfo() noexcept;
+
+// Every effect type in order (None first), for the Rack screen.
+inline constexpr std::array<model::EffectType, 8> kEffectTypes = {
+    model::EffectType::None, model::EffectType::Filter, model::EffectType::Drive, model::EffectType::BitCrush,
+    model::EffectType::Eq,   model::EffectType::Compressor, model::EffectType::Chorus, model::EffectType::Delay};
+
+// A parameter's value for byte `v`, in its unit (dB for Decibels).
+float paramValue(const ParamInfo& p, std::uint8_t v) noexcept;
+
+// dB to a linear gain.
+float decibelsToGain(float db) noexcept;
+
+// A slot set to `type` with every parameter at its default.
+model::RackSlot defaultSlot(model::EffectType type) noexcept;
+
+// A new effect of `type` (UI thread: may allocate), or null for None and for
+// types not built yet (the slot then passes sound through unchanged).
+std::unique_ptr<Effect> createEffect(model::EffectType type);
+
+} // namespace tracker::engine

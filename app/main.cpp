@@ -23,6 +23,7 @@
 // A = L, S = R, Shift = SELECT, Return/Space = START.
 #include "tracker/engine/document.hpp"
 #include "tracker/engine/engine.hpp"
+#include "tracker/engine/rack/rack_host.hpp"
 #include "tracker/engine/realtime.hpp"
 #include "tracker/engine/sample/sample_library.hpp"
 #include "tracker/engine/version.hpp"
@@ -284,6 +285,7 @@ int main(int argc, char** argv)
     auto engine = std::make_unique<engine::Engine>(kSampleRate); // heap: queues, mirror, voices
     engine::SampleLibrary library(engine.get());
     engine::Document doc(engine.get());
+    engine::RackHost racks(engine.get()); // rack effects: built here, swapped into the engine
 
     // Projects live in numbered slot folders; start with a new project (the
     // starter kit in slots 00-04, instruments 00-04 playing it).
@@ -396,6 +398,8 @@ int main(int argc, char** argv)
         } else {
             shell.update(grammar.update(held), held, ctx);
             session.sync();    // sample audio follows the slot names (imports, undo)
+            racks.sync(doc.song()); // rack effects follow the slot types
+            racks.collect();
             doc.flush();       // send this frame's edits to the engine
             library.collect(); // free samples the engine handed back
             shell.draw(fb, ctx);

@@ -22,6 +22,7 @@
 #include "tracker/engine/sample/sample_data.hpp"
 #include "tracker/engine/sample/sample_voice.hpp"
 #include "tracker/engine/voice.hpp"
+#include "tracker/engine/rack/effect.hpp"
 #include "tracker/engine/sequencer.hpp"
 #include "tracker/engine/spsc_queue.hpp"
 
@@ -63,6 +64,13 @@ struct SampleSwap {
     const SampleData* data = nullptr;
 };
 
+// Puts an effect in a rack slot (see RackHost). `slot` is 0-7 for slots 1-8.
+struct EffectSwap {
+    std::uint8_t track = 0;
+    std::uint8_t slot = 0;
+    Effect* effect = nullptr;
+};
+
 struct Levels {
     float peakLeft = 0.0f;  // linear, 0..1+ since the last takeLevels()
     float peakRight = 0.0f;
@@ -91,6 +99,10 @@ public:
     // frees a sample: the one it replaces comes back through popRetiredSample().
     bool postSample(std::uint8_t slot, const SampleData* data) noexcept { return sampleSwaps_.tryPush({slot, data}); }
     bool popRetiredSample(const SampleData*& out) noexcept { return retired_.tryPop(out); }
+
+    // Rack effect hand-off (used by RackHost, not directly). Same protocol as samples.
+    bool postEffect(const EffectSwap& s) noexcept { return effectSwaps_.tryPush(s); }
+    bool popRetiredEffect(Effect*& out) noexcept { return retiredEffects_.tryPop(out); }
     Levels takeLevels() noexcept;
 
     // Number of edit ops the audio thread has applied so far.
@@ -127,6 +139,10 @@ public:
 private:
     void applyEdits() noexcept;
     void applySampleSwaps() noexcept;
+    void applyEffectSwaps() noexcept;
+    void resetRacks() noexcept;
+    void rackParamChanged(int track, int slot, int param) noexcept;
+    Effect* activeEffect(int track, int slot) const noexcept; // slot 0-7
     void applyCommands() noexcept;
     void publishPositions() noexcept;
     void renderSubBlock(float* out, int frames, float& peakL, float& peakR) noexcept;
@@ -143,6 +159,8 @@ private:
     SpscQueue<Command, 64> commands_;
     SpscQueue<SampleSwap, 256> sampleSwaps_;
     SpscQueue<const SampleData*, 256> retired_; // > SampleLibrary::kMaxInFlight: never full
+    SpscQueue<EffectSwap, 128> effectSwaps_;
+    SpscQueue<Effect*, 128> retiredEffects_;    // > RackHost::kMaxInFlight: never full
     SpscQueue<ScopeFrame, 8> scope_;
     std::atomic<std::uint32_t> peakLeftBits_{0};
     std::atomic<std::uint32_t> peakRightBits_{0};
@@ -153,6 +171,9 @@ private:
 
     // Audio-thread state.
     std::array<const SampleData*, model::kSampleSlots> samples_{};
+    // Racks as they play: the song's racks, changed by FX columns, reset on play.
+    std::array<model::Rack, model::kTrackCount> live_{};
+    std::array<std::array<Effect*, model::kRackSlots>, model::kTrackCount> effects_{};
     Sequencer sequencer_;
     std::array<StepEvent, kMaxEventsPerSubBlock> events_{};
     int lastEventCount_ = 0;

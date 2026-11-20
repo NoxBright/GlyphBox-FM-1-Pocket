@@ -6,6 +6,8 @@
 #include "tracker/engine/sample/sample_params.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstring>
 #include <bit>
 #include <cmath>
 
@@ -24,11 +26,65 @@ Engine::Engine(int sampleRate)
 {
     gainStep_ = kToneAmplitude / (kFadeSeconds * static_cast<float>(sampleRate_));
     WaveTables::instance(); // built here, on the UI thread, never on the audio thread
+    live_ = mirror_->racks;
     // Nothing is sounding until the audio thread says otherwise (0 would read as note C-0).
     for (std::size_t i = 0; i < trackInfo_.size(); ++i) {
         trackInfo_[i].store((std::uint32_t{model::kEmpty} << 16) | (std::uint32_t{model::kEmpty} << 8) | model::kEmpty,
                             std::memory_order_relaxed);
         chainInfo_[i].store(model::kEmpty, std::memory_order_relaxed);
+    }
+}
+
+Effect* Engine::activeEffect(int track, int slot) const noexcept
+{
+    Effect* e = effects_[static_cast<std::size_t>(track)][static_cast<std::size_t>(slot)];
+    // Between a type edit and its swap the slot passes sound through.
+    return e != nullptr && e->type() == live_[static_cast<std::size_t>(track)].slots[static_cast<std::size_t>(slot)].type ? e : nullptr;
+}
+
+void Engine::applyEffectSwaps() noexcept
+{
+    EffectSwap swap;
+    while (effectSwaps_.tryPop(swap)) {
+        if (swap.track >= model::kTrackCount || swap.slot >= model::kRackSlots) {
+            continue;
+        }
+        Effect*& slot = effects_[swap.track][swap.slot];
+        Effect* old = slot;
+        slot = swap.effect;
+        if (slot != nullptr) {
+            slot->reset(sampleRate_, live_[swap.track].slots[swap.slot].params.data());
+        }
+        if (old != nullptr) {
+            retiredEffects_.tryPush(old); // sized so it never fills
+        }
+    }
+}
+
+// A live rack parameter changed (Rack edit or FX column): tell the effect.
+void Engine::rackParamChanged(int track, int slot, int param) noexcept
+{
+    if (track < 0 || track >= model::kTrackCount || slot < 1 || slot > model::kRackSlots || param >= model::kRackParams) {
+        return; // the strip is read from live_ every block
+    }
+    if (Effect* e = activeEffect(track, slot - 1)) {
+        e->setParam(param, live_[static_cast<std::size_t>(track)].slots[static_cast<std::size_t>(slot - 1)].params[static_cast<std::size_t>(param)], false);
+    }
+}
+
+// Play starts every rack from the song's values (DESIGN.md §5.4): deterministic from any start.
+void Engine::resetRacks() noexcept
+{
+    live_ = mirror_->racks;
+    for (int t = 0; t < model::kTrackCount; ++t) {
+        for (int s = 0; s < model::kRackSlots; ++s) {
+            if (Effect* e = activeEffect(t, s)) {
+                const auto& params = live_[static_cast<std::size_t>(t)].slots[static_cast<std::size_t>(s)].params;
+                for (int p = 0; p < model::kRackParams; ++p) {
+                    e->setParam(p, params[static_cast<std::size_t>(p)], true);
+                }
+            }
+        }
     }
 }
 
@@ -53,8 +109,27 @@ void Engine::applyEdits() noexcept
     model::EditOp op;
     std::uint64_t applied = 0;
     while (edits_.tryPop(op)) {
-        if (model::apply(*mirror_, op)) {
-            ++applied;
+        if (!model::apply(*mirror_, op)) {
+            continue;
+        }
+        ++applied;
+        // A rack edit changes what plays now: copy the bytes into the live racks too.
+        const model::EditTarget target = model::classify(op.offset);
+        if (target.pool == model::Pool::Racks) {
+            const std::size_t base = offsetof(model::Song, racks);
+            const std::size_t rel = op.offset - base;
+            if (rel + op.length <= sizeof(live_)) {
+                std::memcpy(reinterpret_cast<std::uint8_t*>(live_.data()) + rel, op.after.data(), op.length);
+                const std::size_t inRack = rel % sizeof(model::Rack);
+                const int slot = static_cast<int>(inRack / sizeof(model::RackSlot)); // 0 = strip
+                const std::size_t first = inRack % sizeof(model::RackSlot);
+                const std::size_t paramsAt = offsetof(model::RackSlot, params);
+                for (std::size_t b = first; b < first + op.length && b < sizeof(model::RackSlot); ++b) {
+                    if (b >= paramsAt) {
+                        rackParamChanged(target.index, slot, static_cast<int>(b - paramsAt));
+                    }
+                }
+            }
         }
     }
     if (applied != 0) {
@@ -87,14 +162,20 @@ void Engine::applyCommands() noexcept
         case Command::Type::SetToneFrequency:
             frequency_ = std::clamp(static_cast<double>(c.value), 20.0, sampleRate_ * 0.45);
             break;
-        case Command::Type::Play: sequencer_.play(*mirror_, static_cast<int>(c.value)); break;
+        case Command::Type::Play:
+            resetRacks();
+            sequencer_.play(*mirror_, static_cast<int>(c.value));
+            break;
         case Command::Type::PlayPhrase:
+            resetRacks();
             sequencer_.playPhrase(*mirror_, c.track, static_cast<int>(c.value));
             break;
         case Command::Type::PlayChain:
+            resetRacks();
             sequencer_.playChain(*mirror_, c.track, static_cast<int>(c.value));
             break;
         case Command::Type::PlayTable:
+            resetRacks();
             sequencer_.playTable(*mirror_, c.track, c.instrument, static_cast<int>(c.value), c.table);
             break;
         case Command::Type::PreviewNote: {
@@ -191,6 +272,7 @@ void Engine::process(float* out, int frames) noexcept
 {
     applyEdits(); // even for an empty block, so edits never wait for audio
     applySampleSwaps();
+    applyEffectSwaps();
     if (frames <= 0 || out == nullptr) {
         return;
     }
@@ -221,6 +303,14 @@ void Engine::handleEvent(const StepEvent& e) noexcept
         return;
     }
     TrackVoices& tv = voices_[e.track];
+    // FX column: set one live rack parameter (strip or effect) until changed or play restarts.
+    if (model::fxAddressValid(e.fxAddress)) {
+        const int slot = model::fxSlot(e.fxAddress);
+        const int param = model::fxParam(e.fxAddress);
+        model::Rack& rack = live_[e.track];
+        (slot == 0 ? rack.strip : rack.slots[static_cast<std::size_t>(slot - 1)]).params[static_cast<std::size_t>(param)] = e.fxValue;
+        rackParamChanged(e.track, slot, param);
+    }
     // Level FF is exactly unity, so songs without commands render as before.
     const auto levelGain = [](std::uint8_t level) { return level == 0xFF ? 1.0f : static_cast<float>(level) / 255.0f; };
 
@@ -293,13 +383,20 @@ void Engine::renderVoices(int from, int to) noexcept
     }
     for (std::size_t t = 0; t < voices_.size(); ++t) {
         TrackVoices& tv = voices_[t];
-        if (!tv.main.active() && !tv.tail.active()) {
-            continue;
-        }
-        tv.soundedThisBlock = true; // checked before rendering: a voice may finish inside
         float* buf = trackBuffers_[t].data() + static_cast<std::ptrdiff_t>(from) * 2;
-        tv.main.render(buf, to - from);
-        tv.tail.render(buf, to - from);
+        if (tv.main.active() || tv.tail.active()) {
+            tv.soundedThisBlock = true; // checked before rendering: a voice may finish inside
+            tv.main.render(buf, to - from);
+            tv.tail.render(buf, to - from);
+        }
+        // Rack slots 1-8 in order, on this stretch (events between stretches are
+        // sample-accurate). They run even on a silent track: delays and reverbs ring on.
+        for (int s = 0; s < model::kRackSlots; ++s) {
+            if (Effect* e = activeEffect(static_cast<int>(t), s)) {
+                e->process(buf, to - from);
+                tv.soundedThisBlock = true;
+            }
+        }
     }
 }
 
@@ -367,7 +464,7 @@ void Engine::renderSubBlock(float* out, int frames, float& peakL, float& peakR) 
     std::fill_n(mix_.begin(), frames * 2, 0.0f);
     for (std::size_t t = 0; t < voices_.size(); ++t) {
         TrackVoices& tv = voices_[t];
-        const model::RackSlot& strip = mirror_->racks[t].strip;
+        const model::RackSlot& strip = live_[t].strip;
         float panL = 1.0f;
         float panR = 1.0f;
         panGains(strip.params[model::kStripPan], panL, panR);

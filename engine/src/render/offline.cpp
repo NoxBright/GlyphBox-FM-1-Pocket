@@ -2,6 +2,7 @@
 
 #include "tracker/engine/document.hpp"
 #include "tracker/engine/engine.hpp"
+#include "tracker/engine/rack/rack_host.hpp"
 #include "tracker/engine/sample/sample_library.hpp"
 #include "tracker/engine/sample/starter_kit.hpp"
 
@@ -47,6 +48,9 @@ RenderResult renderSong(const model::Song& song, const SampleBank& samples, int 
         doc.flush();
         engine->process(nullptr, 0);
     } while (doc.pending() > 0);
+    RackHost racks(engine.get()); // effects for the song's rack slots, swapped in before the first note
+    racks.sync(doc.song());
+    engine->process(nullptr, 0);
     engine->post({Command::Type::Play, static_cast<float>(startRow)});
 
     RenderResult r;

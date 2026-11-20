@@ -17,6 +17,7 @@ add_executable(tracker_unit_tests
     unit/test_palette.cpp
     unit/test_png.cpp
     unit/test_project_format.cpp
+    unit/test_rack.cpp
     unit/test_render.cpp
     unit/test_save_load.cpp
     unit/test_sample.cpp

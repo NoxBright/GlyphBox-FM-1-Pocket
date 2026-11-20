@@ -13,6 +13,9 @@ add_library(tracker_engine STATIC
     src/sample/sample_params.cpp
     src/sample/sample_voice.cpp
     src/sample/starter_kit.cpp
+    src/rack/drive.cpp
+    src/rack/effect_info.cpp
+    src/rack/rack_host.cpp
     src/sequencer.cpp
     src/synth/chip_params.cpp
     src/synth/chip_voice.cpp
