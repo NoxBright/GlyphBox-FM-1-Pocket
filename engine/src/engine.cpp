@@ -125,7 +125,149 @@ void Engine::resetForPlay() noexcept
     masterVolume_ = Glide{};
     playArmed_ = true;
     songEnded_.store(false, std::memory_order_release);
+    if (clockOutStarted_) {
+        pushClockOut(ClockOutEvent::Kind::Stop, framesRendered_); // a new play restarts the master clock
+        clockOutStarted_ = false;
+    }
+    follow_.playing = false;
     resetRacks();
+}
+
+// --- MIDI clock (M4.2, decision 0034) ---------------------------------------------------
+
+void Engine::pushClockOut(ClockOutEvent::Kind kind, std::uint64_t frame) noexcept
+{
+    if (clockOutOn_.load(std::memory_order_relaxed)) {
+        clockOut_.tryPush({kind, frame}); // nobody taking them: they are dropped, never block
+    }
+}
+
+// A tick of ours started at `frame`: tell clock out, and let the follower compare.
+void Engine::clockTicked(std::uint64_t frame, bool song) noexcept
+{
+    if (song) {
+        if (!clockOutStarted_) {
+            pushClockOut(ClockOutEvent::Kind::Start, frame);
+            clockOutStarted_ = true;
+        }
+        pushClockOut(ClockOutEvent::Kind::Tick, frame);
+    }
+    if (follow_.playing) {
+        ++follow_.ourTicks;
+        follow_.ours[static_cast<std::size_t>(follow_.ourTicks % Follower::kHistory)] = frame;
+        steerClock();
+    }
+}
+
+// The newest tick both clocks have played: how far apart they were. Our next
+// ticks get shorter or longer to close a quarter of the gap per tick.
+void Engine::steerClock() noexcept
+{
+    Follower& f = follow_;
+    if (f.period <= 0.0) {
+        return;
+    }
+    const std::int64_t k = std::min(f.masterTicks, f.ourTicks);
+    if (k < 0 || f.masterTicks - k >= Follower::kHistory || f.ourTicks - k >= Follower::kHistory) {
+        // Nothing to compare (yet): at least run at the master's tempo.
+        sequencer_.setExternalTickLength(static_cast<std::uint64_t>(f.period * 256.0 + 0.5));
+        return;
+    }
+    const double ours = static_cast<double>(f.ours[static_cast<std::size_t>(k % Follower::kHistory)]);
+    const double master = static_cast<double>(f.master[static_cast<std::size_t>(k % Follower::kHistory)]);
+    const double error = ours - master;
+    f.correction = std::clamp(-0.25 * error, -0.1 * f.period, 0.1 * f.period);
+    const double length = f.period + f.correction;
+    sequencer_.setExternalTickLength(static_cast<std::uint64_t>(std::max(16.0, length) * 256.0 + 0.5));
+}
+
+void Engine::applyClockIn() noexcept
+{
+    ClockInEvent e;
+    Follower& f = follow_;
+    const bool following = clockFollowOn_.load(std::memory_order_relaxed);
+    while (clockIn_.tryPop(e)) {
+        if (!following) {
+            continue;
+        }
+        switch (e.kind) {
+        case ClockInEvent::Kind::Tick: {
+            if (f.haveLast && e.frame > f.lastMaster) {
+                const double interval = static_cast<double>(e.frame - f.lastMaster);
+                // A gap (the master paused its clock) starts the tempo estimate afresh.
+                if (f.period > 0.0 && (interval < 0.25 * f.period || interval > 4.0 * f.period)) {
+                    f.recentCount = 0;
+                }
+            }
+            // Tempo: the slope of a line through the last kFit ticks (least squares), which
+            // averages out arrival jitter and follows a tempo change within a beat.
+            if (f.recentCount == Follower::kFit) {
+                std::copy(f.recent.begin() + 1, f.recent.end(), f.recent.begin());
+                --f.recentCount;
+            }
+            f.recent[static_cast<std::size_t>(f.recentCount++)] = e.frame;
+            if (f.recentCount >= 2) {
+                const double n = f.recentCount;
+                const double meanI = (n - 1.0) / 2.0;
+                const double base = static_cast<double>(f.recent[0]);
+                double meanX = 0.0;
+                for (int i = 0; i < f.recentCount; ++i) {
+                    meanX += static_cast<double>(f.recent[static_cast<std::size_t>(i)]) - base;
+                }
+                meanX /= n;
+                double sxy = 0.0;
+                double sxx = 0.0;
+                for (int i = 0; i < f.recentCount; ++i) {
+                    const double di = i - meanI;
+                    sxy += di * (static_cast<double>(f.recent[static_cast<std::size_t>(i)]) - base - meanX);
+                    sxx += di * di;
+                }
+                if (sxy > 0.0) {
+                    f.period = sxy / sxx;
+                    externalBpm_.store(static_cast<float>(60.0 * sampleRate_ / (f.period * kTicksPerBeat)), std::memory_order_relaxed);
+                }
+            }
+            f.lastMaster = e.frame;
+            f.haveLast = true;
+            if (f.playing) {
+                f.masterTicks = f.awaitingFirst ? 0 : f.masterTicks + 1;
+                f.awaitingFirst = false;
+                f.master[static_cast<std::size_t>(f.masterTicks % Follower::kHistory)] = e.frame;
+                steerClock();
+            }
+            break;
+        }
+        case ClockInEvent::Kind::Start:
+        case ClockInEvent::Kind::Continue: {
+            // Play the song so that our tick 0 lands where the master's first clock is due.
+            const double period = f.period > 0.0 ? f.period
+                                                 : static_cast<double>(sampleRate_) * 60.0 / (mirror_->project.tempo * kTicksPerBeat);
+            const auto due = static_cast<std::uint64_t>(static_cast<double>(e.frame) + period);
+            resetForPlay();
+            sequencer_.play(*mirror_, 0);
+            const std::uint64_t startsAt = framesRendered_; // the next sub-block rendered: where the play begins
+            sequencer_.delayFirstTick(due > startsAt ? static_cast<std::uint32_t>(std::min<std::uint64_t>(due - startsAt, 1u << 20)) : 0u);
+            sequencer_.setExternalTickLength(static_cast<std::uint64_t>(period * 256.0 + 0.5));
+            f.playing = true;
+            f.awaitingFirst = true;
+            f.masterTicks = -1;
+            f.ourTicks = -1;
+            f.correction = 0.0;
+            break;
+        }
+        case ClockInEvent::Kind::Stop:
+            if (f.playing) {
+                f.playing = false;
+                sequencer_.stop();
+            }
+            break;
+        }
+    }
+    if (!following && (f.playing || f.haveLast)) {
+        f = Follower{};
+        sequencer_.setExternalTickLength(0);
+        externalBpm_.store(0.0f, std::memory_order_relaxed);
+    }
 }
 
 void Engine::applySampleSwaps() noexcept
@@ -269,6 +411,11 @@ void Engine::applyCommands() noexcept
             break;
         }
         case Command::Type::Stop:
+            if (clockOutStarted_) {
+                pushClockOut(ClockOutEvent::Kind::Stop, framesRendered_);
+                clockOutStarted_ = false;
+            }
+            follow_.playing = false;
             sequencer_.stop();
             for (TrackVoices& tv : voices_) {
                 tv.main.release(); // also ends previews, which the sequencer does not own
@@ -431,6 +578,7 @@ void Engine::process(float* out, int frames) noexcept
         return;
     }
     applyCommands();
+    applyClockIn();
 
     // The engine always renders whole sub-blocks of kSubBlock frames and hands
     // out what the device asks for, keeping the rest for the next call (M4.1).
@@ -457,6 +605,7 @@ void Engine::process(float* out, int frames) noexcept
             heldFrames_ = kSubBlock;
         }
         const int n = std::min(heldFrames_, frames - done);
+        framesOut_ += static_cast<std::uint64_t>(n);
         std::copy_n(held_.data() + static_cast<std::ptrdiff_t>(heldAt_) * 2, n * 2, out + static_cast<std::ptrdiff_t>(done) * 2);
         heldAt_ += n;
         heldFrames_ -= n;
@@ -671,8 +820,17 @@ void Engine::renderMaster(int frames) noexcept
 
 void Engine::renderSubBlock(float* out, int frames, float& peakL, float& peakR) noexcept
 {
+    const bool wasPlayingSong = sequencer_.mode() == PlayMode::Song;
     lastEventCount_ = sequencer_.advance(*mirror_, frames, events_);
     eventsTotal_.fetch_add(static_cast<std::uint64_t>(lastEventCount_), std::memory_order_relaxed);
+    const bool songTicks = wasPlayingSong || sequencer_.mode() == PlayMode::Song;
+    for (std::uint32_t at : sequencer_.tickFrames()) {
+        clockTicked(framesRendered_ + at, songTicks);
+    }
+    if (wasPlayingSong && sequencer_.mode() != PlayMode::Song && clockOutStarted_) {
+        pushClockOut(ClockOutEvent::Kind::Stop, framesRendered_); // a play-once pass ended
+        clockOutStarted_ = false;
+    }
     if (sequencer_.songEnded() && !songEnded_.load(std::memory_order_relaxed)) {
         songLength_ = framesRendered_ - playStartFrame_ + sequencer_.endFrame();
         songEnded_.store(true, std::memory_order_release);

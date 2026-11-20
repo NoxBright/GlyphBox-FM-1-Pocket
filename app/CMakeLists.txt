@@ -8,6 +8,7 @@ tracker_set_warnings(tracker_session)
 
 add_executable(tracker
     main.cpp
+    midi_sync.cpp
     ${PROJECT_SOURCE_DIR}/cmake/realtime_alloc_guard.cpp)
 target_link_libraries(tracker PRIVATE tracker_session tracker_platform tracker_ui tracker_engine)
 tracker_set_warnings(tracker)

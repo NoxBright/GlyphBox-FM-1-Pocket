@@ -90,6 +90,30 @@ struct StemTaps {
     std::array<float*, kCount> buffers{}; // null: not wanted
 };
 
+// MIDI clock (M4.2, decision 0034). Frames count the engine's output from its
+// creation: frame k is the k-th frame process() ever handed out.
+//
+// Clock out: while the song plays (and clock out is on) the engine reports a
+// Start before its first tick, one Tick per tick (24 per beat) and a Stop, each
+// at the frame it happens; the app sends them as MIDI bytes when that frame is
+// heard.
+struct ClockOutEvent {
+    enum class Kind : std::uint8_t { Start, Tick, Stop };
+    Kind kind = Kind::Tick;
+    std::uint64_t frame = 0;
+};
+
+// Clock in: the app stamps each incoming clock message with the frame being
+// heard when it arrived. With clock follow on, Start (or Continue) plays the
+// song from row 00 so that its first tick lands on the master's first clock,
+// Stop stops, and every Tick steers the engine's tick length: a smoothed
+// period plus a correction that pulls the engine's ticks onto the master's.
+struct ClockInEvent {
+    enum class Kind : std::uint8_t { Start, Continue, Tick, Stop };
+    Kind kind = Kind::Tick;
+    std::uint64_t frame = 0;
+};
+
 struct Levels {
     float peakLeft = 0.0f;  // linear, 0..1+ since the last takeLevels()
     float peakRight = 0.0f;
@@ -170,6 +194,20 @@ public:
     // The note a track's voice is sounding (not releasing), or kEmpty. Any thread.
     std::uint8_t soundingNote(int track) const noexcept;
 
+    // --- MIDI clock (M4.2) -----------------------------------------------------
+    // Clock out events are queued only while this is on (any thread).
+    void setClockOut(bool on) noexcept { clockOutOn_.store(on, std::memory_order_relaxed); }
+    // UI or MIDI thread: the app's sender takes them (single consumer).
+    bool popClockOut(ClockOutEvent& out) noexcept { return clockOut_.tryPop(out); }
+    // Follow an external clock (any thread). Off: the song's tempo rules again.
+    void setClockFollow(bool on) noexcept { clockFollowOn_.store(on, std::memory_order_relaxed); }
+    // From the MIDI input thread only (single producer).
+    bool postClockIn(const ClockInEvent& e) noexcept { return clockIn_.tryPush(e); }
+    // The followed clock's tempo in BPM, 0 if none yet. Any thread.
+    float externalBpm() const noexcept { return externalBpm_.load(std::memory_order_relaxed); }
+    // Frames handed out so far (the clock's frame count). Audio thread, or tests.
+    std::uint64_t framesOut() const noexcept { return framesOut_; }
+
     // A PlaySongOnce pass has reached the end of the song. Any thread.
     bool songEnded() const noexcept { return songEnded_.load(std::memory_order_acquire); }
     // Frames from the play start to the end of that pass (valid once songEnded();
@@ -208,6 +246,10 @@ private:
     void applyWaveSwaps() noexcept;
     void resetRacks() noexcept;
     void resetForPlay() noexcept;
+    void applyClockIn() noexcept;
+    void clockTicked(std::uint64_t frame, bool song) noexcept;
+    void steerClock() noexcept;
+    void pushClockOut(ClockOutEvent::Kind kind, std::uint64_t frame) noexcept;
     void rackParamChanged(int track, int slot, int param) noexcept;
     void mixerParamChanged(int slot, int param, bool snap) noexcept;
     void renderMaster(int frames) noexcept;
@@ -281,6 +323,32 @@ private:
     int tapOffset_ = 0;                // frames into the current process() call
     std::atomic<bool> songEnded_{false};
     std::uint64_t playStartFrame_ = 0; // framesRendered_ when the last play began
+    std::uint64_t framesOut_ = 0;      // frames handed out by process()
+
+    // MIDI clock.
+    SpscQueue<ClockOutEvent, 1024> clockOut_;
+    SpscQueue<ClockInEvent, 1024> clockIn_;
+    std::atomic<bool> clockOutOn_{false};
+    std::atomic<bool> clockFollowOn_{false};
+    std::atomic<float> externalBpm_{0.0f};
+    bool clockOutStarted_ = false;      // a Start went out for the song playing now
+    struct Follower {
+        static constexpr int kHistory = 64;
+        double period = 0.0;            // smoothed master tick length, samples (0: unknown)
+        std::uint64_t lastMaster = 0;   // frame of the last master tick
+        bool haveLast = false;
+        bool playing = false;           // following a master's Start
+        bool awaitingFirst = false;     // the next master tick is its tick 0
+        std::int64_t masterTicks = -1;  // index of the last master tick since Start
+        std::int64_t ourTicks = -1;     // index of our last tick since the followed play began
+        std::array<std::uint64_t, kHistory> master{};
+        std::array<std::uint64_t, kHistory> ours{};
+        double correction = 0.0;        // samples per tick, pulling our ticks onto the master's
+        // The master's recent ticks, for its tempo: a straight line fitted through the last kFit.
+        static constexpr int kFit = 24;
+        std::array<std::uint64_t, kFit> recent{};
+        int recentCount = 0;
+    } follow_;
     std::uint64_t songLength_ = 0;
 
     // One playing voice and one fading tail per track (DESIGN.md §5.4).

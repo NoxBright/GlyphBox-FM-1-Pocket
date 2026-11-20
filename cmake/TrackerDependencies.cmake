@@ -55,3 +55,29 @@ FetchContent_Declare(stb_image
 FetchContent_MakeAvailable(stb_image)
 add_library(tracker_stb_image INTERFACE)
 target_include_directories(tracker_stb_image SYSTEM INTERFACE "${stb_image_SOURCE_DIR}")
+
+# RtMidi 6.0.0 (MIT-style licence): MIDI ports for clock in/out (M4.2, decision 0034).
+# Only RtMidi.cpp is built, into tracker_rtmidi, with the one OS backend we use:
+# WinMM on Windows, CoreMIDI on macOS (no JACK, ALSA or the library's own CMake).
+FetchContent_Declare(rtmidi
+    URL      https://github.com/thestk/rtmidi/archive/refs/tags/6.0.0.tar.gz
+    URL_HASH SHA256=ef7bcda27fee6936b651c29ebe9544c74959d0b1583b716ce80a1c6fea7617f0
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SOURCE_SUBDIR do-not-build) # no CMakeLists there: download only, its own build is not used
+FetchContent_MakeAvailable(rtmidi)
+add_library(tracker_rtmidi STATIC "${rtmidi_SOURCE_DIR}/RtMidi.cpp")
+target_include_directories(tracker_rtmidi SYSTEM PUBLIC "${rtmidi_SOURCE_DIR}")
+if(WIN32)
+    target_compile_definitions(tracker_rtmidi PRIVATE __WINDOWS_MM__)
+    target_link_libraries(tracker_rtmidi PRIVATE winmm)
+elseif(APPLE)
+    target_compile_definitions(tracker_rtmidi PRIVATE __MACOSX_CORE__)
+    target_link_libraries(tracker_rtmidi PRIVATE "-framework CoreMIDI" "-framework CoreAudio" "-framework CoreFoundation")
+else()
+    target_compile_definitions(tracker_rtmidi PRIVATE __RTMIDI_DUMMY__) # Linux is untested in v1 (BACKLOG)
+endif()
+if(MSVC)
+    target_compile_options(tracker_rtmidi PRIVATE /W0)
+else()
+    target_compile_options(tracker_rtmidi PRIVATE -w)
+endif()

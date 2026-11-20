@@ -128,6 +128,7 @@ Draws the 16 waves a Wave instrument can play as DRAWN 0–F. A wave has up to 1
 ### Project (above Chain)
 - **TEMPO:** 20–999 BPM. **TRANSPOSE:** semitones, for every track.
 - **SLOT 00–99** with **SAVE**, **LOAD** and **NEW**. A second press of A is asked for when work would be lost: saving over another project, or loading or starting new with unsaved changes. `UNSAVED` shows in the title row.
+- **SYNC** shows the MIDI clock: INTERNAL, CLOCK OUT (the tracker is the master: other gear follows it while the song plays), or CLOCK IN with the tempo it hears (the tracker follows: the master's Start plays the song from the top, its Stop stops it, and its tempo replaces the song's). For now the MIDI ports are chosen when starting the app (see §9); a Settings screen comes later.
 - **EXPORT:** A renders the song once from row 00, plus the echoes and reverb that ring on after it, faster than real time, in the background; you can keep working. The line shows `EXPORTING` and the time written so far; A again stops it. The files go to the `exports` folder next to your project slots (`exports/slot-NN`, or `exports/new` for a project not saved yet):
   - `mix.wav`: the song as you hear it.
   - `track-1.wav` … `track-8.wav`: each track after its channel strip (volume, pan, width), and `send-a.wav`, `send-b.wav`: the delay and reverb returns. Together these stems are the mix before the master section; tracks that never sound are left out.
@@ -285,6 +286,10 @@ A project is a folder: `slot-NN/project.trk` plus `samples/`. Projects live in y
 | `--projects DIR` | where project slots are saved |
 | `--samples DIR` | where the File screen opens |
 | `--open-slot N` | open project slot N at start |
+| `--list-midi` | show the MIDI ports and quit |
+| `--midi-out PORT` | send MIDI clock to PORT (its number, or part of its name) |
+| `--midi-in PORT` | follow MIDI clock from PORT |
+| `--midi-offset MS` | send clock MS milliseconds later (negative: earlier), if another device sounds ahead of or behind the tracker |
 | `--capture FILE S` | record S seconds of what you hear, from the first time you press play, to a WAV |
 | `--scale N`, `--fullscreen`, `--no-vsync` | window |
 | `--no-audio` | run without sound |
@@ -298,7 +303,8 @@ A project is a folder: `slot-NN/project.trk` plus `samples/`. Projects live in y
 ## Not yet
 
 These are planned but not built yet:
-- MIDI out (M4);
+- MIDI out notes (M4.3);
+- resuming from the middle of the song when a master sends Continue (it starts from the top);
 - an instrument table that every note starts;
 - auditioning a file before importing it;
 - typing names.

@@ -20,6 +20,10 @@
 //   --projects DIR      where project slots live (default: the user data folder)
 //   --samples DIR       where the File screen opens (default: the home folder)
 //   --open-slot N       load project slot N at start
+//   --list-midi         print the MIDI ports and quit
+//   --midi-out PORT     send MIDI clock to PORT (a number, or part of its name)
+//   --midi-in PORT      follow MIDI clock from PORT (start, stop and tempo)
+//   --midi-offset MS    send clock MS milliseconds later (negative: earlier) than the audio it marks
 //   --capture FILE S    record the first S seconds of live output from the first
 //                       play start to a 32-bit float WAV (compared with exports, M4.1)
 // Keys: F12 saves screenshot-NNN.png (4x). Default pad keys: arrows, X = A, Z = B,
@@ -34,6 +38,7 @@
 #include "tracker/engine/version.hpp"
 #include "tracker/platform/audio.hpp"
 #include "tracker/platform/input.hpp"
+#include "tracker/platform/midi.hpp"
 #include "tracker/platform/platform.hpp"
 #include "tracker/platform/window.hpp"
 #include "tracker/ui/framebuffer.hpp"
@@ -45,6 +50,7 @@
 #include "tracker/ui/shell/app_shell.hpp"
 #include "tracker/ui/test_screen.hpp"
 
+#include "midi_sync.hpp"
 #include "session.hpp"
 
 #include <algorithm>
@@ -78,6 +84,10 @@ struct Options {
     std::string projectsDir;
     std::string samplesDir;
     int openSlot = -1;
+    bool listMidi = false;
+    std::string midiOut;
+    std::string midiIn;
+    double midiOffsetMs = 0.0;
     std::string capturePath;
     double captureSeconds = 0.0;
 };
@@ -117,6 +127,14 @@ bool parseOptions(int argc, char** argv, Options& out)
                 std::fprintf(stderr, "unknown screen: %s (use phrase, song or layout)\n", name);
                 return false;
             }
+        } else if (std::strcmp(a, "--list-midi") == 0) {
+            out.listMidi = true;
+        } else if (std::strcmp(a, "--midi-out") == 0 && hasValue) {
+            out.midiOut = argv[++i];
+        } else if (std::strcmp(a, "--midi-in") == 0 && hasValue) {
+            out.midiIn = argv[++i];
+        } else if (std::strcmp(a, "--midi-offset") == 0 && hasValue) {
+            out.midiOffsetMs = std::atof(argv[++i]);
         } else if (std::strcmp(a, "--open-slot") == 0 && hasValue) {
             out.openSlot = std::atoi(argv[++i]);
         } else if (std::strcmp(a, "--capture") == 0 && i + 2 < argc) {
@@ -195,6 +213,7 @@ void printGamepads(const std::vector<std::string>& names)
 // allocated up front; the callback only copies into it.
 struct AudioUser {
     tracker::engine::Engine* engine = nullptr;
+    tracker::app::AudioClock clock; // where the output is in time (MIDI clock)
     std::vector<float> capture;
     std::size_t captured = 0; // audio thread only, read after the device stops
     bool capturing = false;
@@ -204,6 +223,7 @@ struct AudioUser {
 void renderAudio(void* user, float* out, int frames)
 {
     auto* a = static_cast<AudioUser*>(user);
+    a->clock.publish(a->engine->framesOut(), tracker::platform::nowNs());
     a->engine->process(out, frames);
     if (a->captured >= a->capture.size()) {
         return; // no capture, or full
@@ -269,6 +289,19 @@ int main(int argc, char** argv)
     Options opts;
     if (!parseOptions(argc, argv, opts)) {
         return 2;
+    }
+    if (opts.listMidi) {
+        const auto outs = platform::midiOutputNames();
+        const auto ins = platform::midiInputNames();
+        std::printf("MIDI outputs:%s\n", outs.empty() ? " none" : "");
+        for (std::size_t p = 0; p < outs.size(); ++p) {
+            std::printf("  %zu: %s\n", p, outs[p].c_str());
+        }
+        std::printf("MIDI inputs:%s\n", ins.empty() ? " none" : "");
+        for (std::size_t p = 0; p < ins.size(); ++p) {
+            std::printf("  %zu: %s\n", p, ins[p].c_str());
+        }
+        return 0;
     }
 
     const std::string version(engine::versionString());
@@ -369,6 +402,27 @@ int main(int argc, char** argv)
         engine->post({engine::Command::Type::ToneOn});
     }
 
+    // MIDI clock (M4.2). A frame is heard about one device buffer after its callback.
+    const int deviceBuffer = audio ? audio->stats().deviceBufferFrames : 0;
+    const auto midiLatencyNs = static_cast<std::int64_t>(static_cast<double>(deviceBuffer) * 1.0e9 / kSampleRate + opts.midiOffsetMs * 1.0e6);
+    app::MidiSync midi(*engine, audioUser.clock, kSampleRate, midiLatencyNs);
+    bool clockOut = false;
+    bool clockIn = false;
+    if (!opts.midiOut.empty()) {
+        const auto names = platform::midiOutputNames();
+        const int port = platform::findMidiPort(names, opts.midiOut);
+        std::string why = port < 0 ? "no MIDI output matches \"" + opts.midiOut + "\" (see --list-midi)" : std::string();
+        clockOut = port >= 0 && midi.startClockOut(port, why);
+        std::printf("  midi clock out: %s\n", clockOut ? names[static_cast<std::size_t>(port)].c_str() : why.c_str());
+    }
+    if (!opts.midiIn.empty()) {
+        const auto names = platform::midiInputNames();
+        const int port = platform::findMidiPort(names, opts.midiIn);
+        std::string why = port < 0 ? "no MIDI input matches \"" + opts.midiIn + "\" (see --list-midi)" : std::string();
+        clockIn = port >= 0 && midi.startClockIn(port, why);
+        std::printf("  midi clock in: %s\n", clockIn ? names[static_cast<std::size_t>(port)].c_str() : why.c_str());
+    }
+
     ui::Framebuffer fb;
     const ui::Palette palette = ui::defaultPalette();
     ui::PadGrammar grammar;
@@ -430,6 +484,9 @@ int main(int argc, char** argv)
         telemetry.rack.valid = true;
         telemetry.mixer.valid = true;
         telemetry.mixer.limiterDb = engine->limiterReductionDb();
+        telemetry.sync.clockOut = clockOut;
+        telemetry.sync.clockIn = clockIn;
+        telemetry.sync.externalBpm = engine->externalBpm();
         for (int s = 0; s < engine::model::kMixerSlots; ++s) {
             for (int q = 0; q < engine::model::kRackParams; ++q) {
                 telemetry.mixer.values[static_cast<std::size_t>(s)][static_cast<std::size_t>(q)] = engine->liveMixerParam(s, q);
@@ -540,6 +597,10 @@ int main(int argc, char** argv)
         std::printf("  waiting for the export to finish\n");
     }
     session.waitForExport();
+    if (clockOut || clockIn) {
+        std::printf("  midi: %llu clock message(s) sent, %llu received\n", static_cast<unsigned long long>(midi.sent()),
+                    static_cast<unsigned long long>(midi.received()));
+    }
     std::printf("  edits: %llu\n", static_cast<unsigned long long>(doc.editsMade()));
     std::printf("  exited cleanly after %ld frame(s)\n", frames);
     return exitCode;

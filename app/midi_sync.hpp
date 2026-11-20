@@ -1,0 +1,96 @@
+#pragma once
+
+// MIDI clock between the engine and MIDI ports (M4.2, decision 0034).
+//
+// The engine works in output frames; MIDI works in wall-clock time. AudioClock
+// ties the two together: every audio callback publishes the frame it starts
+// handing out and when. A frame is heard about one device buffer (plus a
+// user offset) after its callback.
+//
+// Clock out: a thread takes the engine's Start / Tick / Stop events and sends
+// FA / F8 / FC when their frame is heard.
+// Clock in: each FA / FB / F8 / FC that arrives is stamped with the frame being
+// heard at that moment and passed to the engine, which follows it.
+
+#include "tracker/engine/engine.hpp"
+#include "tracker/platform/midi.hpp"
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <thread>
+
+namespace tracker::app {
+
+class AudioClock {
+public:
+    // Audio thread, at the start of each callback: the first frame it hands out, and now.
+    void publish(std::uint64_t frame, std::uint64_t nowNs) noexcept
+    {
+        version_.fetch_add(1, std::memory_order_acq_rel); // odd: being written
+        frame_.store(frame, std::memory_order_relaxed);
+        ns_.store(nowNs, std::memory_order_relaxed);
+        version_.fetch_add(1, std::memory_order_release); // even: consistent
+    }
+    // Any thread. False until the first callback.
+    bool read(std::uint64_t& frame, std::uint64_t& ns) const noexcept
+    {
+        for (int tries = 0; tries < 100; ++tries) {
+            const std::uint64_t v = version_.load(std::memory_order_acquire);
+            if ((v & 1u) != 0) {
+                continue;
+            }
+            frame = frame_.load(std::memory_order_relaxed);
+            ns = ns_.load(std::memory_order_relaxed);
+            std::atomic_thread_fence(std::memory_order_acquire);
+            if (version_.load(std::memory_order_relaxed) == v) {
+                return v != 0;
+            }
+        }
+        return false;
+    }
+
+private:
+    std::atomic<std::uint64_t> version_{0};
+    std::atomic<std::uint64_t> frame_{0};
+    std::atomic<std::uint64_t> ns_{0};
+};
+
+class MidiSync {
+public:
+    // `latencyNs`: from a callback to its first frame being heard (device buffer + offset).
+    MidiSync(engine::Engine& engine, const AudioClock& clock, int sampleRate, std::int64_t latencyNs);
+    ~MidiSync(); // stops the sender thread and closes the ports
+    MidiSync(const MidiSync&) = delete;
+    MidiSync& operator=(const MidiSync&) = delete;
+
+    // Opens a port and turns that direction on in the engine.
+    bool startClockOut(int outputIndex, std::string& error);
+    bool startClockIn(int inputIndex, std::string& error);
+
+    // Messages sent and received so far (for the exit report).
+    std::uint64_t sent() const noexcept { return sent_.load(); }
+    std::uint64_t received() const noexcept { return received_.load(); }
+
+    // Wall time a frame is heard, and the frame heard at a wall time (false before audio runs).
+    bool wallFor(std::uint64_t frame, std::uint64_t& ns) const noexcept;
+    bool frameAt(std::uint64_t ns, std::uint64_t& frame) const noexcept;
+
+private:
+    static void onMidiIn(void* user, const std::uint8_t* bytes, std::size_t count);
+    void sendLoop();
+
+    engine::Engine& engine_;
+    const AudioClock& clock_;
+    int rate_;
+    std::int64_t latencyNs_;
+    std::unique_ptr<platform::MidiOut> out_;
+    std::unique_ptr<platform::MidiIn> in_;
+    std::thread sender_;
+    std::atomic<bool> quit_{false};
+    std::atomic<std::uint64_t> sent_{0};
+    std::atomic<std::uint64_t> received_{0};
+};
+
+} // namespace tracker::app

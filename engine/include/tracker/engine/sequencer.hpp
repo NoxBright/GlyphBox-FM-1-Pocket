@@ -110,6 +110,18 @@ public:
     // chunks (at most 8 tracks x ticks in the chunk + 8 events).
     int advance(const model::Song& song, int frames, std::span<StepEvent> out) noexcept;
 
+    // Clock in (M4.2): every tick lasts `length256` / 256 samples (0: the tempo
+    // decides again). Takes effect from the next tick.
+    void setExternalTickLength(std::uint64_t length256) noexcept { externalLength256_ = length256; }
+    // Holds back the first tick of a play just started (clock in: the master's downbeat).
+    void delayFirstTick(std::uint32_t frames) noexcept { clock_.delay(frames); }
+
+    // The ticks that started in the last advance(): frames from its start (clock out).
+    std::span<const std::uint32_t> tickFrames() const noexcept
+    {
+        return {tickFrames_.data(), static_cast<std::size_t>(tickCount_)};
+    }
+
     TrackPosition position(int track) const noexcept;
     std::uint64_t ticksElapsed() const noexcept { return ticks_; }
     std::uint64_t droppedEvents() const noexcept { return dropped_; }
@@ -181,6 +193,9 @@ private:
     bool playing_ = false;
     bool once_ = false;       // play(): stop at the end of the song's first pass
     bool songEnded_ = false;
+    std::uint64_t externalLength256_ = 0;
+    std::array<std::uint32_t, 32> tickFrames_{};
+    int tickCount_ = 0;
     std::uint32_t endFrame_ = 0;
     bool releasePending_ = false;
     std::array<Track, model::kTrackCount> tracks_{};

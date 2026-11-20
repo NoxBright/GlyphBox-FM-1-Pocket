@@ -37,6 +37,20 @@ public:
         }
     }
 
+    // Clock in (M4.2): ticks of `length256` / 256 samples from the next tick on,
+    // instead of the tempo's length. Fractions carry over exactly, as with tempo.
+    void setLength256(std::uint64_t length256) noexcept
+    {
+        num_ = length256 < 256 ? 256 : length256;
+        den_ = 256;
+        if (remainder_ >= den_) {
+            remainder_ = 0;
+        }
+    }
+
+    // Before the first tick: hold it back by `samples`.
+    void delay(std::uint64_t samples) noexcept { untilTick_ += samples; }
+
     // Samples until the next tick starts (0 = a tick starts now).
     std::uint64_t samplesUntilTick() const noexcept { return untilTick_; }
 

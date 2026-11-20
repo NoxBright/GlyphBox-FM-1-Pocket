@@ -55,12 +55,20 @@ struct MixerLive {
     float limiterDb = 0.0f; // master limiter gain reduction
 };
 
+// MIDI clock (M4.2): what the app is doing with it.
+struct SyncView {
+    bool clockOut = false;  // sending clock to a MIDI output
+    bool clockIn = false;   // following clock from a MIDI input
+    float externalBpm = 0;  // the followed clock's tempo, 0 = none heard yet
+};
+
 struct Telemetry {
     std::array<TrackTelemetry, engine::model::kTrackCount> tracks{};
     RackLive rack;
     MixerLive mixer;
     engine::PlayMode mode = engine::PlayMode::Stopped;
     AudioView audio;
+    SyncView sync;
 
     bool anyPlaying() const noexcept
     {

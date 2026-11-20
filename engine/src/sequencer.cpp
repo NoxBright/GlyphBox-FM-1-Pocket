@@ -619,6 +619,7 @@ int Sequencer::advance(const Song& song, int frames, std::span<StepEvent> out) n
 {
     out_ = out;
     outCount_ = 0;
+    tickCount_ = 0;
 
     if (releasePending_) {
         for (int i = 0; i < kTrackCount; ++i) {
@@ -643,9 +644,16 @@ int Sequencer::advance(const Song& song, int frames, std::span<StepEvent> out) n
     const auto total = static_cast<std::uint64_t>(frames);
     while (done < total) {
         if (clock_.samplesUntilTick() == 0) {
-            // Tempo edits (or ZT) apply from this tick on.
-            clock_.setTempo(tempoOverride_ != 0 ? static_cast<std::uint16_t>(tempoOverride_) : song.project.tempo);
+            // Tempo edits (or ZT) apply from this tick on; a followed external clock overrides both.
+            if (externalLength256_ != 0) {
+                clock_.setLength256(externalLength256_);
+            } else {
+                clock_.setTempo(tempoOverride_ != 0 ? static_cast<std::uint16_t>(tempoOverride_) : song.project.tempo);
+            }
             clock_.startTick();
+            if (tickCount_ < static_cast<int>(tickFrames_.size())) {
+                tickFrames_[static_cast<std::size_t>(tickCount_++)] = static_cast<std::uint32_t>(done);
+            }
             tick(song, static_cast<std::uint32_t>(done));
             if (!playing_) {
                 break; // a play-once pass ended on this tick

@@ -12,6 +12,7 @@ add_executable(tracker_unit_tests
     unit/test_instrument_project_screens.cpp
     unit/test_layout.cpp
     unit/test_manual.cpp
+    unit/test_midi_clock.cpp
     unit/test_mix.cpp
     unit/test_mixer.cpp
     unit/test_model.cpp
@@ -204,5 +205,15 @@ add_test(NAME export_capture
          COMMAND tracker_golden_audio --compare-capture ${CMAKE_CURRENT_BINARY_DIR}/capture.wav
                  ${TRACKER_CAPTURE_DIR}/exports/slot-00/mix.wav)
 set_tests_properties(export_capture_fixture PROPERTIES FIXTURES_SETUP capture_trk)
-set_tests_properties(export_capture_app PROPERTIES FIXTURES_REQUIRED capture_trk FIXTURES_SETUP capture_wav)
+# SDL's dummy audio driver: a real-time device thread with no hardware, so the test runs the
+# same on any machine (it passed on a real device too when it was written, decision 0033).
+set_tests_properties(export_capture_app PROPERTIES FIXTURES_REQUIRED capture_trk FIXTURES_SETUP capture_wav
+                     ENVIRONMENT "SDL_AUDIO_DRIVER=dummy")
 set_tests_properties(export_capture PROPERTIES FIXTURES_REQUIRED capture_wav)
+
+# --- MIDI clock (M4.2) ---------------------------------------------------------
+# Listing ports and asking for ports that may not exist must never fail the app:
+# missing MIDI is reported and the app runs on (CI machines have no MIDI ports).
+add_test(NAME app_midi_list COMMAND tracker --list-midi)
+add_test(NAME app_midi_ports COMMAND tracker --no-vsync --frames 10 --midi-out 0 --midi-in 0)
+set_tests_properties(app_midi_ports PROPERTIES ENVIRONMENT "SDL_AUDIO_DRIVER=dummy")

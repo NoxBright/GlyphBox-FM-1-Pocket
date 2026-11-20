@@ -37,3 +37,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0031](0031-windowed-sinc-resampler.md) | Windowed-sinc resampler option | accepted |
 | [0032](0032-wave-and-sample-screens.md) | Wave and Sample screens | accepted |
 | [0033](0033-export-and-deterministic-play.md) | Export, and play that starts the same way every time | accepted |
+| [0034](0034-midi-clock.md) | MIDI clock in and out | accepted |

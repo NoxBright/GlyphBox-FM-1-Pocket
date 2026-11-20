@@ -19,6 +19,7 @@ Add a row in the same change that brings anything in. Code copied from a referen
 | stb_image_write | v1.16, commit `cd941c53` (SHA‑256 `158a962a…ebc38a`) | CMake FetchContent, single header | `tracker_ui` (PNG encoding) | Public domain / MIT |
 | dr_wav | v0.14.6, commit `35b5c392` (SHA‑256 `fad60f1e…08cd`) | CMake FetchContent, single header, no stdio | `tracker_engine` (WAV decoding from memory) | Public domain / MIT‑0 |
 | stb_image | v2.30, commit `cd941c53` (SHA‑256 `e8f08200…51a14e`) | CMake FetchContent, single header, PNG only | `tracker_golden_tests` only | Public domain / MIT |
+| RtMidi | 6.0.0 (SHA‑256 `ef7bcda2…7617f0`) | CMake FetchContent; only `RtMidi.cpp` built, WinMM / CoreMIDI | `tracker_platform` only (MIDI ports, M4.2) | MIT (with a non‑binding request to send changes upstream) |
 | GitHub Actions: `actions/checkout@v7`, `actions/upload-artifact@v7`, `ilammy/msvc-dev-cmd@v1` | major‑version tags | CI only, never shipped | `.github/workflows/ci.yml` | MIT |
 
 Planned, each to be added when its task lands:

@@ -175,6 +175,24 @@ void ProjectScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         drawCursor(fb, kValueCol, kFieldRow[field_], kActionName[field_]);
     }
 
+    // MIDI clock (M4.2): chosen at start-up for now (--midi-out, --midi-in); Settings arrive in M4.6.
+    drawTextAt(fb, 0, 15, "SYNC", Colour::Label);
+    const SyncView& sync = ctx.telemetry.sync;
+    char syncText[40];
+    if (sync.clockIn) {
+        if (sync.externalBpm > 0.0f) {
+            std::snprintf(syncText, sizeof(syncText), "CLOCK IN  %.1f BPM", static_cast<double>(sync.externalBpm));
+        } else {
+            std::snprintf(syncText, sizeof(syncText), "CLOCK IN  WAITING");
+        }
+    } else {
+        std::snprintf(syncText, sizeof(syncText), "%s", sync.clockOut ? "CLOCK OUT" : "INTERNAL");
+    }
+    drawTextAt(fb, kValueCol, 15, syncText, sync.clockIn || sync.clockOut ? Colour::Name : Colour::Empty);
+    if (sync.clockIn && sync.clockOut) {
+        drawTextAt(fb, kValueCol, 16, "+ CLOCK OUT", Colour::Name);
+    }
+
     fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);
     char text[48];
     if (pending_ == Save) {
