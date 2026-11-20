@@ -101,7 +101,7 @@ TEST_CASE("the MANUAL's effects table lists every effect's parameters, in order"
     std::vector<std::pair<std::string, std::string>> rows;
     std::string line;
     while (std::getline(in, line)) {
-        if (!line.empty() && line.back() == '') {
+        if (!line.empty() && line.back() == '\r') {
             line.pop_back();
         }
         if (line.rfind("| ", 0) != 0 || line.rfind("| Effect", 0) == 0) {
