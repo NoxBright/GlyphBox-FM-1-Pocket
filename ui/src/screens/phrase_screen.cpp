@@ -208,7 +208,7 @@ void PhraseScreen::change(ScreenContext& ctx, int delta)
     }
     case Instrument: s.instrument = static_cast<std::uint8_t>(clampTo(s.instrument + delta, 0, kInstrumentCount - 1)); break;
     case Volume: s.volume = static_cast<std::uint8_t>(clampTo(s.volume + delta, 0, 0xFF)); break;
-    case FxAddress: s.fxAddress = static_cast<std::uint8_t>(clampTo(s.fxAddress + delta, 0x00, 0x8F)); break;
+    case FxAddress: s.fxAddress = static_cast<std::uint8_t>(clampTo(s.fxAddress + delta, 0x00, 0xBF)); break;
     case FxValue: s.fxValue = static_cast<std::uint8_t>(clampTo(s.fxValue + delta, 0, 0xFF)); break;
     case CmdId: {
         // Steps through the command table in code order; the big step moves 4 entries.

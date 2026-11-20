@@ -237,7 +237,10 @@ TEST_CASE("eight loud tracks never exceed full scale")
         peak = std::max(peak, std::fabs(x));
     }
     CHECK(peak <= 1.0f);
-    CHECK(peak > 0.99f); // 8 x 1.0 is driven deep into the safety clipper
+    // The master limiter (M3.5) holds 8 x 1.0 at its 0 dB ceiling; the safety
+    // clipper after it only rounds the top. Loud, never over.
+    CHECK(peak > 0.95f);
+    CHECK(rig.engine->limiterReductionDb() > 1.0f);
 }
 
 TEST_CASE("audio output is identical whatever the device block size")

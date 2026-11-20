@@ -99,7 +99,9 @@ TEST_CASE("FX addresses pack slot and parameter into one byte")
     CHECK(fxParam(0x8F) == 0xF);
     CHECK(fxAddressValid(0x00));
     CHECK(fxAddressValid(0x8F));
-    CHECK_FALSE(fxAddressValid(0x90)); // there is no slot 9
+    CHECK(fxAddressValid(0x90));  // send A (M3.5)
+    CHECK(fxAddressValid(0xBF));  // master
+    CHECK_FALSE(fxAddressValid(0xC0)); // there is no slot 9
     CHECK_FALSE(fxAddressValid(kEmpty));
 }
 

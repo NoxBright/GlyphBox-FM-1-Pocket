@@ -111,23 +111,26 @@ TEST_CASE("the MANUAL's effects table lists every effect's parameters, in order"
         rows.emplace_back(trim(line.substr(2, mid - 2)), trim(line.substr(mid + 3, line.size() - mid - 5)));
     }
     using tracker::engine::EffectInfo;
-    std::vector<const EffectInfo*> expected = {&tracker::engine::stripInfo()};
+    std::vector<std::pair<std::string, const EffectInfo*>> expected = {{"STRIP", &tracker::engine::stripInfo()}};
     for (auto t : tracker::engine::kEffectTypes) {
         if (t != EffectType::None) {
-            expected.push_back(&tracker::engine::effectInfo(t));
+            expected.emplace_back(std::string(tracker::engine::effectInfo(t).name), &tracker::engine::effectInfo(t));
         }
     }
+    expected.emplace_back("SEND A", &tracker::engine::mixerInfo(kBusA));
+    expected.emplace_back("SEND B", &tracker::engine::mixerInfo(kBusB));
+    expected.emplace_back("MASTER", &tracker::engine::mixerInfo(kMaster));
     REQUIRE(rows.size() == expected.size());
     for (std::size_t i = 0; i < expected.size(); ++i) {
-        const EffectInfo& e = *expected[i];
+        const EffectInfo& e = *expected[i].second;
         std::string params;
         for (int p = 0; p < e.paramCount; ++p) {
             // Separated by " · " (UTF-8 bytes C2 B7), as in the MANUAL.
             params += (p > 0 ? " \xC2\xB7 " : "") + std::to_string(p) + " " +
                       std::string(e.params[static_cast<std::size_t>(p)].name);
         }
-        CAPTURE(e.name);
-        CHECK(rows[i].first == std::string(e.name));
+        CAPTURE(expected[i].first);
+        CHECK(rows[i].first == expected[i].first);
         CHECK(rows[i].second == params);
     }
 }

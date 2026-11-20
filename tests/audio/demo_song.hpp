@@ -10,6 +10,7 @@
 #include "tracker/engine/model/song.hpp"
 #include "tracker/engine/sample/starter_kit.hpp"
 #include "tracker/engine/rack/effect_info.hpp"
+#include "tracker/engine/sample/sample_params.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
 
 #include <memory>
@@ -230,6 +231,80 @@ inline std::unique_ptr<engine::model::Song> rackDemoSong()
         put(setPhraseStep(*s, 1, i, step));
     }
     put(setRackParam(*s, 0, 0, kStripSendA, 0x00)); // the strip stays at its defaults
+    return s;
+}
+
+// The M3 exit fixture: chip tracks (the rack demo) and sample tracks (the
+// starter kit), every track with rack effects, the sends feeding the delay and
+// reverb busses, a touched master, and FX-column automation of a filter, a send
+// and the delay bus. Reference: tests/audio/mix_demo.wav.
+inline std::unique_ptr<engine::model::Song> mixDemoSong()
+{
+    using namespace engine::model;
+    auto s = rackDemoSong();
+    auto put = [&](const EditOp& op) { apply(*s, op); };
+    auto slot = [&](int track, int slotIndex, EffectType type, std::initializer_list<std::pair<int, int>> params) {
+        RackSlot rs = engine::defaultSlot(type);
+        for (const auto& [i, v] : params) {
+            rs.params[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(v);
+        }
+        put(setRackEffect(*s, track, slotIndex, type));
+        for (int i = 0; i < kRackParams; ++i) {
+            put(setRackParam(*s, track, slotIndex, i, rs.params[static_cast<std::size_t>(i)]));
+        }
+    };
+    // Sample tracks 5-7: kick, snare, hat from the starter kit (slots 10-12, instruments 10-12).
+    const char* kit[3] = {"KIT:KICK", "KIT:SNARE", "KIT:HAT"};
+    for (int i = 0; i < 3; ++i) {
+        for (const EditOp& op : setSampleFile(*s, 0x10 + i, kit[i])) {
+            put(op);
+        }
+        for (const EditOp& op : setInstrument(*s, 0x10 + i, engine::makeSampleInstrument(static_cast<std::uint8_t>(0x10 + i), kit[i] + 4))) {
+            put(op);
+        }
+    }
+    auto step = [](int note, int inst, int fx = kEmpty, int fxValue = 0) {
+        PhraseStep p;
+        p.note = static_cast<std::uint8_t>(note);
+        p.instrument = static_cast<std::uint8_t>(inst);
+        p.fxAddress = static_cast<std::uint8_t>(fx);
+        p.fxValue = static_cast<std::uint8_t>(fxValue);
+        return p;
+    };
+    for (int i = 0; i < 16; i += 4) {
+        put(setPhraseStep(*s, 5, i, step(48, 0x10)));
+    }
+    put(setPhraseStep(*s, 6, 4, step(48, 0x11)));
+    put(setPhraseStep(*s, 6, 12, step(48, 0x11)));
+    for (int i = 2; i < 16; i += 4) {
+        // Off-beat hats; the delay bus FEEDBACK (FX 91) rises across the phrase.
+        put(setPhraseStep(*s, 7, i, step(48, 0x12, fxAddress(kFxSlotBusA, 1), 0x40 + i * 0x08)));
+    }
+    for (int t = 5; t < 8; ++t) {
+        put(setChainStep(*s, t, 0, ChainStep{static_cast<std::uint8_t>(t), 0}));
+        put(setSongCell(*s, 0, t, static_cast<std::uint8_t>(t)));
+    }
+    slot(5, 1, EffectType::Compressor, {{0, 0xA0}});
+    slot(6, 1, EffectType::Drive, {{0, 0x30}, {3, 0xD0}});
+    slot(7, 1, EffectType::Eq, {{3, 0xC0}, {0, 0x40}});
+
+    // Sends: lead and hats echo, pad and snare into the reverb.
+    put(setRackParam(*s, 0, 0, kStripSendA, 0x90));
+    put(setRackParam(*s, 7, 0, kStripSendA, 0x60));
+    put(setRackParam(*s, 4, 0, kStripSendB, 0xA0));
+    put(setRackParam(*s, 6, 0, kStripSendB, 0x80));
+    // The pad's reverb send swells from the FX column (03xx).
+    for (int i = 0; i < 16; i += 2) {
+        PhraseStep st = s->phrases[4].steps[static_cast<std::size_t>(i)];
+        st.fxAddress = fxAddress(0, kStripSendB);
+        st.fxValue = static_cast<std::uint8_t>(0x40 + i * 0x0C);
+        put(setPhraseStep(*s, 4, i, st));
+    }
+    // Master: a little low end, a touch of drive into a -1 dB ceiling.
+    put(setMixerParam(*s, kMaster, 0, 0x98));
+    put(setMixerParam(*s, kMaster, 4, 0x20));
+    put(setMixerParam(*s, kMaster, 5, 0xEA));
+    put(setMixerParam(*s, kBusB, 0, 0xC0));
     return s;
 }
 

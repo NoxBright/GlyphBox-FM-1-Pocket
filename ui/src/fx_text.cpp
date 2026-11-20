@@ -69,6 +69,9 @@ std::string paramText(const ParamInfo& p, std::uint8_t v)
 
 const EffectInfo& slotInfo(const Rack& rack, int slot) noexcept
 {
+    if (slot >= kFxSlotBusA) {
+        return mixerInfo(std::min(slot, kFxSlotMaster) - kFxSlotBusA);
+    }
     return slot == 0 ? stripInfo() : effectInfo(rack.slots[static_cast<std::size_t>(std::clamp(slot, 1, kRackSlots) - 1)].type);
 }
 
@@ -81,7 +84,7 @@ void drawFxDecode(Framebuffer& fb, int row, std::uint8_t address, std::uint8_t v
     }
     const int slot = fxSlot(address);
     const int param = fxParam(address);
-    if (slot > kRackSlots) {
+    if (slot > kFxSlotMaster) {
         drawTextAt(fb, 0, row, "FX ADDRESS OUT OF RANGE", Colour::Warn);
         return;
     }
@@ -91,6 +94,10 @@ void drawFxDecode(Framebuffer& fb, int row, std::uint8_t address, std::uint8_t v
     if (slot == 0) {
         drawTextAt(fb, 0, row, "STRIP", Colour::Accent);
         col = 6;
+    } else if (slot >= kFxSlotBusA) {
+        constexpr std::string_view names[3] = {"SEND A", "SEND B", "MASTER"};
+        drawTextAt(fb, 0, row, names[slot - kFxSlotBusA], Colour::Accent);
+        col = 7;
     } else {
         drawTextAt(fb, 0, row, label, Colour::Accent);
         drawTextAt(fb, 3, row, info.name, info.type == EffectType::None ? Colour::Empty : Colour::Name);

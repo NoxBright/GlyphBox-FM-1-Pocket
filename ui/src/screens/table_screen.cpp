@@ -154,7 +154,7 @@ void TableScreen::change(ScreenContext& ctx, int delta)
         s.transpose = static_cast<std::int8_t>(std::clamp(s.transpose + step, -96, 96));
         break;
     }
-    case FxAddress: s.fxAddress = static_cast<std::uint8_t>(std::clamp(s.fxAddress + delta, 0x00, 0x8F)); break;
+    case FxAddress: s.fxAddress = static_cast<std::uint8_t>(std::clamp(s.fxAddress + delta, 0x00, 0xBF)); break;
     case FxValue: s.fxValue = static_cast<std::uint8_t>(std::clamp(s.fxValue + delta, 0, 0xFF)); break;
     case CmdId: {
         const int count = static_cast<int>(kCommands.size());

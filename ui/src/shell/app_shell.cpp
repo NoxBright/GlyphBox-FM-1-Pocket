@@ -36,6 +36,7 @@ AppShell::AppShell()
     groove_ = std::make_unique<GrooveScreen>();
     file_ = std::make_unique<FileScreen>();
     rack_ = std::make_unique<RackScreen>();
+    mixer_ = std::make_unique<MixerScreen>();
     auto table = std::make_unique<TableScreen>();
     table_ = table.get();
     screens_[Table] = std::move(table);
@@ -43,7 +44,7 @@ AppShell::AppShell()
 
 void AppShell::setScreen(int id) noexcept
 {
-    const int next = (id == Project || id == Groove || id == File || id == Rack) ? id : std::clamp(id, 0, ScreenCount - 1);
+    const int next = id >= ScreenCount && id <= Mixer ? id : std::clamp(id, 0, ScreenCount - 1);
     if (next != current_) {
         active().leave();
     }
@@ -63,6 +64,9 @@ Screen& AppShell::active() noexcept
     }
     if (current_ == Rack) {
         return *rack_;
+    }
+    if (current_ == Mixer) {
+        return *mixer_;
     }
     return *screens_[static_cast<std::size_t>(current_)];
 }
@@ -130,6 +134,12 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
             } else if (current_ == Rack) {
                 if (a.dir == Direction::Up) {
                     setScreen(Phrase); // back above it
+                } else if (a.dir == Direction::Down) {
+                    setScreen(Mixer);
+                }
+            } else if (current_ == Mixer) {
+                if (a.dir == Direction::Up) {
+                    setScreen(Rack);
                 }
             } else if (a.dir == Direction::Left) {
                 setScreen(current_ - 1);
@@ -146,7 +156,7 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
                 rack_->open(phrase_->currentTrack(), phrase_->phrase());
                 setScreen(Rack);
             }
-            // Other Up/Down neighbours (Wave, Mixer) arrive with their screens.
+            // The Wave screen (below Instrument) arrives with M3.7.
             break;
         case ActionType::PlaySong:
             // From the Song screen's cursor row there; elsewhere from the row
@@ -180,7 +190,10 @@ void AppShell::draw(Framebuffer& fb, const ScreenContext& ctx) const
 {
     PanelState panels;
     const int column = mapColumn();
-    panels.map = MiniMap{kMainRow, column, kAbove[column], kBelow[column], (current_ == Project || current_ == File) ? -1 : (current_ == Groove || current_ == Rack) ? 1 : 0};
+    panels.map = MiniMap{kMainRow, column, kAbove[column], kBelow[column], (current_ == Project || current_ == File) ? -1 : (current_ == Groove || current_ == Rack || current_ == Mixer) ? 1 : 0};
+    if (current_ == Mixer) {
+        panels.map.below = 'M'; // two levels below Phrase: the map shows where you are
+    }
     panels.currentTrack = active().currentTrack();
     panels.tempo = ctx.doc.song().project.tempo;
     panels.telemetry = &ctx.telemetry;

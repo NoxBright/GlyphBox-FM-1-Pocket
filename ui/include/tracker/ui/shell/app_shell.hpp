@@ -11,6 +11,7 @@
 #include "tracker/ui/screens/file_screen.hpp"
 #include "tracker/ui/screens/groove_screen.hpp"
 #include "tracker/ui/screens/instrument_screen.hpp"
+#include "tracker/ui/screens/mixer_screen.hpp"
 #include "tracker/ui/screens/project_screen.hpp"
 #include "tracker/ui/screens/rack_screen.hpp"
 #include "tracker/ui/screens/phrase_screen.hpp"
@@ -27,7 +28,7 @@ class AppShell {
 public:
     // Main row of the screen map, then the screens above/below it.
     // Project and Groove sit above and below Chain, File above Phrase.
-    enum ScreenId : int { Song = 0, Chain, Phrase, Instrument, Table, ScreenCount, Project = ScreenCount, Groove, File, Rack };
+    enum ScreenId : int { Song = 0, Chain, Phrase, Instrument, Table, ScreenCount, Project = ScreenCount, Groove, File, Rack, Mixer };
 
     AppShell();
 
@@ -45,6 +46,7 @@ public:
     GrooveScreen& grooveScreen() noexcept { return *groove_; }
     FileScreen& fileScreen() noexcept { return *file_; }
     RackScreen& rackScreen() noexcept { return *rack_; }
+    MixerScreen& mixerScreen() noexcept { return *mixer_; }
     TableScreen& tableScreen() noexcept { return *table_; }
 
 private:
@@ -53,7 +55,10 @@ private:
     Screen& active() noexcept;
     const Screen& active() const noexcept;
     bool offRow() const noexcept { return current_ >= ScreenCount; }
-    int mapColumn() const noexcept { return (current_ == File || current_ == Rack) ? Phrase : offRow() ? Chain : current_; }
+    int mapColumn() const noexcept
+    {
+        return (current_ == File || current_ == Rack || current_ == Mixer) ? Phrase : offRow() ? Chain : current_;
+    }
 
     SongScreen* song_ = nullptr;
     ChainScreen* chain_ = nullptr;
@@ -64,6 +69,7 @@ private:
     std::unique_ptr<GrooveScreen> groove_;
     std::unique_ptr<FileScreen> file_;
     std::unique_ptr<RackScreen> rack_;
+    std::unique_ptr<MixerScreen> mixer_;
     int current_ = Phrase;
     PadBits held_ = 0;
     bool hasLast_ = false;

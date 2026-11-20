@@ -49,6 +49,9 @@ const EffectInfo& effectInfo(model::EffectType type) noexcept;
 // The channel strip (rack slot 0): VOLUME, PAN, SEND A, SEND B, WIDTH.
 const EffectInfo& stripInfo() noexcept;
 
+// The mixer's parameters (decision 0030): kBusA (delay), kBusB (reverb), kMaster.
+const EffectInfo& mixerInfo(int slot) noexcept;
+
 // Every effect type in order (None first), for the Rack screen.
 inline constexpr std::array<model::EffectType, 8> kEffectTypes = {
     model::EffectType::None, model::EffectType::Filter, model::EffectType::Drive, model::EffectType::BitCrush,

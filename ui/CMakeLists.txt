@@ -13,6 +13,7 @@ add_library(tracker_ui STATIC
     src/screens/file_screen.cpp
     src/screens/groove_screen.cpp
     src/screens/instrument_screen.cpp
+    src/screens/mixer_screen.cpp
     src/screens/phrase_screen.cpp
     src/screens/project_screen.cpp
     src/screens/rack_screen.cpp

@@ -81,7 +81,37 @@ constexpr EffectInfo kStrip{EffectType::None, "STRIP", 5, {{
     P("WIDTH", "%", 0.0f, 100.0f, Curve::Linear, 0xFF),
 }}};
 
+constexpr EffectInfo kBusADelay{EffectType::None, "DELAY", 4, {{
+    P("TIME", "MS", 20.0f, 1000.0f, Curve::Exponential, 0xA0),
+    P("FEEDBACK", "%", 0.0f, 95.0f, Curve::Linear, 0x80),
+    P("TONE", "HZ", 500.0f, 20000.0f, Curve::Exponential, 0xC0),
+    P("RETURN", "DB", 0.0f, 1.0f, Curve::Volume, 0xC0),
+}}};
+
+constexpr EffectInfo kBusBReverb{EffectType::None, "REVERB", 4, {{
+    P("SIZE", "%", 0.0f, 100.0f, Curve::Linear, 0xA0),
+    P("DAMP", "%", 0.0f, 100.0f, Curve::Linear, 0x80),
+    P("PREDELAY", "MS", 0.0f, 100.0f, Curve::Linear, 0x20),
+    P("RETURN", "DB", 0.0f, 1.0f, Curve::Volume, 0xC0),
+}}};
+
+constexpr EffectInfo kMasterInfo{EffectType::None, "MASTER", 8, {{
+    P("LOW", "DB", -15.0f, 15.0f, Curve::Centered, 0x80),
+    P("MID", "DB", -15.0f, 15.0f, Curve::Centered, 0x80),
+    P("MID FREQ", "HZ", 200.0f, 5000.0f, Curve::Exponential, 0x80),
+    P("HIGH", "DB", -15.0f, 15.0f, Curve::Centered, 0x80),
+    P("DRIVE", "DB", 0.0f, 24.0f, Curve::Decibels, 0x00),
+    P("CEILING", "DB", -12.0f, 0.0f, Curve::Decibels, 0xFF),
+    P("RELEASE", "MS", 10.0f, 1000.0f, Curve::Exponential, 0x80),
+    P("VOLUME", "DB", 0.0f, 1.0f, Curve::Volume, 0xFF),
+}}};
+
 } // namespace
+
+const EffectInfo& mixerInfo(int slot) noexcept
+{
+    return slot == model::kBusA ? kBusADelay : slot == model::kBusB ? kBusBReverb : kMasterInfo;
+}
 
 const EffectInfo& effectInfo(EffectType type) noexcept
 {

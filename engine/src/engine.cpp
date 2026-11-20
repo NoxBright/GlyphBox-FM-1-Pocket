@@ -1,5 +1,6 @@
 #include "tracker/engine/engine.hpp"
 
+#include "tracker/engine/rack/effect_info.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
 #include "tracker/engine/synth/wave_tables.hpp"
 
@@ -27,6 +28,17 @@ Engine::Engine(int sampleRate)
     gainStep_ = kToneAmplitude / (kFadeSeconds * static_cast<float>(sampleRate_));
     WaveTables::instance(); // built here, on the UI thread, never on the audio thread
     live_ = mirror_->racks;
+    liveMixer_ = mirror_->mixer;
+    busDelay_ = std::make_unique<BusDelay>();
+    reverb_ = std::make_unique<Reverb>();
+    masterEq_ = std::make_unique<Eq>();
+    busDelay_->reset(sampleRate_, liveMixer_.slots[model::kBusA].params.data());
+    reverb_->reset(sampleRate_, liveMixer_.slots[model::kBusB].params.data());
+    masterEq_->reset(sampleRate_, liveMixer_.slots[model::kMaster].params.data());
+    limiter_.reset(sampleRate_);
+    for (int p = 4; p < 7; ++p) {
+        mixerParamChanged(model::kMaster, p, true);
+    }
     publishRack(); // live rack values readable before the first block
     // Nothing is sounding until the audio thread says otherwise (0 would read as note C-0).
     for (std::size_t i = 0; i < trackInfo_.size(); ++i) {
@@ -77,6 +89,12 @@ void Engine::rackParamChanged(int track, int slot, int param) noexcept
 void Engine::resetRacks() noexcept
 {
     live_ = mirror_->racks;
+    liveMixer_ = mirror_->mixer;
+    for (int slot = 0; slot < model::kMixerSlots; ++slot) {
+        for (int p = 0; p < model::kRackParams; ++p) {
+            mixerParamChanged(slot, p, true);
+        }
+    }
     for (int t = 0; t < model::kTrackCount; ++t) {
         for (int s = 0; s < model::kRackSlots; ++s) {
             if (Effect* e = activeEffect(t, s)) {
@@ -116,6 +134,20 @@ void Engine::applyEdits() noexcept
         ++applied;
         // A rack edit changes what plays now: copy the bytes into the live racks too.
         const model::EditTarget target = model::classify(op.offset);
+        if (target.pool == model::Pool::Mixer) {
+            const std::size_t rel = op.offset - offsetof(model::Song, mixer);
+            if (rel + op.length <= sizeof(liveMixer_)) {
+                std::memcpy(reinterpret_cast<std::uint8_t*>(&liveMixer_) + rel, op.after.data(), op.length);
+                const int slot = static_cast<int>(rel / sizeof(model::RackSlot));
+                const std::size_t first = rel % sizeof(model::RackSlot);
+                const std::size_t paramsAt = offsetof(model::RackSlot, params);
+                for (std::size_t b = first; b < first + op.length && b < sizeof(model::RackSlot); ++b) {
+                    if (b >= paramsAt) {
+                        mixerParamChanged(slot, static_cast<int>(b - paramsAt), false);
+                    }
+                }
+            }
+        }
         if (target.pool == model::Pool::Racks) {
             const std::size_t base = offsetof(model::Song, racks);
             const std::size_t rel = op.offset - base;
@@ -198,8 +230,65 @@ void Engine::applyCommands() noexcept
     }
 }
 
+float Engine::takeTrackPeak(int track) noexcept
+{
+    if (track < 0 || track >= model::kTrackCount) {
+        return 0.0f;
+    }
+    return std::bit_cast<float>(trackPeakBits_[static_cast<std::size_t>(track)].exchange(0, std::memory_order_relaxed));
+}
+
+void Engine::Glide::aim(float t, int frames) noexcept
+{
+    if (value < 0.0f) {
+        value = t; // first use: no ramp from silence
+    }
+    if (t != target || step == 0.0f) {
+        target = t;
+        step = std::fabs(target - value) / static_cast<float>(std::max(1, frames));
+    }
+}
+
+float Engine::Glide::next() noexcept
+{
+    if (value < target) {
+        value = std::min(value + step, target);
+    } else if (value > target) {
+        value = std::max(value - step, target);
+    }
+    return value;
+}
+
+// A live mixer value changed (edit, FX column, play reset): tell the processor.
+void Engine::mixerParamChanged(int slot, int param, bool snap) noexcept
+{
+    if (slot < 0 || slot >= model::kMixerSlots || param < 0 || param >= model::kRackParams) {
+        return;
+    }
+    const auto& params = liveMixer_.slots[static_cast<std::size_t>(slot)].params;
+    const std::uint8_t v = params[static_cast<std::size_t>(param)];
+    if (slot == model::kBusA) {
+        busDelay_->setParam(param, v, snap);
+    } else if (slot == model::kBusB) {
+        reverb_->setParam(param, v, snap);
+    } else if (param < 4) {
+        masterEq_->setParam(param, v, snap);
+        masterEqActive_ = masterEqActive_ || ((param == 2) ? false : v != 0x80);
+    } else if (param < 7) {
+        const EffectInfo& info = mixerInfo(model::kMaster);
+        limiter_.set(paramValue(info.params[4], params[4]), paramValue(info.params[5], params[5]),
+                     paramValue(info.params[6], params[6]));
+    }
+}
+
 void Engine::publishRack() noexcept
 {
+    for (int slot = 0; slot < model::kMixerSlots; ++slot) {
+        for (int p = 0; p < model::kRackParams; ++p) {
+            liveMixerParams_[static_cast<std::size_t>(slot * model::kRackParams + p)].store(
+                liveMixer_.slots[static_cast<std::size_t>(slot)].params[static_cast<std::size_t>(p)], std::memory_order_relaxed);
+        }
+    }
     for (int t = 0; t < model::kTrackCount; ++t) {
         const model::Rack& r = live_[static_cast<std::size_t>(t)];
         for (int slot = 0; slot <= model::kRackSlots; ++slot) {
@@ -323,9 +412,15 @@ void Engine::handleEvent(const StepEvent& e) noexcept
     if (model::fxAddressValid(e.fxAddress)) {
         const int slot = model::fxSlot(e.fxAddress);
         const int param = model::fxParam(e.fxAddress);
-        model::Rack& rack = live_[e.track];
-        (slot == 0 ? rack.strip : rack.slots[static_cast<std::size_t>(slot - 1)]).params[static_cast<std::size_t>(param)] = e.fxValue;
-        rackParamChanged(e.track, slot, param);
+        if (slot >= model::kFxSlotBusA) {
+            const int m = slot - model::kFxSlotBusA; // 9 send A, A send B, B master
+            liveMixer_.slots[static_cast<std::size_t>(m)].params[static_cast<std::size_t>(param)] = e.fxValue;
+            mixerParamChanged(m, param, false);
+        } else {
+            model::Rack& rack = live_[e.track];
+            (slot == 0 ? rack.strip : rack.slots[static_cast<std::size_t>(slot - 1)]).params[static_cast<std::size_t>(param)] = e.fxValue;
+            rackParamChanged(e.track, slot, param);
+        }
     }
     // Level FF is exactly unity, so songs without commands render as before.
     const auto levelGain = [](std::uint8_t level) { return level == 0xFF ? 1.0f : static_cast<float>(level) / 255.0f; };
@@ -455,6 +550,40 @@ void glide(float& value, float target, float step) noexcept
 
 } // namespace
 
+// Send busses back into the mix, then the master: EQ, limiter, volume (decision 0030).
+// With the default mixer every step is exactly a no-op.
+void Engine::renderMaster(int frames) noexcept
+{
+    busDelay_->process(busA_.data(), frames);
+    reverb_->process(busB_.data(), frames);
+    const auto& a = liveMixer_.slots[model::kBusA].params;
+    const auto& b = liveMixer_.slots[model::kBusB].params;
+    const auto& m = liveMixer_.slots[model::kMaster].params;
+    returnA_.aim(volumeGain(a[3]), kSubBlock);
+    returnB_.aim(volumeGain(b[3]), kSubBlock);
+    for (int f = 0; f < frames; ++f) {
+        const float ga = returnA_.next();
+        const float gb = returnB_.next();
+        for (int c = 0; c < 2; ++c) {
+            const auto i = static_cast<std::size_t>(2 * f + c);
+            mix_[i] += busA_[i] * ga + busB_[i] * gb;
+        }
+    }
+    if (masterEqActive_) {
+        masterEq_->process(mix_.data(), frames);
+    }
+    limiter_.process(mix_.data(), frames);
+    limiterReduction_.store(limiter_.gainReductionDb(), std::memory_order_relaxed);
+    masterVolume_.aim(volumeGain(m[7]), kSubBlock);
+    if (masterVolume_.value != 1.0f || masterVolume_.target != 1.0f) {
+        for (int f = 0; f < frames; ++f) {
+            const float g = masterVolume_.next();
+            mix_[static_cast<std::size_t>(2 * f)] *= g;
+            mix_[static_cast<std::size_t>(2 * f + 1)] *= g;
+        }
+    }
+}
+
 void Engine::renderSubBlock(float* out, int frames, float& peakL, float& peakR) noexcept
 {
     lastEventCount_ = sequencer_.advance(*mirror_, frames, events_);
@@ -476,8 +605,10 @@ void Engine::renderSubBlock(float* out, int frames, float& peakL, float& peakR) 
     }
     renderVoices(pos, frames);
 
-    // Channel strips into the master bus.
+    // Channel strips into the master bus and the two send busses.
     std::fill_n(mix_.begin(), frames * 2, 0.0f);
+    std::fill_n(busA_.begin(), frames * 2, 0.0f);
+    std::fill_n(busB_.begin(), frames * 2, 0.0f);
     for (std::size_t t = 0; t < voices_.size(); ++t) {
         TrackVoices& tv = voices_[t];
         const model::RackSlot& strip = live_[t].strip;
@@ -498,19 +629,46 @@ void Engine::renderSubBlock(float* out, int frames, float& peakL, float& peakR) 
             tv.stripLeftTarget = targetL;
             tv.stripRightTarget = targetR;
         }
+        tv.sendA.aim(volumeGain(strip.params[model::kStripSendA]), kSubBlock);
+        tv.sendB.aim(volumeGain(strip.params[model::kStripSendB]), kSubBlock);
         if (!tv.soundedThisBlock) {
             tv.stripLeft = targetL; // silent this block: nothing to mix, and no glide needed
             tv.stripRight = targetR;
+            tv.sendA.value = tv.sendA.target;
+            tv.sendB.value = tv.sendB.target;
             continue;
         }
-        const float* in = trackBuffers_[t].data();
+        float* in = trackBuffers_[t].data();
+        const std::uint8_t width = strip.params[model::kStripWidth];
+        if (width != 0xFF) { // narrow the stereo image: side x width (FF leaves it untouched)
+            const float w = static_cast<float>(width) / 255.0f;
+            for (int f = 0; f < frames; ++f) {
+                const float mid = 0.5f * (in[2 * f] + in[2 * f + 1]);
+                const float side = 0.5f * (in[2 * f] - in[2 * f + 1]) * w;
+                in[2 * f] = mid + side;
+                in[2 * f + 1] = mid - side;
+            }
+        }
+        float peak = 0.0f;
         for (int f = 0; f < frames; ++f) {
             glide(tv.stripLeft, targetL, tv.stripLeftStep);
             glide(tv.stripRight, targetR, tv.stripRightStep);
-            mix_[static_cast<std::size_t>(2 * f)] += in[2 * f] * tv.stripLeft;
-            mix_[static_cast<std::size_t>(2 * f + 1)] += in[2 * f + 1] * tv.stripRight;
+            const float l = in[2 * f] * tv.stripLeft;
+            const float rr = in[2 * f + 1] * tv.stripRight;
+            mix_[static_cast<std::size_t>(2 * f)] += l;
+            mix_[static_cast<std::size_t>(2 * f + 1)] += rr;
+            const float a = tv.sendA.next();
+            const float b = tv.sendB.next();
+            busA_[static_cast<std::size_t>(2 * f)] += l * a; // post-fader sends
+            busA_[static_cast<std::size_t>(2 * f + 1)] += rr * a;
+            busB_[static_cast<std::size_t>(2 * f)] += l * b;
+            busB_[static_cast<std::size_t>(2 * f + 1)] += rr * b;
+            peak = std::max(peak, std::max(std::fabs(l), std::fabs(rr)));
         }
+        raisePeak(trackPeakBits_[t], peak);
     }
+
+    renderMaster(frames);
 
     renderTone(mix_.data(), frames);
 

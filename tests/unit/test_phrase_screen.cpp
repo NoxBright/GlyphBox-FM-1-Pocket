@@ -140,7 +140,7 @@ TEST_CASE("FX: insert, step the slot.param address and the value")
     r.value(Direction::Right, 2); // param 2
     CHECK(r.step(0, 0).fxAddress == 0x12);
     r.value(Direction::Up, 20);  // clamped at the last valid address
-    CHECK(r.step(0, 0).fxAddress == 0x8F);
+    CHECK(r.step(0, 0).fxAddress == 0xBF); // the master, parameter F (M3.5)
     r.move(Direction::Right);    // FX value
     r.value(Direction::Up, 5);
     CHECK(r.step(0, 0).fxValue == 0x50);

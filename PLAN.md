@@ -206,7 +206,7 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 | M3.2 | Rack framework: 8 slots, parameter metadata, smoothing, off‑thread effect swap — done (Drive as the first effect) | M |
 | M3.3 | v1 effects: filter, drive, bit‑crush, EQ, compressor, chorus, short delay — done (zipper measured) | L |
 | M3.4 | FX column + decode line for FX cells + Rack screen — done | M |
-| M3.5 | Send busses (delay, reverb), master EQ + limiter, Mixer screen | M |
+| M3.5 | Send busses (delay, reverb), master EQ + limiter, Mixer screen — done (M3 exit demo pinned as golden audio) | M |
 | M3.6 | Better resampler (windowed sinc, adapted from OpenMPT) as a sample‑instrument option | S |
 | M3.7 | Wave and Sample screens (draw/choose waveforms; trim, loop, slice, reverse, normalise) | M |
 

@@ -219,7 +219,7 @@ Screens are arranged on a 2D grid; SELECT+D‑pad moves between neighbours.
 
 ## 4. Musical data model
 
-Fixed‑capacity pools, hex‑indexed, plain data (no pointers, no heap inside the song). Implemented in `engine/include/tracker/engine/model/` (M1.1); sizes and layout are pinned by `static_assert`s, and the whole `Song` is **78,456 bytes**, trivially copyable and comparable with `==`.
+Fixed‑capacity pools, hex‑indexed, plain data (no pointers, no heap inside the song). Implemented in `engine/include/tracker/engine/model/` (M1.1); sizes and layout are pinned by `static_assert`s, and the whole `Song` is **78,552 bytes** (78,456 until the mixer block arrived in M3.5), trivially copyable and comparable with `==`.
 
 | Entity | Count | Ids | Shape (bytes) |
 |---|---|---|---|
@@ -404,6 +404,7 @@ This avoids the data races LGPT and many trackers live with, gives undo/redo for
   - FX values are **smoothed** over ~5 ms to avoid zipper noise and clicks (pillar 1).
   - FX changes are live: they last until changed again. Pressing play **resets every rack to its stored values**, so playback is deterministic from any start point. Chasing earlier FX writes when starting mid‑song is a post‑v1 option.
 - **Rack framework — as built (M3.2, decision 0027):** effects are objects built on the UI thread by `RackHost` and swapped into the engine (old ones handed back), like samples; a slot whose effect does not match its type passes sound through. Static metadata (`engine/rack/effect_info.hpp`) names every parameter with unit, range, curve and default for all seven effects and the strip. The engine keeps **live racks** in the song's byte layout: rack edits copy into them, the FX column writes them (slot 0 = strip), play resets them. Parameters glide over 5 ms. Effects run on each stretch between events, after the voices, also on silent tracks. All seven v1 effects are built (M3.3, decision 0028): TPT state‑variable filter (cutoff glides in octaves), drive, bit crush, cookbook EQ (shelves at 200 Hz / 5 kHz, swept peak), soft‑knee compressor, chorus and delay (10–500 ms, tone in the loop).
+- **Busses, master, mixer — as built (M3.5, decision 0030):** the song's `Mixer` block (send A delay, send B Freeverb‑style reverb, master EQ → limiter → volume) is saved as an optional `MIXR` chunk. Strips apply WIDTH and feed post‑fader sends; returns join the master. The FX column reaches the mixer as slots `9` (send A), `A` (send B), `B` (master). Every default is an exact no‑op, so earlier renders are bit‑identical. The Mixer screen sits below the Rack.
 - Voice budget: 8 tracks × (1 active + 1 release tail for de‑click on retrigger) = 16 voices max. Fixed, preallocated.
 - **As built (M1.5, decision 0015):**
   - Render path: sequencer events → per‑track voices → channel strip (volume, pan) → master bus → safety clipper → device. Events are applied **sample‑accurately**: voices render up to each event's frame, the event is applied, rendering continues.

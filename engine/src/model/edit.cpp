@@ -19,6 +19,7 @@ constexpr std::uint32_t kTables = offsetof(Song, tables);
 constexpr std::uint32_t kGrooves = offsetof(Song, grooves);
 constexpr std::uint32_t kRacks = offsetof(Song, racks);
 constexpr std::uint32_t kSamples = offsetof(Song, samples);
+constexpr std::uint32_t kMixerAt = offsetof(Song, mixer);
 
 const std::uint8_t* bytesOf(const Song& s) noexcept { return reinterpret_cast<const std::uint8_t*>(&s); }
 std::uint8_t* bytesOf(Song& s) noexcept { return reinterpret_cast<std::uint8_t*>(&s); }
@@ -193,6 +194,16 @@ EditOp setRackParam(const Song& s, int track, int slot, int param, std::uint8_t 
                      value);
 }
 
+EditOp setMixerParam(const Song& s, int slot, int param, std::uint8_t value) noexcept
+{
+    if (!inRange(slot, kMixerSlots) || !inRange(param, kRackParams)) {
+        return none();
+    }
+    return editValue(s, at(kMixerAt + offsetof(Mixer, slots), slot, sizeof(RackSlot)) + offsetof(RackSlot, params) +
+                            static_cast<std::uint32_t>(param),
+                     value);
+}
+
 EditOp setTempo(const Song& s, std::uint16_t bpm) noexcept
 {
     bpm = std::clamp(bpm, kMinTempo, kMaxTempo);
@@ -262,7 +273,8 @@ EditTarget classify(std::uint32_t offset) noexcept
         {kTables, kGrooves, sizeof(Table), Pool::Tables},
         {kGrooves, kRacks, sizeof(Groove), Pool::Grooves},
         {kRacks, kSamples, sizeof(Rack), Pool::Racks},
-        {kSamples, static_cast<std::uint32_t>(sizeof(Song)), sizeof(SampleSlot), Pool::Samples},
+        {kSamples, kMixerAt, sizeof(SampleSlot), Pool::Samples},
+        {kMixerAt, static_cast<std::uint32_t>(sizeof(Song)), sizeof(RackSlot), Pool::Mixer},
     };
     for (const Range& r : kRanges) {
         if (offset >= r.begin && offset < r.end) {

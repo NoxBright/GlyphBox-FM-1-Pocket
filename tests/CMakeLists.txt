@@ -12,6 +12,7 @@ add_executable(tracker_unit_tests
     unit/test_layout.cpp
     unit/test_manual.cpp
     unit/test_mix.cpp
+    unit/test_mixer.cpp
     unit/test_model.cpp
     unit/test_pad_grammar.cpp
     unit/test_phrase_screen.cpp
@@ -97,6 +98,15 @@ add_test(NAME golden_audio_rack
 set_tests_properties(golden_audio_rack_fixture PROPERTIES FIXTURES_SETUP rack_trk)
 set_tests_properties(golden_audio_rack_render PROPERTIES FIXTURES_REQUIRED rack_trk FIXTURES_SETUP rack_wav)
 set_tests_properties(golden_audio_rack PROPERTIES FIXTURES_REQUIRED rack_wav)
+# The M3 exit fixture: chip and sample tracks, effects on all, sends and master, FX automation.
+add_test(NAME golden_audio_mix_fixture COMMAND tracker_golden_audio --write-mix-demo ${TRACKER_AUDIO_OUT}/mix_demo.trk)
+add_test(NAME golden_audio_mix_render
+         COMMAND tracker_render ${TRACKER_AUDIO_OUT}/mix_demo.trk ${TRACKER_AUDIO_OUT}/mix_demo.wav --seconds 4)
+add_test(NAME golden_audio_mix
+         COMMAND tracker_golden_audio --compare ${CMAKE_CURRENT_SOURCE_DIR}/audio/mix_demo.wav ${TRACKER_AUDIO_OUT}/mix_demo.wav)
+set_tests_properties(golden_audio_mix_fixture PROPERTIES FIXTURES_SETUP mix_trk)
+set_tests_properties(golden_audio_mix_render PROPERTIES FIXTURES_REQUIRED mix_trk FIXTURES_SETUP mix_wav)
+set_tests_properties(golden_audio_mix PROPERTIES FIXTURES_REQUIRED mix_wav)
 # tracker-render reads imported samples from the project's samples/ folder (M2.7).
 add_test(NAME render_samples_fixture
          COMMAND tracker_golden_audio --write-sample-project ${TRACKER_AUDIO_OUT}/sample_project)

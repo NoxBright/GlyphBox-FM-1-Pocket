@@ -375,6 +375,16 @@ int main(int argc, char** argv)
         }
         telemetry.mode = engine->playMode();
         telemetry.rack.valid = true;
+        telemetry.mixer.valid = true;
+        telemetry.mixer.limiterDb = engine->limiterReductionDb();
+        for (int s = 0; s < engine::model::kMixerSlots; ++s) {
+            for (int q = 0; q < engine::model::kRackParams; ++q) {
+                telemetry.mixer.values[static_cast<std::size_t>(s)][static_cast<std::size_t>(q)] = engine->liveMixerParam(s, q);
+            }
+        }
+        for (int t = 0; t < engine::model::kTrackCount; ++t) {
+            telemetry.tracks[static_cast<std::size_t>(t)].peak = engine->takeTrackPeak(t);
+        }
         for (int t = 0; t < engine::model::kTrackCount; ++t) {
             for (int s = 0; s <= engine::model::kRackSlots; ++s) {
                 for (int q = 0; q < engine::model::kRackParams; ++q) {

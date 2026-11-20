@@ -122,9 +122,9 @@ TEST_CASE("the version 1 layout is pinned")
     CHECK(file[3] == 'P');
     CHECK(file[4] == 1);
     CHECK(file[5] == 0);
-    // Header, 9 data chunks + the CRC chunk, settings payload, pools, CRC value.
-    CHECK(file.size() == 8 + 10 * 8 + 24 + (sizeof(Song) - sizeof(ProjectSettings)) + 4);
-    const char* order[] = {"PROJ", "ROWS", "CHNS", "PHRS", "INST", "TABL", "GROV", "RACK", "SMPL", "CRC "};
+    // Header, 10 data chunks + the CRC chunk, settings payload, pools, CRC value.
+    CHECK(file.size() == 8 + 11 * 8 + 24 + (sizeof(Song) - sizeof(ProjectSettings)) + 4);
+    const char* order[] = {"PROJ", "ROWS", "CHNS", "PHRS", "INST", "TABL", "GROV", "RACK", "SMPL", "MIXR", "CRC "};
     std::size_t last = 0;
     for (const char* id : order) {
         const std::size_t at = findChunk(file, id);
@@ -232,4 +232,21 @@ TEST_CASE("an out-of-range tempo is clamped on load")
     const auto r = decodeProject(file);
     REQUIRE(r.song);
     CHECK(r.song->project.tempo == kMinTempo);
+}
+
+TEST_CASE("a file from before M3.5 (no MIXR chunk) loads with the default mixer and no warning")
+{
+    auto song = busySong();
+    song->mixer.slots[kMaster].params[7] = 0x40;
+    auto file = encodeProject(*song);
+    const std::size_t at = findChunk(file, "MIXR");
+    REQUIRE(at != std::string::npos);
+    const std::size_t len = 8 + get32(file, at + 4);
+    file.erase(file.begin() + static_cast<std::ptrdiff_t>(at), file.begin() + static_cast<std::ptrdiff_t>(at + len));
+    reseal(file);
+    const auto r = decodeProject(file);
+    REQUIRE_MESSAGE(r.song, r.error);
+    CHECK(r.warnings.empty());
+    CHECK(r.song->mixer == Mixer{});
+    CHECK(r.song->phrases == song->phrases);
 }

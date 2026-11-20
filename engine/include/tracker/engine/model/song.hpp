@@ -164,6 +164,48 @@ struct ProjectSettings {
     bool operator==(const ProjectSettings&) const = default;
 };
 
+// --- Mixer (M3.5, decision 0030) --------------------------------------------------
+// The two send busses and the master, each with up to 16 parameters in a
+// rack-slot shaped block (the type byte is unused). Reached from the FX column
+// as slots 9 (send A), A (send B) and B (master).
+
+inline constexpr int kBusA = 0;   // delay
+inline constexpr int kBusB = 1;   // reverb
+inline constexpr int kMaster = 2;
+inline constexpr int kMixerSlots = 3;
+inline constexpr int kFxSlotBusA = 9; // FX column slot digits for the mixer
+inline constexpr int kFxSlotMaster = 0x0B;
+
+struct Mixer {
+    std::array<RackSlot, kMixerSlots> slots = defaults();
+
+    static constexpr std::array<RackSlot, kMixerSlots> defaults() noexcept
+    {
+        std::array<RackSlot, kMixerSlots> m{};
+        // Send A, delay: TIME, FEEDBACK, TONE, RETURN.
+        m[kBusA].params[0] = 0xA0;
+        m[kBusA].params[1] = 0x80;
+        m[kBusA].params[2] = 0xC0;
+        m[kBusA].params[3] = 0xC0;
+        // Send B, reverb: SIZE, DAMP, PREDELAY, RETURN.
+        m[kBusB].params[0] = 0xA0;
+        m[kBusB].params[1] = 0x80;
+        m[kBusB].params[2] = 0x20;
+        m[kBusB].params[3] = 0xC0;
+        // Master: LOW, MID, MID FREQ, HIGH (flat), DRIVE 0 dB, CEILING 0 dB, RELEASE, VOLUME full.
+        m[kMaster].params[0] = 0x80;
+        m[kMaster].params[1] = 0x80;
+        m[kMaster].params[2] = 0x80;
+        m[kMaster].params[3] = 0x80;
+        m[kMaster].params[4] = 0x00;
+        m[kMaster].params[5] = 0xFF;
+        m[kMaster].params[6] = 0x80;
+        m[kMaster].params[7] = 0xFF;
+        return m;
+    }
+    bool operator==(const Mixer&) const = default;
+};
+
 // --- The song --------------------------------------------------------------------
 
 struct Song {
@@ -176,6 +218,7 @@ struct Song {
     std::array<Groove, kGrooveCount> grooves = defaultGrooves();
     std::array<Rack, kTrackCount> racks{};
     std::array<SampleSlot, kSampleSlots> samples{};
+    Mixer mixer{};
 
     static constexpr std::array<Groove, kGrooveCount> defaultGrooves() noexcept
     {
@@ -198,13 +241,14 @@ static_assert(sizeof(Instrument) == 64);
 static_assert(sizeof(RackSlot) == 32 && sizeof(Rack) == 288);
 static_assert(sizeof(SampleSlot) == 64);
 static_assert(sizeof(ProjectSettings) == 24);
+static_assert(sizeof(Mixer) == 96);
 
 // Byte-aligned except ProjectSettings (u16/u32), so no hidden padding anywhere:
 static_assert(alignof(PhraseStep) == 1 && alignof(Chain) == 1 && alignof(Rack) == 1);
 static_assert(sizeof(Song) == sizeof(ProjectSettings) + kSongRows * sizeof(SongRow) + kChainCount * sizeof(Chain) +
                                   kPhraseCount * sizeof(Phrase) + kInstrumentCount * sizeof(Instrument) +
                                   kTableCount * sizeof(Table) + kGrooveCount * sizeof(Groove) +
-                                  kTrackCount * sizeof(Rack) + kSampleSlots * sizeof(SampleSlot),
+                                  kTrackCount * sizeof(Rack) + kSampleSlots * sizeof(SampleSlot) + sizeof(Mixer),
               "Song must have no padding between pools");
 
 // DESIGN.md §5.3: the song is small plain data.

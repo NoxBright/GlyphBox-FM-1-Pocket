@@ -39,7 +39,8 @@ inline constexpr std::uint8_t kNoteEmpty = 0xFF; // "---"
 inline constexpr std::uint8_t kCmdNone = 0x00;
 
 // FX column address: high nibble = rack slot (0 = channel strip, 1-8 = effect
-// slots), low nibble = parameter 0-F. kEmpty = no FX on this step.
+// slots, 9-B = send A, send B, master),
+// low nibble = parameter 0-F. kEmpty = no FX on this step.
 constexpr std::uint8_t fxAddress(int slot, int param) noexcept
 {
     return static_cast<std::uint8_t>(((slot & 0x0F) << 4) | (param & 0x0F));
@@ -48,7 +49,7 @@ constexpr int fxSlot(std::uint8_t address) noexcept { return address >> 4; }
 constexpr int fxParam(std::uint8_t address) noexcept { return address & 0x0F; }
 constexpr bool fxAddressValid(std::uint8_t address) noexcept
 {
-    return address != kEmpty && fxSlot(address) <= kRackSlots;
+    return address != kEmpty && fxSlot(address) <= 0x0B; // 0 strip, 1-8 effects, 9-B mixer (decision 0030)
 }
 
 // Channel strip (rack slot 0) parameters.

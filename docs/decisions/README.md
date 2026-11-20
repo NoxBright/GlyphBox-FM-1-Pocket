@@ -33,3 +33,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0027](0027-rack-framework.md) | Rack framework | accepted |
 | [0028](0028-v1-effects.md) | The v1 rack effects | accepted |
 | [0029](0029-rack-screen-and-fx-decode.md) | Rack screen and FX decode | accepted |
+| [0030](0030-send-busses-master-and-mixer.md) | Send busses, master and Mixer screen | accepted |

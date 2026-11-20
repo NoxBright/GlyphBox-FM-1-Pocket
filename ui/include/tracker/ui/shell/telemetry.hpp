@@ -23,6 +23,7 @@ struct TrackTelemetry {
     std::uint8_t chain = engine::model::kEmpty;  // chain being walked, or kEmpty
     std::uint8_t table = engine::model::kEmpty;  // table running, or kEmpty
     std::uint8_t tableRow = 0;
+    float peak = 0.0f; // output level after the strip since the last frame, linear
 };
 
 // Live audio information for the side panels. When `live` is false the panels
@@ -48,9 +49,16 @@ struct RackLive {
         values{};
 };
 
+struct MixerLive {
+    bool valid = false;
+    std::array<std::array<std::uint8_t, engine::model::kRackParams>, engine::model::kMixerSlots> values{};
+    float limiterDb = 0.0f; // master limiter gain reduction
+};
+
 struct Telemetry {
     std::array<TrackTelemetry, engine::model::kTrackCount> tracks{};
     RackLive rack;
+    MixerLive mixer;
     engine::PlayMode mode = engine::PlayMode::Stopped;
     AudioView audio;
 

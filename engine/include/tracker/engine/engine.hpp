@@ -22,6 +22,7 @@
 #include "tracker/engine/sample/sample_data.hpp"
 #include "tracker/engine/sample/sample_voice.hpp"
 #include "tracker/engine/voice.hpp"
+#include "tracker/engine/rack/bus_effects.hpp"
 #include "tracker/engine/rack/effect.hpp"
 #include "tracker/engine/sequencer.hpp"
 #include "tracker/engine/spsc_queue.hpp"
@@ -124,6 +125,21 @@ public:
             .load(std::memory_order_relaxed);
     }
 
+    // A live mixer value (slot kBusA, kBusB, kMaster). Any thread.
+    std::uint8_t liveMixerParam(int slot, int param) const noexcept
+    {
+        if (slot < 0 || slot >= model::kMixerSlots || param < 0 || param >= model::kRackParams) {
+            return 0;
+        }
+        return liveMixerParams_[static_cast<std::size_t>(slot * model::kRackParams + param)].load(std::memory_order_relaxed);
+    }
+
+    // A track's peak output level (after its strip) since the last call. Any thread.
+    float takeTrackPeak(int track) noexcept;
+
+    // How much the master limiter is turning the mix down, in dB. Any thread.
+    float limiterReductionDb() const noexcept { return limiterReduction_.load(std::memory_order_relaxed); }
+
     // What the sequencer is playing. Any thread.
     PlayMode playMode() const noexcept { return static_cast<PlayMode>(mode_.load(std::memory_order_relaxed)); }
 
@@ -154,6 +170,8 @@ private:
     void applyEffectSwaps() noexcept;
     void resetRacks() noexcept;
     void rackParamChanged(int track, int slot, int param) noexcept;
+    void mixerParamChanged(int slot, int param, bool snap) noexcept;
+    void renderMaster(int frames) noexcept;
     Effect* activeEffect(int track, int slot) const noexcept; // slot 0-7
     void applyCommands() noexcept;
     void publishPositions() noexcept;
@@ -182,12 +200,32 @@ private:
     std::array<std::atomic<std::uint8_t>, model::kTrackCount> chainInfo_{};
     std::atomic<std::uint8_t> mode_{0};
     std::array<std::atomic<std::uint8_t>, model::kTrackCount*(model::kRackSlots + 1) * model::kRackParams> liveParams_{};
+    std::array<std::atomic<std::uint8_t>, model::kMixerSlots * model::kRackParams> liveMixerParams_{};
+    std::array<std::atomic<std::uint32_t>, model::kTrackCount> trackPeakBits_{};
+    std::atomic<float> limiterReduction_{0.0f};
 
     // Audio-thread state.
     std::array<const SampleData*, model::kSampleSlots> samples_{};
     // Racks as they play: the song's racks, changed by FX columns, reset on play.
     std::array<model::Rack, model::kTrackCount> live_{};
     std::array<std::array<Effect*, model::kRackSlots>, model::kTrackCount> effects_{};
+    // The mixer as it plays (decision 0030): busses and master, built in the constructor.
+    model::Mixer liveMixer_{};
+    std::unique_ptr<BusDelay> busDelay_;
+    std::unique_ptr<Reverb> reverb_;
+    std::unique_ptr<Eq> masterEq_;
+    Limiter limiter_;
+    bool masterEqActive_ = false; // stays off (bit-exact) until an EQ band leaves 0 dB
+    struct Glide {
+        float value = -1.0f; // -1: not set yet (start at the target)
+        float target = 0.0f;
+        float step = 0.0f;
+        void aim(float t, int frames) noexcept;
+        float next() noexcept;
+    };
+    Glide returnA_, returnB_, masterVolume_;
+    std::array<float, kSubBlock * 2> busA_{};
+    std::array<float, kSubBlock * 2> busB_{};
     Sequencer sequencer_;
     std::array<StepEvent, kMaxEventsPerSubBlock> events_{};
     int lastEventCount_ = 0;
@@ -207,6 +245,8 @@ private:
         float stripRightStep = 0.0f;
         float stripLeftTarget = -1.0f; // -1: not yet set
         float stripRightTarget = -1.0f;
+        Glide sendA;
+        Glide sendB;
         bool soundedThisBlock = false; // any voice rendered during the current sub-block
     };
     std::array<TrackVoices, model::kTrackCount> voices_{};

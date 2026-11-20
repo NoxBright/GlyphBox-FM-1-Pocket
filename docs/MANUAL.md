@@ -61,6 +61,7 @@ A held **A + D‑pad** run counts as one change for undo.
             PROJECT   FILE
    SONG  →  CHAIN  →  PHRASE  →  INSTRUMENT  →  TABLE
             GROOVE    RACK
+                      MIXER
 ```
 
 **SELECT + Left/Right** moves along the middle row. Moving right *follows the cursor*: a song cell opens its chain, a chain step opens its phrase, and a phrase step opens its instrument. From the Instrument screen you reach the table the phrase step starts. **SELECT + Up/Down** reaches the screens above and below. The mini‑map at the bottom of the left panel shows where you are.
@@ -84,7 +85,7 @@ Every screen has a **decode line** at the bottom that explains the field under t
 - **NOT:** the note, `OFF` (release), or `---`.
 - **IN:** the instrument. `--` keeps the one already playing.
 - **VL:** volume `00`–`FF`. `--` leaves the volume alone.
-- **FX:** sets one parameter of this track's rack (see §4b). The first digit is the slot (`0` = channel strip, `1`–`8` = effects), the second the parameter, the last two the value. For example, `1180` sets slot 1's parameter 1 to `80`. The value lasts until changed; every play starts from the rack's saved values. The decode line says what it means, for example `S1 FILTER CUTOFF 640HZ`.
+- **FX:** sets one parameter of this track's rack (see §4b). The first digit is the slot (`0` = channel strip, `1`–`8` = effects, `9` = send A, `A` = send B, `B` = master), the second the parameter, the last two the value. For example, `1180` sets slot 1's parameter 1 to `80`. The value lasts until changed; every play starts from the rack's saved values. The decode line says what it means, for example `S1 FILTER CUTOFF 640HZ`.
 - **CMD:** a command (see §4).
 - **START** previews this phrase on its track.
 
@@ -127,6 +128,13 @@ One track's rack: the **channel strip** (slot 0: volume, pan, sends, width) and 
 - **Left column (slots):** A on an empty slot adds the last effect used. A+Left/Right changes the effect, with every parameter back at its default. B+A empties the slot.
 - **Right column (parameters):** each parameter's value, what it means, and ▶ the live value when the FX column has changed it during playback. A±1 / ±16 edits it; B+A resets it to its default.
 - Left/Right moves between the columns, and L/R changes track. **START** previews the phrase you came from on this track.
+
+### Mixer (below Rack)
+Every track's **VOLUME, PAN, SEND A, SEND B** and **WIDTH**, with a level meter, and below them the **delay** (send A), the **reverb** (send B) and the **master**.
+- The D‑pad moves to the nearest value in that direction. A±1 / ±16 edits it; B+A resets it to its default.
+- **Sends** feed each track's sound, after its volume, into the shared delay and reverb. **RET** sets how loud they come back.
+- **Master:** a 3‑band EQ, DRIVE into a limiter that never goes over CEILING, then VOLUME. `LIMITING` shows while it works.
+- A value changed live by the FX column shows in the play colour. The decode line gives each value's FX address.
 
 ---
 
@@ -187,13 +195,16 @@ Every parameter maps `00`–`FF` onto its own range and glides over 5 ms when it
 | COMP | 0 THRESHOLD · 1 RATIO · 2 ATTACK · 3 RELEASE · 4 MAKEUP |
 | CHORUS | 0 RATE · 1 DEPTH · 2 MIX · 3 FEEDBACK |
 | DELAY | 0 TIME · 1 FEEDBACK · 2 MIX · 3 TONE |
+| SEND A | 0 TIME · 1 FEEDBACK · 2 TONE · 3 RETURN |
+| SEND B | 0 SIZE · 1 DAMP · 2 PREDELAY · 3 RETURN |
+| MASTER | 0 LOW · 1 MID · 2 MID FREQ · 3 HIGH · 4 DRIVE · 5 CEILING · 6 RELEASE · 7 VOLUME |
 <!-- effects:end -->
 
 - **FILTER:** low‑, high‑ or band‑pass, 20 Hz–20 kHz, resonance up to about +20 dB. Sweeping CUTOFF from the FX column is smooth.
 - **DRIVE:** soft distortion with a tone control. **CRUSH:** fewer bits and a lower sample rate.
 - **EQ:** a bass shelf at 200 Hz, a movable mid band and a treble shelf at 5 kHz, each ±15 dB (`80` = flat).
 - **COMP:** evens out levels. **CHORUS:** width and movement. **DELAY:** echoes from 10 to 500 ms, darker with each repeat.
-- Strip **PAN** `80` is centre. **SEND A/B** will feed the shared delay and reverb (M3.5).
+- Strip **PAN** `80` is centre; **WIDTH** `00` folds the track to mono. **SEND A/B** feed the shared delay and reverb (FX slots `9` and `A`); **MASTER** is FX slot `B`.
 
 ---
 
@@ -263,7 +274,7 @@ A project is a folder: `slot-NN/project.trk` plus `samples/`. Projects live in y
 ## Not yet
 
 These are planned but not built yet:
-- the send busses, master EQ and limiter, and the Mixer screen (M3.5);
+- the Wave and Sample screens (M3.7) and a windowed‑sinc resampler option (M3.6);
 - drawn waves for the Wave instrument (M3.7) and MIDI out (M4);
 - an instrument table that every note starts;
 - auditioning a file before importing it;

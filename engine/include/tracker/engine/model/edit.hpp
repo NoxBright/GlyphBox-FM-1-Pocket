@@ -69,6 +69,7 @@ EditOp setInstrumentParam(const Song& s, int instrument, int param, std::uint8_t
 EditOp setRackEffect(const Song& s, int track, int slot, EffectType type) noexcept; // slot 1-8
 EditOp setRackParam(const Song& s, int track, int slot, int param, std::uint8_t value) noexcept; // slot 0-8
 EditOp setTempo(const Song& s, std::uint16_t bpm) noexcept;
+EditOp setMixerParam(const Song& s, int slot, int param, std::uint8_t value) noexcept; // slot kBusA, kBusB, kMaster
 EditOp setProjectTranspose(const Song& s, std::int8_t semitones) noexcept;
 
 // Several bytes (1-8) of an instrument's parameter block at once, e.g. a
@@ -83,7 +84,7 @@ std::vector<EditOp> setSampleFile(const Song& s, int slot, std::string_view file
 
 // --- What an op touched ----------------------------------------------------------
 
-enum class Pool : std::uint8_t { Project, Rows, Chains, Phrases, Instruments, Tables, Grooves, Racks, Samples, Invalid };
+enum class Pool : std::uint8_t { Project, Rows, Chains, Phrases, Instruments, Tables, Grooves, Racks, Samples, Mixer, Invalid };
 
 struct EditTarget {
     Pool pool = Pool::Invalid;
