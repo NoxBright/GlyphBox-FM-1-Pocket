@@ -19,10 +19,14 @@
 //   --no-audio          do not open an audio device
 //   --projects DIR      where project slots live (default: the user data folder)
 //   --samples DIR       where the File screen opens (default: the home folder)
+//   --open-slot N       load project slot N at start
+//   --capture FILE S    record the first S seconds of live output from the first
+//                       play start to a 32-bit float WAV (compared with exports, M4.1)
 // Keys: F12 saves screenshot-NNN.png (4x). Default pad keys: arrows, X = A, Z = B,
 // A = L, S = R, Shift = SELECT, Return/Space = START.
 #include "tracker/engine/document.hpp"
 #include "tracker/engine/engine.hpp"
+#include "tracker/engine/io/wav_writer.hpp"
 #include "tracker/engine/rack/rack_host.hpp"
 #include "tracker/engine/realtime.hpp"
 #include "tracker/engine/sample/sample_library.hpp"
@@ -43,6 +47,7 @@
 
 #include "session.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -72,6 +77,9 @@ struct Options {
     bool realtime = false;
     std::string projectsDir;
     std::string samplesDir;
+    int openSlot = -1;
+    std::string capturePath;
+    double captureSeconds = 0.0;
 };
 
 bool parseOptions(int argc, char** argv, Options& out)
@@ -109,6 +117,11 @@ bool parseOptions(int argc, char** argv, Options& out)
                 std::fprintf(stderr, "unknown screen: %s (use phrase, song or layout)\n", name);
                 return false;
             }
+        } else if (std::strcmp(a, "--open-slot") == 0 && hasValue) {
+            out.openSlot = std::atoi(argv[++i]);
+        } else if (std::strcmp(a, "--capture") == 0 && i + 2 < argc) {
+            out.capturePath = argv[++i];
+            out.captureSeconds = std::atof(argv[++i]);
         } else if (std::strcmp(a, "--realtime") == 0) {
             out.realtime = true;
         } else if (std::strcmp(a, "--tone") == 0) {
@@ -177,10 +190,35 @@ void printGamepads(const std::vector<std::string>& names)
     }
 }
 
+// What the audio callback works with: the engine and an optional capture of
+// its output from the first play start (--capture). The capture buffer is
+// allocated up front; the callback only copies into it.
+struct AudioUser {
+    tracker::engine::Engine* engine = nullptr;
+    std::vector<float> capture;
+    std::size_t captured = 0; // audio thread only, read after the device stops
+    bool capturing = false;
+};
+
 // Runs on the audio thread.
 void renderAudio(void* user, float* out, int frames)
 {
-    static_cast<tracker::engine::Engine*>(user)->process(out, frames);
+    auto* a = static_cast<AudioUser*>(user);
+    a->engine->process(out, frames);
+    if (a->captured >= a->capture.size()) {
+        return; // no capture, or full
+    }
+    int from = 0;
+    if (!a->capturing) {
+        from = a->engine->playStartedAt(); // the play's first frame in this block
+        if (from < 0) {
+            return;
+        }
+        a->capturing = true;
+    }
+    const std::size_t n = std::min(a->capture.size() - a->captured, static_cast<std::size_t>(frames - from) * 2);
+    std::copy_n(out + static_cast<std::ptrdiff_t>(from) * 2, n, a->capture.data() + a->captured);
+    a->captured += n;
 }
 
 // Playback requests from the screens, as engine commands.
@@ -300,12 +338,25 @@ int main(int argc, char** argv)
     app::ProjectSession session(doc, library, projectsDir, kSampleRate, samplesDir);
     session.newProject();
     std::printf("  projects: %s\n", projectsDir.string().c_str());
+    if (opts.openSlot >= 0) {
+        const ui::StoreResult loaded = session.load(opts.openSlot);
+        std::printf("  open slot %d: %s\n", opts.openSlot, loaded.message.c_str());
+        if (!loaded.ok) {
+            return 1;
+        }
+    }
+
+    AudioUser audioUser;
+    audioUser.engine = engine.get();
+    if (!opts.capturePath.empty()) {
+        audioUser.capture.assign(static_cast<std::size_t>(std::max(0.0, opts.captureSeconds) * kSampleRate) * 2, 0.0f);
+    }
 
     std::unique_ptr<platform::AudioDevice> audio;
     if (opts.audio) {
         platform::AudioConfig audioConfig;
         audioConfig.sampleRate = kSampleRate;
-        audio = platform::AudioDevice::create(audioConfig, &renderAudio, engine.get(), error);
+        audio = platform::AudioDevice::create(audioConfig, &renderAudio, &audioUser, error);
         if (audio) {
             const auto s = audio->stats();
             std::printf("  audio: %s, %d Hz, device buffer %d frames\n", s.deviceName.c_str(), s.sampleRate,
@@ -476,6 +527,19 @@ int main(int argc, char** argv)
             exitCode = 1; // a real-time allocation is a bug (PLAN.md §5.2)
         }
     }
+    if (!opts.capturePath.empty()) {
+        const bool full = audioUser.captured == audioUser.capture.size() && !audioUser.capture.empty();
+        const std::vector<std::uint8_t> wav = engine::io::encodeWavFloat(
+            std::span<const float>(audioUser.capture.data(), audioUser.captured), 2, kSampleRate);
+        const bool ok = writeFile(opts.capturePath, reinterpret_cast<const char*>(wav.data()), wav.size());
+        std::printf("  capture %s: %s (%.2f s%s)\n", ok ? "saved" : "FAILED", opts.capturePath.c_str(),
+                    static_cast<double>(audioUser.captured / 2) / kSampleRate, full ? "" : ", SHORT: playback did not last long enough");
+        exitCode = ok && full ? exitCode : 1;
+    }
+    if (session.exportStatus().running) {
+        std::printf("  waiting for the export to finish\n");
+    }
+    session.waitForExport();
     std::printf("  edits: %llu\n", static_cast<unsigned long long>(doc.editsMade()));
     std::printf("  exited cleanly after %ld frame(s)\n", frames);
     return exitCode;

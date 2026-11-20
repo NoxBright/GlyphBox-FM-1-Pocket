@@ -22,6 +22,14 @@ struct FileEntry {
     std::uint64_t bytes = 0;
 };
 
+// An export running in the background (M4.1).
+struct ExportStatus {
+    bool running = false;
+    double seconds = 0.0;  // of audio written so far
+    std::string message;   // the last export's result, for the screen ("" before the first)
+    bool ok = true;
+};
+
 class ProjectStore {
 public:
     static constexpr int kSlotCount = 100; // 00-99
@@ -50,6 +58,14 @@ public:
     {
         return {false, "NO STORAGE"};
     }
+
+    // Export (M4.1): the song once from row 00, as a mix and stems, in the
+    // background. startExport() returns at once; exportStatus() reports.
+    virtual StoreResult startExport() { return {false, "NO STORAGE"}; }
+    virtual void cancelExport() {}
+    virtual ExportStatus exportStatus() const { return {}; }
+    // Where exports of the open project go, for the screen (upper case).
+    virtual std::string exportFolder() const { return {}; }
 };
 
 } // namespace tracker::ui

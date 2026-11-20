@@ -39,6 +39,8 @@ void Sequencer::resetTracks(const Song& song) noexcept
     clock_.reset(sampleRate_, song.project.tempo);
     tempoOverride_ = 0;
     rng_ = song.project.randomSeed != 0 ? song.project.randomSeed : 0x9E3779B9u;
+    once_ = false;
+    songEnded_ = false;
     bool anySounding = false;
     for (Track& t : tracks_) {
         const bool wasSounding = t.noteOn;
@@ -95,7 +97,7 @@ void Sequencer::playTable(const Song& song, int track, int instrument, int note,
     mode_ = PlayMode::Table;
 }
 
-void Sequencer::play(const Song& song, int row) noexcept
+void Sequencer::play(const Song& song, int row, bool once) noexcept
 {
     row = std::clamp(row, 0, kSongRows - 1);
     resetTracks(song);
@@ -106,8 +108,10 @@ void Sequencer::play(const Song& song, int row) noexcept
     for (int i = 0; i < kTrackCount; ++i) {
         Track& t = tracks_[static_cast<std::size_t>(i)];
         t.active = validChain(cellAt(song, row, i)) && enterChainAt(song, t, row);
+        t.inSong = t.active;
     }
     playing_ = true;
+    once_ = once;
     mode_ = PlayMode::Song;
     releasePending_ = release;
 }
@@ -233,6 +237,7 @@ void Sequencer::advanceStepInner(const Song& song, Track& t) noexcept
         // the block is whatever filled run ends just above it.
         const int from = validChain(cellAt(song, t.songRow, track)) ? t.songRow : t.songRow - 1;
         row = (from >= 0 && validChain(cellAt(song, from, track))) ? blockStart(song, from, track) : -1;
+        t.wrapped = true;
     }
     if (row < 0 || !enterChainAt(song, t, row)) {
         t.active = false; // the song changed under us and there is nothing left to play
@@ -483,8 +488,47 @@ bool Sequencer::modulate(Track& t, StepEvent& e) noexcept
     return e.pitch != t.sentPitch || e.level != t.sentLevel;
 }
 
+// The end of a play-once pass: release every note now and stop.
+void Sequencer::endSong(std::uint32_t frame) noexcept
+{
+    for (int i = 0; i < kTrackCount; ++i) {
+        Track& t = tracks_[static_cast<std::size_t>(i)];
+        if (t.noteOn) {
+            StepEvent e;
+            e.frame = frame;
+            e.track = static_cast<std::uint8_t>(i);
+            e.action = StepEvent::NoteAction::NoteOff;
+            e.instrument = t.instrument;
+            emit(e);
+            t.noteOn = false;
+        }
+        t.active = false;
+    }
+    playing_ = false;
+    songEnded_ = true;
+    endFrame_ = frame;
+}
+
 void Sequencer::tick(const Song& song, std::uint32_t frame) noexcept
 {
+    // Tracks whose step ends on this tick move on first, so a play-once pass can
+    // end before any of them plays the step it moved to. Moving touches only the
+    // track itself, so doing it before the main loop changes nothing else.
+    for (Track& t : tracks_) {
+        if (t.active && t.previewNote < 0 && t.ticksLeft == 0 && t.started) {
+            advanceStep(song, t);
+        }
+    }
+    if (once_ && mode_ == PlayMode::Song) {
+        bool done = true;
+        for (const Track& t : tracks_) {
+            done = done && (!t.inSong || !t.active || t.wrapped);
+        }
+        if (done) {
+            endSong(frame);
+            return;
+        }
+    }
     for (int i = 0; i < kTrackCount; ++i) {
         Track& t = tracks_[static_cast<std::size_t>(i)];
         if (!t.active) {
@@ -508,12 +552,7 @@ void Sequencer::tick(const Song& song, std::uint32_t frame) noexcept
                 playNow = true;
             }
         } else if (t.ticksLeft == 0) {
-            if (t.started) {
-                advanceStep(song, t);
-                if (!t.active) {
-                    continue;
-                }
-            }
+            // A started track already moved to its next step above.
             t.started = true;
             t.ticksLeft = stepTicks(song, t);
             t.tickInStep = 0;
@@ -608,6 +647,9 @@ int Sequencer::advance(const Song& song, int frames, std::span<StepEvent> out) n
             clock_.setTempo(tempoOverride_ != 0 ? static_cast<std::uint16_t>(tempoOverride_) : song.project.tempo);
             clock_.startTick();
             tick(song, static_cast<std::uint32_t>(done));
+            if (!playing_) {
+                break; // a play-once pass ended on this tick
+            }
         }
         const std::uint64_t step = std::min(clock_.samplesUntilTick(), total - done);
         clock_.advance(step);

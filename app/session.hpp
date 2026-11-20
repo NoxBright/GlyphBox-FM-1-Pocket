@@ -5,6 +5,8 @@
 //
 //   <root>/slot-NN/project.trk   the song (format v1, decision 0017)
 //   <root>/slot-NN/samples/      sample files, by the names in the song's slots
+//   <root>/exports/slot-NN/      exports (M4.1): mix.wav and stems; exports/new/
+//                                for a project not saved to a slot yet
 //
 // Sample audio follows the song's sample slot names (decision 0025): sync()
 // gives every slot the audio its name calls for, from a cache of decoded
@@ -20,10 +22,13 @@
 
 #include <cstdint>
 #include <array>
+#include <atomic>
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace tracker::app {
@@ -32,6 +37,10 @@ class ProjectSession : public ui::ProjectStore {
 public:
     ProjectSession(engine::Document& doc, engine::SampleLibrary& library, std::filesystem::path root,
                    int sampleRate = 48000, std::filesystem::path samplesFolder = {});
+    // Waits for a running export to finish.
+    ~ProjectSession() override;
+    ProjectSession(const ProjectSession&) = delete;
+    ProjectSession& operator=(const ProjectSession&) = delete;
 
     ui::StoreResult save(int slot) override;
     ui::StoreResult load(int slot) override;
@@ -44,6 +53,16 @@ public:
     std::string samplesFolder() const override;
     bool listFolder(const std::string& folder, std::vector<ui::FileEntry>& out) const override;
     ui::StoreResult importSample(const std::string& folder, const std::string& file, int slot) override;
+
+    // Export (M4.1): copies the song and its samples, then renders them on a
+    // worker thread into exportPath(). One export at a time.
+    ui::StoreResult startExport() override;
+    void cancelExport() override { cancel_.store(true); }
+    ui::ExportStatus exportStatus() const override;
+    std::string exportFolder() const override;
+    std::filesystem::path exportPath() const;
+    // Blocks until no export is running (tests, and before the app quits).
+    void waitForExport();
 
     // Gives every sample slot the audio its current name calls for. Call once
     // per UI frame (after edits): cheap when nothing changed.
@@ -74,6 +93,15 @@ private:
     std::filesystem::path samplesFolder_;
     std::map<std::string, Cached> cache_;
     std::array<std::string, engine::model::kSampleSlots> synced_{}; // the name each library slot holds
+
+    // The export worker and what it reports.
+    std::thread worker_;
+    std::atomic<bool> running_{false};
+    std::atomic<bool> cancel_{false};
+    std::atomic<std::uint64_t> exportFrames_{0};
+    mutable std::mutex exportMutex_;
+    std::string exportMessage_; // guarded by exportMutex_
+    bool exportOk_ = true;      // guarded by exportMutex_
 };
 
 } // namespace tracker::app

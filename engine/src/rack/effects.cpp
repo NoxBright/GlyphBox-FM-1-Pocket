@@ -285,9 +285,15 @@ void Compressor::process(float* stereo, int frames) noexcept
 
 DelayLine::DelayLine(std::size_t frames) : data_(frames * 2, 0.0f), size_(frames) {}
 
+void DelayLine::setLength(std::size_t frames) noexcept
+{
+    size_ = std::clamp<std::size_t>(frames, 4, data_.size() / 2);
+    clear();
+}
+
 void DelayLine::clear() noexcept
 {
-    std::fill(data_.begin(), data_.end(), 0.0f);
+    std::fill_n(data_.begin(), size_ * 2, 0.0f);
     pos_ = 0;
 }
 
@@ -322,7 +328,7 @@ void Chorus::reset(int rate, const std::uint8_t* params) noexcept
         s->setRate(rate_);
     }
     lfo_ = 0.0;
-    line_.clear();
+    line_.setLength(static_cast<std::size_t>(rate_ / 20 + 8));
     for (int i = 0; i < 4; ++i) {
         setParam(i, params[i], true);
     }
@@ -374,7 +380,7 @@ void Delay::reset(int rate, const std::uint8_t* params) noexcept
         s->setRate(rate_);
     }
     lowpass_ = {};
-    line_.clear();
+    line_.setLength(static_cast<std::size_t>(rate_ / 2 + 8));
     for (int i = 0; i < 4; ++i) {
         setParam(i, params[i], true);
     }

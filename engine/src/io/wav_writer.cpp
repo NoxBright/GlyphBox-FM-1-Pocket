@@ -51,4 +51,39 @@ std::vector<std::uint8_t> encodeWav16(std::span<const float> interleaved, int ch
     return out;
 }
 
+std::vector<std::uint8_t> wavFloatHeader(std::uint64_t frames, int channels, int sampleRate)
+{
+    const auto ch = static_cast<std::uint16_t>(channels);
+    const std::uint64_t bytes64 = frames * ch * 4u;
+    const auto dataBytes = static_cast<std::uint32_t>(std::min<std::uint64_t>(bytes64, 0xFFFFFFFFu - kFloatHeaderBytes));
+    std::vector<std::uint8_t> out;
+    out.reserve(kFloatHeaderBytes);
+    putId(out, "RIFF");
+    put32(out, static_cast<std::uint32_t>(kFloatHeaderBytes - 8) + dataBytes);
+    putId(out, "WAVE");
+    putId(out, "fmt ");
+    put32(out, 18);
+    put16(out, 3); // IEEE float
+    put16(out, ch);
+    put32(out, static_cast<std::uint32_t>(sampleRate));
+    put32(out, static_cast<std::uint32_t>(sampleRate) * ch * 4u);
+    put16(out, static_cast<std::uint16_t>(ch * 4u));
+    put16(out, 32);
+    put16(out, 0); // no extension
+    putId(out, "fact");
+    put32(out, 4);
+    put32(out, static_cast<std::uint32_t>(std::min<std::uint64_t>(frames, 0xFFFFFFFFu)));
+    putId(out, "data");
+    put32(out, dataBytes);
+    return out;
+}
+
+std::vector<std::uint8_t> encodeWavFloat(std::span<const float> interleaved, int channels, int sampleRate)
+{
+    std::vector<std::uint8_t> out = wavFloatHeader(interleaved.size() / static_cast<std::size_t>(std::max(1, channels)), channels, sampleRate);
+    const auto* raw = reinterpret_cast<const std::uint8_t*>(interleaved.data());
+    out.insert(out.end(), raw, raw + interleaved.size() * sizeof(float)); // little-endian hosts only (Windows, macOS)
+    return out;
+}
+
 } // namespace tracker::engine::io

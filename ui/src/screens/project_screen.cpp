@@ -17,8 +17,8 @@ using namespace engine::model;
 
 constexpr int kDecodeRow = kRows - 1;
 constexpr int kValueCol = 11;
-constexpr int kFieldRow[ProjectScreen::FieldCount] = {2, 3, 7, 9, 10, 11};
-constexpr const char* kActionName[ProjectScreen::FieldCount] = {"", "", "", "SAVE", "LOAD", "NEW"};
+constexpr int kFieldRow[ProjectScreen::FieldCount] = {2, 3, 7, 9, 10, 11, 13};
+constexpr const char* kActionName[ProjectScreen::FieldCount] = {"", "", "", "SAVE", "LOAD", "NEW", "MIX+STEMS"};
 
 bool isAction(int f) noexcept { return f >= ProjectScreen::Save; }
 
@@ -35,6 +35,18 @@ bool ProjectScreen::needsConfirm(int action, const ProjectStore& store) const
 void ProjectScreen::run(int action, ScreenContext& ctx)
 {
     ProjectStore& store = *ctx.store;
+    if (action == Export) {
+        pending_ = -1;
+        if (store.exportStatus().running) {
+            store.cancelExport();
+            message_.clear();
+            return;
+        }
+        const StoreResult r = store.startExport();
+        message_ = r.ok ? std::string() : r.message; // while it runs, the status line says how far it is
+        messageOk_ = r.ok;
+        return;
+    }
     if (pending_ != action && needsConfirm(action, store)) {
         pending_ = action;
         message_.clear();
@@ -135,10 +147,21 @@ void ProjectScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     } else {
         drawTextAt(fb, kValueCol + 4, kFieldRow[Slot], "NO STORAGE", Colour::Warn);
     }
-    for (int f = Save; f < FieldCount; ++f) {
+    for (int f = Save; f < Export; ++f) {
         drawTextAt(fb, kValueCol, kFieldRow[f], kActionName[f], store != nullptr ? Colour::Name : Colour::Empty);
     }
     label(Save, "FILE");
+    label(Export, "EXPORT");
+    const ExportStatus exporting = store != nullptr ? store->exportStatus() : ExportStatus{};
+    char exportText[24];
+    if (exporting.running) {
+        const int s = static_cast<int>(exporting.seconds);
+        std::snprintf(exportText, sizeof(exportText), "EXPORTING %d:%02d", s / 60, s % 60);
+    } else {
+        std::snprintf(exportText, sizeof(exportText), "%s", kActionName[Export]);
+    }
+    drawTextAt(fb, kValueCol, kFieldRow[Export], exportText,
+               store == nullptr ? Colour::Empty : exporting.running ? Colour::Play : Colour::Name);
 
     if (field_ == Tempo) {
         drawCursor(fb, kValueCol, kFieldRow[field_], tempo);
@@ -146,6 +169,8 @@ void ProjectScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         drawCursor(fb, kValueCol, kFieldRow[field_], transpose);
     } else if (field_ == Slot) {
         drawCursor(fb, kValueCol, kFieldRow[field_], slot);
+    } else if (field_ == Export) {
+        drawCursor(fb, kValueCol, kFieldRow[field_], exportText);
     } else {
         drawCursor(fb, kValueCol, kFieldRow[field_], kActionName[field_]);
     }
@@ -160,6 +185,14 @@ void ProjectScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
                    Colour::Warn);
     } else if (!message_.empty()) {
         drawTextAt(fb, 0, kDecodeRow, message_, messageOk_ ? Colour::Text : Colour::Warn);
+    } else if (field_ == Export && exporting.running) {
+        drawTextAt(fb, 0, kDecodeRow, "A: STOP THE EXPORT", Colour::Text);
+    } else if (field_ == Export && !exporting.message.empty()) {
+        drawTextAt(fb, 0, kDecodeRow, std::string_view(exporting.message).substr(0, static_cast<std::size_t>(kCols)), exporting.ok ? Colour::Text : Colour::Warn);
+    } else if (field_ == Export) {
+        const std::string folder = store != nullptr ? store->exportFolder() : std::string();
+        std::snprintf(text, sizeof(text), "A: SONG ONCE TO %s", folder.empty() ? "FILES" : folder.c_str());
+        drawTextAt(fb, 0, kDecodeRow, std::string_view(text).substr(0, static_cast<std::size_t>(kCols)), Colour::Text);
     } else if (field_ == Tempo) {
         // One step = 6 ticks of 60 / (BPM x 24) s = 15000 / BPM ms (groove 00 at its default).
         std::snprintf(text, sizeof(text), "1 STEP = %u MS AT 6 TICKS", static_cast<unsigned>(15000 / std::max<unsigned>(1, p.tempo)));

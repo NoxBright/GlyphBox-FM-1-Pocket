@@ -40,6 +40,8 @@ public:
 
     // The sample the UI currently has in `slot` (the engine follows within one block).
     const SampleData* get(int slot) const noexcept;
+    // The same, shared: for work that outlives this frame (an export on another thread).
+    std::shared_ptr<const SampleData> share(int slot) const;
 
     // Releases samples the engine has handed back. Call once per UI frame.
     void collect();

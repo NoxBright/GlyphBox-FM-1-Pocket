@@ -6,6 +6,7 @@ add_executable(tracker_unit_tests
     unit/test_edit.cpp
     unit/test_effects.cpp
     unit/test_engine.cpp
+    unit/test_export.cpp
     unit/test_framebuffer.cpp
     unit/test_input_log.cpp
     unit/test_instrument_project_screens.cpp
@@ -182,3 +183,26 @@ add_executable(tracker_bench bench/bench_main.cpp ${PROJECT_SOURCE_DIR}/cmake/re
 target_link_libraries(tracker_bench PRIVATE tracker_engine)
 tracker_set_warnings(tracker_bench)
 add_test(NAME benchmark COMMAND tracker_bench --seconds 10)
+
+
+# --- Export (M4.1) and the M4 exit criterion ----------------------------------
+# tracker-render exports the M3 demo: the song once plus its tail, mix and stems.
+add_test(NAME export_render
+         COMMAND tracker_render ${TRACKER_AUDIO_OUT}/mix_demo.trk --export ${CMAKE_CURRENT_BINARY_DIR}/export_render)
+set_tests_properties(export_render PROPERTIES FIXTURES_REQUIRED mix_trk)
+# The app opens the demo from a slot, plays it while capturing one second of its
+# live output (through a real or dummy audio device), then exports it from the
+# Project screen. The capture must equal the start of the export, bit for bit.
+set(TRACKER_CAPTURE_DIR ${CMAKE_CURRENT_BINARY_DIR}/capture_projects)
+add_test(NAME export_capture_fixture
+         COMMAND tracker_golden_audio --write-mix-demo ${TRACKER_CAPTURE_DIR}/slot-00/project.trk)
+add_test(NAME export_capture_app
+         COMMAND tracker --no-vsync --realtime --projects ${TRACKER_CAPTURE_DIR} --open-slot 0
+                 --replay ${CMAKE_CURRENT_SOURCE_DIR}/golden/play_export.log
+                 --capture ${CMAKE_CURRENT_BINARY_DIR}/capture.wav 1)
+add_test(NAME export_capture
+         COMMAND tracker_golden_audio --compare-capture ${CMAKE_CURRENT_BINARY_DIR}/capture.wav
+                 ${TRACKER_CAPTURE_DIR}/exports/slot-00/mix.wav)
+set_tests_properties(export_capture_fixture PROPERTIES FIXTURES_SETUP capture_trk)
+set_tests_properties(export_capture_app PROPERTIES FIXTURES_REQUIRED capture_trk FIXTURES_SETUP capture_wav)
+set_tests_properties(export_capture PROPERTIES FIXTURES_REQUIRED capture_wav)

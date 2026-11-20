@@ -1,5 +1,7 @@
 #include "session.hpp"
 
+#include "export_files.hpp"
+
 #include "tracker/engine/io/project_format.hpp"
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/sample/starter_kit.hpp"
@@ -91,6 +93,92 @@ ProjectSession::ProjectSession(engine::Document& doc, engine::SampleLibrary& lib
       samplesFolder_(std::move(samplesFolder))
 {
     markClean();
+}
+
+ProjectSession::~ProjectSession() { waitForExport(); }
+
+void ProjectSession::waitForExport()
+{
+    if (worker_.joinable()) {
+        worker_.join();
+    }
+}
+
+fs::path ProjectSession::exportPath() const
+{
+    return root_ / "exports" / (slot_ >= 0 ? "slot-" + slotLabel(slot_) : std::string("new"));
+}
+
+std::string ProjectSession::exportFolder() const
+{
+    return slot_ >= 0 ? "EXPORTS/SLOT-" + slotLabel(slot_) : std::string("EXPORTS/NEW");
+}
+
+ui::ExportStatus ProjectSession::exportStatus() const
+{
+    ui::ExportStatus s;
+    s.running = running_.load();
+    s.seconds = static_cast<double>(exportFrames_.load()) / sampleRate_;
+    const std::lock_guard<std::mutex> lock(exportMutex_);
+    s.message = exportMessage_;
+    s.ok = exportOk_;
+    return s;
+}
+
+ui::StoreResult ProjectSession::startExport()
+{
+    if (running_.load()) {
+        return {false, "AN EXPORT IS RUNNING"};
+    }
+    bool anything = false;
+    for (std::uint8_t cell : doc_.song().rows[0].chain) {
+        anything = anything || cell != engine::model::kEmpty;
+    }
+    if (!anything) {
+        return {false, "SONG ROW 00 IS EMPTY: NOTHING TO PLAY"};
+    }
+    waitForExport(); // the last one has finished; collect its thread
+    // The worker gets its own copies: editing on goes on while it renders.
+    auto song = std::make_shared<engine::model::Song>(doc_.song());
+    engine::SampleBank bank{};
+    for (int i = 0; i < engine::model::kSampleSlots; ++i) {
+        bank[static_cast<std::size_t>(i)] = library_.share(i);
+    }
+    const fs::path where = exportPath();
+    const std::string label = exportFolder();
+    const int rate = sampleRate_;
+    cancel_.store(false);
+    exportFrames_.store(0);
+    running_.store(true);
+    {
+        const std::lock_guard<std::mutex> lock(exportMutex_);
+        exportMessage_.clear();
+        exportOk_ = true;
+    }
+    worker_ = std::thread([this, song, bank, where, label, rate] {
+        engine::ExportOptions options;
+        options.stems = true;
+        const ExportFilesResult r = exportToFolder(*song, bank, rate, where, options, &exportFrames_, &cancel_);
+        std::string message;
+        if (r.ok) {
+            const auto seconds = static_cast<int>(r.report.frames / static_cast<std::uint64_t>(rate));
+            message = "EXPORTED " + std::to_string(seconds / 60) + ":" + (seconds % 60 < 10 ? "0" : "") +
+                      std::to_string(seconds % 60) + " + " + std::to_string(r.files.size() - 1) + " STEMS";
+            std::printf("export: %s (%zu files, %llu frames, song %llu, peak %.3f)\n", where.string().c_str(),
+                        r.files.size(), static_cast<unsigned long long>(r.report.frames),
+                        static_cast<unsigned long long>(r.report.songFrames), static_cast<double>(r.report.peak));
+        } else {
+            message = r.error == "cancelled" ? std::string("EXPORT STOPPED") : screenText("EXPORT FAILED: " + r.error);
+            std::fprintf(stderr, "export: %s\n", r.error.c_str());
+        }
+        {
+            const std::lock_guard<std::mutex> lock(exportMutex_);
+            exportMessage_ = message.substr(0, 39);
+            exportOk_ = r.ok;
+        }
+        running_.store(false);
+    });
+    return {true, "EXPORTING TO " + label};
 }
 
 fs::path ProjectSession::folder(int slot) const { return root_ / ("slot-" + slotLabel(slot)); }

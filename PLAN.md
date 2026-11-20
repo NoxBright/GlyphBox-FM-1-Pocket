@@ -220,7 +220,7 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 
 | ID | Task | Size |
 |---|---|---|
-| M4.1 | Offline export: full mix + per‑track stems, faster than real time | M |
+| M4.1 | Offline export: full mix + per‑track stems, faster than real time — done (export = live capture, bit for bit; decision 0033) | M |
 | M4.2 | MIDI clock in/out (24 PPQN), start/stop/continue | M |
 | M4.3 | MIDI out instrument | S |
 | M4.4 | Live mode: per‑track chain queueing (adapted from LGPT) | M |

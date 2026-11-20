@@ -68,14 +68,15 @@ TEST_CASE("tone fades in over 5 ms, then plays at the set amplitude and frequenc
     }
 }
 
-TEST_CASE("tone off fades to exact silence within 5 ms")
+TEST_CASE("tone off fades to exact silence within 5 ms of the next sub-block")
 {
     auto e = std::make_unique<Engine>(kRate);
     e->post({Command::Type::ToneOn});
     render(*e, kRate / 10);
     e->post({Command::Type::ToneOff});
     const auto out = render(*e, kRate / 10);
-    const std::size_t fadeEnd = static_cast<std::size_t>(kRate * Engine::kFadeSeconds) * 2 + 4;
+    // A command acts from the next sub-block rendered (M4.1): frames already rendered play first.
+    const std::size_t fadeEnd = (static_cast<std::size_t>(kRate * Engine::kFadeSeconds) + Engine::kSubBlock) * 2 + 4;
     CHECK(peak(out, fadeEnd) == 0.0f);
 
     // Largest step between neighbouring samples stays small: no click.

@@ -5,10 +5,13 @@
 // tracker-render, WAV export (later) and golden-audio tests.
 // Not real-time code: it allocates.
 
+#include "tracker/engine/engine.hpp"
 #include "tracker/engine/model/song.hpp"
 #include "tracker/engine/sample/sample_data.hpp"
 
 #include <array>
+#include <atomic>
+#include <span>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -33,5 +36,45 @@ struct RenderResult {
 // Deterministic: the same inputs give bit-identical output on one platform.
 RenderResult renderSong(const model::Song& song, const SampleBank& samples, int sampleRate, std::uint64_t frames,
                         int startRow = 0);
+
+// --- Export (M4.1, decision 0033) ------------------------------------------------------
+
+// Where an export's audio goes, a block at a time (files, in the app). Stream 0
+// is the mix; stream 1 + i is stem i, in StemTaps order (tracks 1-8, send A,
+// send B). Return false to abort (a write failed).
+class ExportSink {
+public:
+    virtual ~ExportSink() = default;
+    virtual bool write(int stream, std::span<const float> stereo) = 0;
+};
+
+struct ExportOptions {
+    int startRow = 0;
+    bool stems = false;          // also the per-track and send-return streams
+    double maxTailSeconds = 20.0; // after the song ends: until silent, at most this long
+    double maxSongSeconds = 3600.0;
+    static constexpr float kSilence = 1.0e-5f;        // about -100 dB
+    static constexpr double kSilentSeconds = 0.25;    // this long under kSilence ends the tail
+};
+
+struct ExportReport {
+    std::uint64_t songFrames = 0; // the song itself: to the frame its pass ended (or where it was cut)
+    std::uint64_t frames = 0;     // written, tail included
+    bool ended = false;           // the song reached its end (false: cut, cancelled or failed)
+    bool cancelled = false;
+    bool failed = false;          // the sink refused a write
+    float peak = 0.0f;            // of the mix
+    std::array<float, StemTaps::kCount> stemPeaks{};
+    std::uint64_t events = 0;
+};
+
+// Plays `song` once from `startRow` (Command PlaySongOnce: the song's first
+// pass, then its tail), as fast as the CPU allows, through the same engine as
+// live playback. Bit-identical to playing the song live from a stop, on the
+// same platform. `framesDone` (if given) counts progress for another thread;
+// setting `cancel` stops it early.
+ExportReport exportSong(const model::Song& song, const SampleBank& samples, int sampleRate, const ExportOptions& options,
+                        ExportSink& sink, std::atomic<std::uint64_t>* framesDone = nullptr,
+                        const std::atomic<bool>* cancel = nullptr);
 
 } // namespace tracker::engine

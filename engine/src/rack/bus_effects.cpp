@@ -37,7 +37,7 @@ void BusDelay::reset(int rate, const std::uint8_t* params) noexcept
         s->setRate(rate_);
     }
     lowpass_ = {};
-    line_.clear();
+    line_.setLength(static_cast<std::size_t>(rate_ + 8));
     for (int i = 0; i < 3; ++i) {
         setParam(i, params[i], true);
     }

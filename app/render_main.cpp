@@ -1,10 +1,13 @@
 // tracker-render: renders a project file to a WAV, headless (M1.8, DESIGN.md §5.5).
 //
 //   tracker-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]
+//   tracker-render PROJECT.trk --export DIR [--mix-only] [--row R] [--rate HZ]
 //
-// Plays the song from row R (default 00) for S seconds (default 10) at HZ
-// (default 48000) through the same engine as the app, as fast as possible,
-// and writes 16-bit stereo PCM. Starter kit samples (KIT:<NAME>) are
+// The first form plays the song from row R (default 00) for S seconds
+// (default 10) at HZ (default 48000) through the same engine as the app, as
+// fast as possible, and writes 16-bit stereo PCM. The second exports like the
+// Project screen (M4.1): the song once plus its tail, as 32-bit float WAVs in
+// DIR: mix.wav and the stems (track-N.wav, send-a.wav, send-b.wav). Starter kit samples (KIT:<NAME>) are
 // regenerated; other samples are read from the samples/ folder next to the
 // project file.
 // Exit code: 0 ok, 1 failure, 2 bad arguments.
@@ -14,6 +17,8 @@
 #include "tracker/engine/sample/sample_data.hpp"
 #include "tracker/engine/version.hpp"
 #include "tracker/platform/files.hpp"
+
+#include "export_files.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -28,7 +33,8 @@ namespace {
 
 int usage()
 {
-    std::fprintf(stderr, "usage: tracker-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]\n");
+    std::fprintf(stderr, "usage: tracker-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]\n"
+                         "       tracker-render PROJECT.trk --export DIR [--mix-only] [--row R] [--rate HZ]\n");
     return 2;
 }
 
@@ -41,9 +47,15 @@ int main(int argc, char** argv)
     double seconds = 10.0;
     int row = 0;
     int rate = 48000;
+    std::string exportDir;
+    bool mixOnly = false;
     for (int i = 1; i < argc; ++i) {
         const bool hasValue = i + 1 < argc;
-        if (std::strcmp(argv[i], "--seconds") == 0 && hasValue) {
+        if (std::strcmp(argv[i], "--export") == 0 && hasValue) {
+            exportDir = argv[++i];
+        } else if (std::strcmp(argv[i], "--mix-only") == 0) {
+            mixOnly = true;
+        } else if (std::strcmp(argv[i], "--seconds") == 0 && hasValue) {
             seconds = std::atof(argv[++i]);
         } else if (std::strcmp(argv[i], "--row") == 0 && hasValue) {
             row = std::atoi(argv[++i]);
@@ -56,7 +68,7 @@ int main(int argc, char** argv)
             paths.emplace_back(argv[i]);
         }
     }
-    if (paths.size() != 2 || seconds <= 0.0 || seconds > 3600.0 || row < 0 || row >= engine::model::kSongRows ||
+    if (paths.size() != (exportDir.empty() ? 2u : 1u) || seconds <= 0.0 || seconds > 3600.0 || row < 0 || row >= engine::model::kSongRows ||
         rate < 8000 || rate > 192000) {
         return usage();
     }
@@ -94,6 +106,27 @@ int main(int argc, char** argv)
         if (!bank[i]) {
             std::fprintf(stderr, "warning: sample %s not loaded: %s\n", name.c_str(), why.c_str());
         }
+    }
+
+    if (!exportDir.empty()) {
+        engine::ExportOptions options;
+        options.startRow = row;
+        options.stems = !mixOnly;
+        const auto start = std::chrono::steady_clock::now();
+        const app::ExportFilesResult r = app::exportToFolder(*project.song, bank, rate, exportDir, options);
+        const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        if (!r.ok) {
+            std::fprintf(stderr, "export failed: %s\n", r.error.c_str());
+            return 1;
+        }
+        const double length = static_cast<double>(r.report.frames) / rate;
+        std::printf("tracker-render %s: %s -> %s: %zu file(s), song %.2f s%s, with tail %.2f s, %llu events, peak %.3f, "
+                    "rendered in %.2f s (%.0fx real time)\n",
+                    std::string(engine::versionString()).c_str(), paths[0].c_str(), exportDir.c_str(), r.files.size(),
+                    static_cast<double>(r.report.songFrames) / rate, r.report.ended ? "" : " (cut)", length,
+                    static_cast<unsigned long long>(r.report.events), static_cast<double>(r.report.peak), took,
+                    took > 0.0 ? length / took : 0.0);
+        return 0;
     }
 
     const auto frames = static_cast<std::uint64_t>(seconds * rate + 0.5);

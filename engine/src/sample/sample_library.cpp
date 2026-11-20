@@ -42,6 +42,14 @@ const SampleData* SampleLibrary::get(int slot) const noexcept
     return current_[static_cast<std::size_t>(slot)].get();
 }
 
+std::shared_ptr<const SampleData> SampleLibrary::share(int slot) const
+{
+    if (slot < 0 || slot >= model::kSampleSlots) {
+        return nullptr;
+    }
+    return current_[static_cast<std::size_t>(slot)];
+}
+
 void SampleLibrary::collect()
 {
     if (engine_ == nullptr) {

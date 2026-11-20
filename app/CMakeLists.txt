@@ -1,7 +1,7 @@
 # app: entry point and wiring. Talks to SDL only through tracker_platform.
 
 # The open project and its folders on disk (M1.7). A library so tests can use it.
-add_library(tracker_session STATIC session.cpp)
+add_library(tracker_session STATIC session.cpp export_files.cpp)
 target_include_directories(tracker_session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tracker_session PUBLIC tracker_ui tracker_engine PRIVATE tracker_platform)
 tracker_set_warnings(tracker_session)
@@ -16,5 +16,5 @@ tracker_set_warnings(tracker)
 # device: only the engine and file access.
 add_executable(tracker_render render_main.cpp ${PROJECT_SOURCE_DIR}/cmake/realtime_alloc_guard.cpp)
 set_target_properties(tracker_render PROPERTIES OUTPUT_NAME tracker-render)
-target_link_libraries(tracker_render PRIVATE tracker_engine tracker_platform)
+target_link_libraries(tracker_render PRIVATE tracker_session tracker_engine tracker_platform)
 tracker_set_warnings(tracker_render)

@@ -92,6 +92,9 @@ private:
 class DelayLine {
 public:
     explicit DelayLine(std::size_t frames);
+    // Uses (and clears) only the first `frames` of the capacity: what the
+    // current sample rate needs, so a reset on play stays cheap.
+    void setLength(std::size_t frames) noexcept;
     void clear() noexcept;
     void write(float l, float r) noexcept;
     // Linear interpolation `delay` frames back (1 .. capacity - 2).
@@ -100,7 +103,7 @@ public:
 
 private:
     std::vector<float> data_; // interleaved
-    std::size_t size_;
+    std::size_t size_;      // frames in use
     std::size_t pos_ = 0;
 };
 

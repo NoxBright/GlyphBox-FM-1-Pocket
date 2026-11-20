@@ -77,7 +77,14 @@ public:
     explicit Sequencer(int sampleRate) noexcept;
 
     // Start every track at song row `row` (tracks whose cell there is empty stay silent).
-    void play(const model::Song& song, int row) noexcept;
+    // With `once` (export, M4.1) the song plays one pass and stops: when every
+    // track that started has finished its block once, at the tick the last one
+    // would loop, every note is released and songEnded() turns true. Tracks
+    // with shorter blocks loop meanwhile, as in normal playback.
+    void play(const model::Song& song, int row, bool once = false) noexcept;
+    bool songEnded() const noexcept { return songEnded_; }
+    // The frame of the last advance() where the pass ended.
+    std::uint32_t endFrame() const noexcept { return endFrame_; }
 
     // Phrase preview: only `track` plays, looping phrase `phrase` (no chain or
     // song walk, no chain transpose). Used by START on the Phrase screen.
@@ -110,6 +117,8 @@ public:
 private:
     struct Track {
         bool active = false;   // has something to play
+        bool inSong = false;   // started with the song (play once: must finish a pass)
+        bool wrapped = false;  // has looped back to the top of its block at least once
         bool started = false;  // its first step has been processed
         int songRow = 0;
         int chainStep = 0;
@@ -153,6 +162,7 @@ private:
 
     void resetTracks(const model::Song& song) noexcept;
     void tick(const model::Song& song, std::uint32_t frame) noexcept;
+    void endSong(std::uint32_t frame) noexcept;
     void advanceStep(const model::Song& song, Track& t) noexcept;
     void advanceStepInner(const model::Song& song, Track& t) noexcept;
     bool enterChainAt(const model::Song& song, Track& t, int row) noexcept;
@@ -169,6 +179,9 @@ private:
     int sampleRate_;
     TickClock clock_;
     bool playing_ = false;
+    bool once_ = false;       // play(): stop at the end of the song's first pass
+    bool songEnded_ = false;
+    std::uint32_t endFrame_ = 0;
     bool releasePending_ = false;
     std::array<Track, model::kTrackCount> tracks_{};
     std::uint64_t ticks_ = 0;

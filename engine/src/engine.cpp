@@ -87,11 +87,17 @@ void Engine::rackParamChanged(int track, int slot, int param) noexcept
     }
 }
 
-// Play starts every rack from the song's values (DESIGN.md §5.4): deterministic from any start.
+// Play starts every rack and the mixer from the song's values, with effect
+// memories cleared (DESIGN.md §5.4): deterministic from any start.
 void Engine::resetRacks() noexcept
 {
     live_ = mirror_->racks;
     liveMixer_ = mirror_->mixer;
+    busDelay_->reset(sampleRate_, liveMixer_.slots[model::kBusA].params.data());
+    reverb_->reset(sampleRate_, liveMixer_.slots[model::kBusB].params.data());
+    masterEq_->reset(sampleRate_, liveMixer_.slots[model::kMaster].params.data());
+    limiter_.reset(sampleRate_);
+    masterEqActive_ = false;
     for (int slot = 0; slot < model::kMixerSlots; ++slot) {
         for (int p = 0; p < model::kRackParams; ++p) {
             mixerParamChanged(slot, p, true);
@@ -100,13 +106,26 @@ void Engine::resetRacks() noexcept
     for (int t = 0; t < model::kTrackCount; ++t) {
         for (int s = 0; s < model::kRackSlots; ++s) {
             if (Effect* e = activeEffect(t, s)) {
-                const auto& params = live_[static_cast<std::size_t>(t)].slots[static_cast<std::size_t>(s)].params;
-                for (int p = 0; p < model::kRackParams; ++p) {
-                    e->setParam(p, params[static_cast<std::size_t>(p)], true);
-                }
+                e->reset(sampleRate_, live_[static_cast<std::size_t>(t)].slots[static_cast<std::size_t>(s)].params.data());
             }
         }
     }
+}
+
+// Every play starts the same way, whatever played before (M4.1): voices silent,
+// strips and returns at their targets, effects cleared, sub-blocks counted from
+// here. An export of a song is therefore bit-identical to playing it live.
+void Engine::resetForPlay() noexcept
+{
+    for (TrackVoices& tv : voices_) {
+        tv = TrackVoices{};
+    }
+    returnA_ = Glide{};
+    returnB_ = Glide{};
+    masterVolume_ = Glide{};
+    playArmed_ = true;
+    songEnded_.store(false, std::memory_order_release);
+    resetRacks();
 }
 
 void Engine::applySampleSwaps() noexcept
@@ -221,19 +240,23 @@ void Engine::applyCommands() noexcept
             frequency_ = std::clamp(static_cast<double>(c.value), 20.0, sampleRate_ * 0.45);
             break;
         case Command::Type::Play:
-            resetRacks();
+            resetForPlay();
             sequencer_.play(*mirror_, static_cast<int>(c.value));
             break;
+        case Command::Type::PlaySongOnce:
+            resetForPlay();
+            sequencer_.play(*mirror_, static_cast<int>(c.value), true);
+            break;
         case Command::Type::PlayPhrase:
-            resetRacks();
+            resetForPlay();
             sequencer_.playPhrase(*mirror_, c.track, static_cast<int>(c.value));
             break;
         case Command::Type::PlayChain:
-            resetRacks();
+            resetForPlay();
             sequencer_.playChain(*mirror_, c.track, static_cast<int>(c.value));
             break;
         case Command::Type::PlayTable:
-            resetRacks();
+            resetForPlay();
             sequencer_.playTable(*mirror_, c.track, c.instrument, static_cast<int>(c.value), c.table);
             break;
         case Command::Type::PreviewNote: {
@@ -409,17 +432,35 @@ void Engine::process(float* out, int frames) noexcept
     }
     applyCommands();
 
-    // Sub-blocks of at most kSubBlock frames, aligned to absolute time: their
-    // boundaries are the same whatever the device's buffer size, so the output
-    // is too, and the sequencer's fixed event buffer can never overflow.
+    // The engine always renders whole sub-blocks of kSubBlock frames and hands
+    // out what the device asks for, keeping the rest for the next call (M4.1).
+    // Every sub-block therefore sees the same events, edits and commands
+    // whatever the device's buffer size, so the output is identical for any
+    // buffer size, and a play starts at a sub-block boundary: an export equals
+    // live playback. Commands and edits take effect from the next sub-block
+    // rendered, at most kSubBlock - 1 frames after the frames already rendered.
+    playStartedAt_ = -1;
     float peakL = 0.0f;
     float peakR = 0.0f;
-    for (int done = 0; done < frames;) {
-        const int intoBlock = static_cast<int>(framesRendered_ % kSubBlock);
-        const int n = std::min(kSubBlock - intoBlock, frames - done);
-        renderSubBlock(out + static_cast<std::ptrdiff_t>(done) * 2, n, peakL, peakR);
+    int done = 0;
+    while (done < frames) {
+        if (heldFrames_ == 0) {
+            if (playArmed_) {
+                playStartedAt_ = done; // the play's first frame is the first of this sub-block
+                playStartFrame_ = framesRendered_;
+                playArmed_ = false;
+            }
+            tapOffset_ = done;
+            renderSubBlock(held_.data(), kSubBlock, peakL, peakR);
+            framesRendered_ += static_cast<std::uint64_t>(kSubBlock);
+            heldAt_ = 0;
+            heldFrames_ = kSubBlock;
+        }
+        const int n = std::min(heldFrames_, frames - done);
+        std::copy_n(held_.data() + static_cast<std::ptrdiff_t>(heldAt_) * 2, n * 2, out + static_cast<std::ptrdiff_t>(done) * 2);
+        heldAt_ += n;
+        heldFrames_ -= n;
         done += n;
-        framesRendered_ += static_cast<std::uint64_t>(n);
     }
     publishPositions();
     raisePeak(peakLeftBits_, peakL);
@@ -590,12 +631,27 @@ void Engine::renderMaster(int frames) noexcept
     const auto& m = liveMixer_.slots[model::kMaster].params;
     returnA_.aim(volumeGain(a[3]), kSubBlock);
     returnB_.aim(volumeGain(b[3]), kSubBlock);
+    auto tap = [&](int which) {
+        return taps_ != nullptr && taps_->buffers[static_cast<std::size_t>(which)] != nullptr
+                   ? taps_->buffers[static_cast<std::size_t>(which)] + static_cast<std::ptrdiff_t>(tapOffset_) * 2
+                   : nullptr;
+    };
+    float* stemA = tap(StemTaps::kSendA);
+    float* stemB = tap(StemTaps::kSendB);
     for (int f = 0; f < frames; ++f) {
         const float ga = returnA_.next();
         const float gb = returnB_.next();
         for (int c = 0; c < 2; ++c) {
             const auto i = static_cast<std::size_t>(2 * f + c);
-            mix_[i] += busA_[i] * ga + busB_[i] * gb;
+            const float ra = busA_[i] * ga;
+            const float rb = busB_[i] * gb;
+            mix_[i] += ra + rb;
+            if (stemA != nullptr) {
+                stemA[i] = ra;
+            }
+            if (stemB != nullptr) {
+                stemB[i] = rb;
+            }
         }
     }
     if (masterEqActive_) {
@@ -617,6 +673,10 @@ void Engine::renderSubBlock(float* out, int frames, float& peakL, float& peakR) 
 {
     lastEventCount_ = sequencer_.advance(*mirror_, frames, events_);
     eventsTotal_.fetch_add(static_cast<std::uint64_t>(lastEventCount_), std::memory_order_relaxed);
+    if (sequencer_.songEnded() && !songEnded_.load(std::memory_order_relaxed)) {
+        songLength_ = framesRendered_ - playStartFrame_ + sequencer_.endFrame();
+        songEnded_.store(true, std::memory_order_release);
+    }
 
     for (std::size_t t = 0; t < voices_.size(); ++t) {
         std::fill_n(trackBuffers_[t].begin(), frames * 2, 0.0f);
@@ -641,6 +701,10 @@ void Engine::renderSubBlock(float* out, int frames, float& peakL, float& peakR) 
     for (std::size_t t = 0; t < voices_.size(); ++t) {
         TrackVoices& tv = voices_[t];
         const model::RackSlot& strip = live_[t].strip;
+        float* stem = taps_ != nullptr && taps_->buffers[t] != nullptr ? taps_->buffers[t] + static_cast<std::ptrdiff_t>(tapOffset_) * 2 : nullptr;
+        if (stem != nullptr) {
+            std::fill_n(stem, frames * 2, 0.0f);
+        }
         float panL = 1.0f;
         float panR = 1.0f;
         panGains(strip.params[model::kStripPan], panL, panR);
@@ -686,6 +750,10 @@ void Engine::renderSubBlock(float* out, int frames, float& peakL, float& peakR) 
             const float rr = in[2 * f + 1] * tv.stripRight;
             mix_[static_cast<std::size_t>(2 * f)] += l;
             mix_[static_cast<std::size_t>(2 * f + 1)] += rr;
+            if (stem != nullptr) {
+                stem[2 * f] = l;
+                stem[2 * f + 1] = rr;
+            }
             const float a = tv.sendA.next();
             const float b = tv.sendB.next();
             busA_[static_cast<std::size_t>(2 * f)] += l * a; // post-fader sends

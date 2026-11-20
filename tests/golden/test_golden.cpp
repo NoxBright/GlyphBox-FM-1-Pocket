@@ -73,6 +73,7 @@ constexpr Case kCases[] = {
     {"wave_draw", Start::Instrument, "wave_draw.log"},
     {"project_edit", Start::Project, "project_edit.log"},
     {"project_save", Start::Project, "project_save.log"},
+    {"project_export", Start::Project, "project_export.log"},
     {"table_edit", Start::Table, "table_edit.log"},
     {"groove_swing", Start::Groove, "groove_swing.log"},
 };
@@ -111,6 +112,15 @@ struct MemoryStore : ProjectStore {
         return true;
     }
     StoreResult newProject() override { return {false, "NOT IN GOLDEN TESTS"}; }
+    // An export that stays at 0:42 once started: the screen's progress, without rendering.
+    bool exporting = false;
+    StoreResult startExport() override
+    {
+        exporting = true;
+        return {true, "EXPORTING TO EXPORTS/NEW"};
+    }
+    ExportStatus exportStatus() const override { return {exporting, 42.0, {}, true}; }
+    std::string exportFolder() const override { return "EXPORTS/NEW"; }
     bool exists(int slot) const override { return slots[slot]; }
     bool modified() const override { return doc.editsMade() != clean; }
     int currentSlot() const override { return open; }

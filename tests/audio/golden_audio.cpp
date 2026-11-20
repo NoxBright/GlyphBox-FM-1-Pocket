@@ -9,6 +9,9 @@
 //   tracker_golden_audio --compare REF.wav ACTUAL.wav [TOLERANCE_LSB]
 //   tracker_golden_audio --write-sample-project DIR   project.trk + samples/tone.wav
 //   tracker_golden_audio --expect-sound FILE.wav      fails if FILE.wav is silent
+//   tracker_golden_audio --compare-capture CAPTURE.wav EXPORT.wav
+//       M4 exit criterion: a live capture (tracker --capture, 32-bit float) must
+//       equal the start of the export of the same song (mix.wav), bit for bit
 //
 // --compare passes when both have the same format and length and no sample
 // differs by more than kToleranceLsb (16-bit units). Renders on one platform
@@ -124,6 +127,37 @@ int writeSampleProject(const char* dir)
     return 0;
 }
 
+int compareCapture(const char* capturePath, const char* exportPath)
+{
+    std::vector<std::uint8_t> a;
+    std::vector<std::uint8_t> b;
+    std::shared_ptr<const tracker::engine::SampleData> capture;
+    std::shared_ptr<const tracker::engine::SampleData> exported;
+    if (!load(capturePath, a, capture) || !load(exportPath, b, exported)) {
+        return 1;
+    }
+    if (capture->frames == 0 || capture->frames > exported->frames || capture->channels != exported->channels) {
+        std::fprintf(stderr, "capture: %u frames x %d channels, export: %u x %d: cannot compare\n", capture->frames,
+                     capture->channels, exported->frames, exported->channels);
+        return 1;
+    }
+    std::size_t differing = 0;
+    std::size_t first = 0;
+    for (std::size_t i = 0; i < capture->pcm.size(); ++i) {
+        if (capture->pcm[i] != exported->pcm[i]) {
+            first = differing == 0 ? i : first;
+            ++differing;
+        }
+    }
+    std::printf("capture vs export: %u frames compared, %zu sample(s) differ%s\n", capture->frames, differing,
+                differing == 0 ? ": bit-identical" : "");
+    if (differing != 0) {
+        std::printf("first difference at frame %zu: %.9g vs %.9g\n", first / 2, static_cast<double>(capture->pcm[first]),
+                    static_cast<double>(exported->pcm[first]));
+    }
+    return differing == 0 ? 0 : 1;
+}
+
 int expectSound(const char* path)
 {
     std::vector<std::uint8_t> bytes;
@@ -224,6 +258,9 @@ int main(int argc, char** argv)
     }
     if (argc == 3 && std::strcmp(argv[1], "--write-sample-project") == 0) {
         return writeSampleProject(argv[2]);
+    }
+    if (argc == 4 && std::strcmp(argv[1], "--compare-capture") == 0) {
+        return compareCapture(argv[2], argv[3]);
     }
     if (argc == 3 && std::strcmp(argv[1], "--expect-sound") == 0) {
         return expectSound(argv[2]);

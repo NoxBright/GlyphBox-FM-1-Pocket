@@ -8,6 +8,8 @@
 //   SAVE / LOAD / NEW   press A. An action that would lose work asks for a
 //              second press of A: SAVE over another project's slot, LOAD or NEW
 //              with unsaved changes. Any other action cancels the question.
+//   EXPORT     A: the song once, as a mix and stems, in the background (M4.1);
+//              A again while it runs stops it.
 
 #include "tracker/ui/shell/screen.hpp"
 
@@ -17,7 +19,7 @@ namespace tracker::ui {
 
 class ProjectScreen : public Screen {
 public:
-    enum Field : int { Tempo = 0, Transpose, Slot, Save, Load, New, FieldCount };
+    enum Field : int { Tempo = 0, Transpose, Slot, Save, Load, New, Export, FieldCount };
 
     void handle(const Action& action, ScreenContext& ctx) override;
     void draw(Framebuffer& fb, const ScreenContext& ctx) const override;

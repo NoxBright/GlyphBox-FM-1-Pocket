@@ -1,0 +1,158 @@
+#include "export_files.hpp"
+
+#include "tracker/engine/io/wav_writer.hpp"
+
+#include <array>
+#include <cstdio>
+#include <fstream>
+#include <memory>
+#include <system_error>
+
+namespace tracker::app {
+
+namespace fs = std::filesystem;
+using engine::StemTaps;
+
+namespace {
+
+constexpr int kStreams = 1 + StemTaps::kCount;
+
+// One WAV being written: a placeholder header, the samples, then the real header.
+struct WavStream {
+    fs::path final;
+    fs::path part;
+    std::ofstream out;
+    std::uint64_t frames = 0;
+};
+
+class FileSink : public engine::ExportSink {
+public:
+    FileSink(const fs::path& folder, bool stems, int rate) : rate_(rate)
+    {
+        for (int s = 0; s < (stems ? kStreams : 1); ++s) {
+            auto w = std::make_unique<WavStream>();
+            w->final = folder / exportFileName(s);
+            w->part = folder / (exportFileName(s) + ".part");
+            w->out.open(w->part, std::ios::binary | std::ios::trunc);
+            if (!w->out) {
+                error_ = "cannot write " + w->part.string();
+                return;
+            }
+            const auto header = engine::io::wavFloatHeader(0, 2, rate_);
+            w->out.write(reinterpret_cast<const char*>(header.data()), static_cast<std::streamsize>(header.size()));
+            streams_[static_cast<std::size_t>(s)] = std::move(w);
+        }
+    }
+
+    bool ok() const noexcept { return error_.empty(); }
+    const std::string& error() const noexcept { return error_; }
+
+    bool write(int stream, std::span<const float> stereo) override
+    {
+        WavStream* w = stream >= 0 && stream < kStreams ? streams_[static_cast<std::size_t>(stream)].get() : nullptr;
+        if (w == nullptr) {
+            return true; // not wanted
+        }
+        w->out.write(reinterpret_cast<const char*>(stereo.data()), static_cast<std::streamsize>(stereo.size_bytes()));
+        w->frames += stereo.size() / 2;
+        if (!w->out) {
+            error_ = "write failed: " + w->part.string();
+            return false;
+        }
+        return true;
+    }
+
+    // Finishes every file; keeps stream s only if keep[s]. Returns the kept files.
+    std::vector<fs::path> finish(const std::array<bool, kStreams>& keep)
+    {
+        std::vector<fs::path> kept;
+        for (int s = 0; s < kStreams; ++s) {
+            WavStream* w = streams_[static_cast<std::size_t>(s)].get();
+            if (w == nullptr) {
+                continue;
+            }
+            const auto header = engine::io::wavFloatHeader(w->frames, 2, rate_);
+            w->out.seekp(0);
+            w->out.write(reinterpret_cast<const char*>(header.data()), static_cast<std::streamsize>(header.size()));
+            w->out.close();
+            std::error_code ec;
+            if (!w->out.good() && error_.empty()) {
+                error_ = "write failed: " + w->part.string();
+            }
+            if (!error_.empty() || !keep[static_cast<std::size_t>(s)]) {
+                fs::remove(w->part, ec);
+                continue;
+            }
+            fs::rename(w->part, w->final, ec);
+            if (ec) {
+                error_ = "cannot rename " + w->part.string() + ": " + ec.message();
+                fs::remove(w->part, ec);
+                continue;
+            }
+            kept.push_back(w->final);
+        }
+        return kept;
+    }
+
+private:
+    int rate_;
+    std::array<std::unique_ptr<WavStream>, kStreams> streams_{};
+    std::string error_;
+};
+
+} // namespace
+
+std::string exportFileName(int stream)
+{
+    if (stream == 0) {
+        return "mix.wav";
+    }
+    const int stem = stream - 1;
+    if (stem == StemTaps::kSendA) {
+        return "send-a.wav";
+    }
+    if (stem == StemTaps::kSendB) {
+        return "send-b.wav";
+    }
+    return "track-" + std::to_string(stem + 1) + ".wav";
+}
+
+ExportFilesResult exportToFolder(const engine::model::Song& song, const engine::SampleBank& samples, int sampleRate,
+                                 const fs::path& folder, const engine::ExportOptions& options,
+                                 std::atomic<std::uint64_t>* framesDone, const std::atomic<bool>* cancel)
+{
+    ExportFilesResult result;
+    std::error_code ec;
+    fs::create_directories(folder, ec);
+    if (ec) {
+        result.error = "cannot create " + folder.string() + ": " + ec.message();
+        return result;
+    }
+    // An earlier export's files go first: a stem silent this time must not linger.
+    for (int s = 0; s < kStreams; ++s) {
+        fs::remove(folder / exportFileName(s), ec);
+    }
+    FileSink sink(folder, options.stems, sampleRate);
+    if (!sink.ok()) {
+        result.error = sink.error();
+        sink.finish({});
+        return result;
+    }
+    result.report = engine::exportSong(song, samples, sampleRate, options, sink, framesDone, cancel);
+    std::array<bool, kStreams> keep{};
+    keep[0] = !result.report.cancelled && !result.report.failed;
+    for (int i = 0; i < StemTaps::kCount; ++i) {
+        keep[static_cast<std::size_t>(i) + 1] = keep[0] && result.report.stemPeaks[static_cast<std::size_t>(i)] > 0.0f;
+    }
+    result.files = sink.finish(keep);
+    if (result.report.cancelled) {
+        result.error = "cancelled";
+    } else if (!sink.ok()) {
+        result.error = sink.error();
+    } else {
+        result.ok = true;
+    }
+    return result;
+}
+
+} // namespace tracker::app

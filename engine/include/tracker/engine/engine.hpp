@@ -45,6 +45,7 @@ struct Command {
         PlayTable,        // value = note, track, instrument, table: audition a table (until Stop)
         PlayChain,        // value = chain, track: loop one chain on one track
         Stop,             // stops the sequencer and releases every voice
+        PlaySongOnce,     // value = song row: one pass of the song, then stop (export, M4.1)
     };
     Type type = Type::ToneOff;
     float value = 0.0f;
@@ -78,6 +79,17 @@ struct EffectSwap {
     Effect* effect = nullptr;
 };
 
+// Per-track outputs for stem export (M4.1): tracks 1-8 after their channel
+// strip (what each adds to the master), then the send A and send B returns.
+// Summed, they are the master's input: master EQ, limiter and volume are not in
+// them. Each buffer is interleaved stereo with room for one process() call.
+struct StemTaps {
+    static constexpr int kCount = model::kTrackCount + 2;
+    static constexpr int kSendA = model::kTrackCount;
+    static constexpr int kSendB = model::kTrackCount + 1;
+    std::array<float*, kCount> buffers{}; // null: not wanted
+};
+
 struct Levels {
     float peakLeft = 0.0f;  // linear, 0..1+ since the last takeLevels()
     float peakRight = 0.0f;
@@ -90,7 +102,7 @@ public:
     static constexpr int kScopeDecimation = 4;      // 64 samples x 4 = 256 frames
 
     static constexpr std::size_t kEditQueueCapacity = 4096;
-    static constexpr int kSubBlock = 256; // frames per internal render chunk
+    static constexpr int kSubBlock = 256; // frames per internal render chunk (always rendered whole)
     static constexpr int kMaxEventsPerSubBlock = 64; // 8 tracks x up to 3 ticks per chunk at 999 BPM, + 8 releases
     static constexpr float kClipThreshold = 0.9f;    // safety clipper: unity below, soft curve to 1.0 above
 
@@ -158,6 +170,12 @@ public:
     // The note a track's voice is sounding (not releasing), or kEmpty. Any thread.
     std::uint8_t soundingNote(int track) const noexcept;
 
+    // A PlaySongOnce pass has reached the end of the song. Any thread.
+    bool songEnded() const noexcept { return songEnded_.load(std::memory_order_acquire); }
+    // Frames from the play start to the end of that pass (valid once songEnded();
+    // read on the thread that calls process()).
+    std::uint64_t songLengthFrames() const noexcept { return songLength_; }
+
     // Sequencer events produced so far (telemetry and tests).
     std::uint64_t eventsTotal() const noexcept { return eventsTotal_.load(std::memory_order_relaxed); }
 
@@ -173,12 +191,23 @@ public:
 
     int sampleRate() const noexcept { return sampleRate_; }
 
+    // Stem outputs for the following process() calls, or null (offline export
+    // only: set it between process() calls, on the thread that calls process(),
+    // and call process() with whole multiples of kSubBlock frames).
+    void setStemTaps(const StemTaps* taps) noexcept { taps_ = taps; }
+
+    // The frame of the last process() call where a play (song, chain, phrase,
+    // table) began, or -1: lets a live capture start exactly where an export
+    // does. Read on the thread that calls process(), right after it.
+    int playStartedAt() const noexcept { return playStartedAt_; }
+
 private:
     void applyEdits() noexcept;
     void applySampleSwaps() noexcept;
     void applyEffectSwaps() noexcept;
     void applyWaveSwaps() noexcept;
     void resetRacks() noexcept;
+    void resetForPlay() noexcept;
     void rackParamChanged(int track, int slot, int param) noexcept;
     void mixerParamChanged(int slot, int param, bool snap) noexcept;
     void renderMaster(int frames) noexcept;
@@ -242,7 +271,17 @@ private:
     Sequencer sequencer_;
     std::array<StepEvent, kMaxEventsPerSubBlock> events_{};
     int lastEventCount_ = 0;
-    std::uint64_t framesRendered_ = 0; // sub-blocks are aligned to multiples of kSubBlock of this
+    std::uint64_t framesRendered_ = 0; // always a multiple of kSubBlock
+    std::array<float, kSubBlock * 2> held_{}; // the last sub-block rendered ...
+    int heldAt_ = 0;                          // ... the next frame of it to hand out ...
+    int heldFrames_ = 0;                      // ... and how many are left
+    bool playArmed_ = false;                  // a play starts with the next sub-block rendered
+    int playStartedAt_ = -1;                  // frame of the last process() call where a play started
+    const StemTaps* taps_ = nullptr;
+    int tapOffset_ = 0;                // frames into the current process() call
+    std::atomic<bool> songEnded_{false};
+    std::uint64_t playStartFrame_ = 0; // framesRendered_ when the last play began
+    std::uint64_t songLength_ = 0;
 
     // One playing voice and one fading tail per track (DESIGN.md §5.4).
     struct TrackVoices {
