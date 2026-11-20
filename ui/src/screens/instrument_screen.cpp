@@ -5,6 +5,7 @@
 #include "tracker/engine/sample/sample_params.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
 #include "tracker/engine/synth/chip_voice.hpp"
+#include "tracker/engine/synth/midi_params.hpp"
 #include "tracker/engine/synth/wave_tables.hpp"
 #include "tracker/ui/layout.hpp"
 #include "tracker/ui/screens/screen_util.hpp"
@@ -42,10 +43,12 @@ constexpr int kWaveTopRow = 15;
 constexpr int kWaveRows = 8;
 
 // Screen row of each field (the Sample layout; chips move VOLUME up a row).
-constexpr int kFieldRow[InstrumentScreen::FieldCount] = {2, 5, 6, 7, 8, 10, 11, 12, 13, 6, 7, 10, 5, 6, 7, 8, 14, 7};
+constexpr int kFieldRow[InstrumentScreen::FieldCount] = {2, 5, 6, 7, 8, 10, 11, 12, 13, 6, 7, 10, 5, 6, 7, 8, 14, 7,
+                                                         5, 6, 7, 8, 10, 11};
 constexpr std::string_view kFieldLabel[InstrumentScreen::FieldCount] = {
     "TYPE",  "SAMPLE", "VOLUME", "ROOT", "FINE",  "START", "END", "LOOP",
-    "LOOP ST", "SHAPE", "SWEEP", "CRUSH", "ATT", "DEC", "SUS", "REL", "INTERP", "MORPH"};
+    "LOOP ST", "SHAPE", "SWEEP", "CRUSH", "ATT", "DEC", "SUS", "REL", "INTERP", "MORPH",
+    "CHANNEL", "VEL", "PROGRAM", "BEND", "CC", "VOL CC"};
 
 constexpr int kNoneFields[] = {F::Type};
 constexpr int kSampleFields[] = {F::Type, F::Sample,    F::Volume, F::Root,  F::Fine,    F::Start,  F::End,
@@ -57,9 +60,44 @@ constexpr int kWaveFields[] = {F::Type,  F::Volume, F::Shape,   F::Morph,  F::Fi
 constexpr int kNoiseFields[] = {F::Type,   F::Volume, F::Shape,   F::Fine,   F::Crush,
                                 F::Attack, F::Decay,  F::Sustain, F::Release};
 
-constexpr std::array<InstrumentType, 5> kTypeOrder = {InstrumentType::None, InstrumentType::Sample,
+constexpr int kMidiFields[] = {F::Type, F::Channel, F::Velocity, F::Program, F::Bend, F::Cc, F::VolumeCc};
+
+constexpr std::array<InstrumentType, 6> kTypeOrder = {InstrumentType::None,  InstrumentType::Sample,
                                                       InstrumentType::Pulse, InstrumentType::Wave,
-                                                      InstrumentType::Noise};
+                                                      InstrumentType::Noise, InstrumentType::MidiOut};
+
+bool isMidiField(int f) noexcept { return f >= F::Channel && f <= F::VolumeCc; }
+
+// A MIDI setting's byte, its range, and its default.
+struct MidiField {
+    int offset;
+    int lo;
+    int hi;
+};
+MidiField midiField(int f) noexcept
+{
+    namespace mp = engine::midi_param;
+    switch (f) {
+    case F::Channel: return {mp::kChannel, 0, 0x0F};
+    case F::Velocity: return {mp::kVelocity, 1, 0x7F};
+    case F::Program: return {mp::kProgram, 0, 0x80};
+    case F::Bend: return {mp::kBendRange, 0, mp::kMaxBendRange};
+    case F::Cc: return {mp::kCc, 0, 0x7F};
+    default: return {mp::kVolumeCc, 0, 0x7F};
+    }
+}
+std::uint8_t midiDefault(int f) noexcept
+{
+    const engine::MidiParams d;
+    switch (f) {
+    case F::Channel: return d.channel;
+    case F::Velocity: return d.velocity;
+    case F::Program: return d.program;
+    case F::Bend: return d.bendRange;
+    case F::Cc: return d.cc;
+    default: return d.volumeCc;
+    }
+}
 
 bool isEnvelope(int f) noexcept { return f >= F::Attack && f <= F::Release; }
 
@@ -139,6 +177,7 @@ std::span<const int> InstrumentScreen::fieldsFor(InstrumentType type) noexcept
     case InstrumentType::Pulse: return kPulseFields;
     case InstrumentType::Wave: return kWaveFields;
     case InstrumentType::Noise: return kNoiseFields;
+    case InstrumentType::MidiOut: return kMidiFields;
     default: return kNoneFields;
     }
 }
@@ -149,7 +188,7 @@ void InstrumentScreen::open(int instrument, int track) noexcept
     track_ = std::clamp(track, 0, kTrackCount - 1);
 }
 
-// NONE -> SAMPLE -> PULSE -> WAVE -> NOISE. Each type keeps its own bytes; a
+// NONE -> SAMPLE -> PULSE -> WAVE -> NOISE -> MIDI. Each type keeps its own bytes; a
 // type used for the first time starts from its defaults.
 void InstrumentScreen::changeType(ScreenContext& ctx, int delta)
 {
@@ -175,6 +214,8 @@ void InstrumentScreen::changeType(ScreenContext& ctx, int delta)
         d.shape = made.type == InstrumentType::Pulse ? std::uint8_t{0x80} : std::uint8_t{0};
         d.crush = engine::readChipParams(made).crush;
         engine::writeChipParams(made, d);
+    } else if (made.type == InstrumentType::MidiOut && engine::midiRegionEmpty(made)) {
+        engine::writeMidiParams(made, engine::MidiParams{});
     }
     ctx.doc.edit(setInstrument(ctx.doc.song(), instrument_, made));
 }
@@ -188,6 +229,12 @@ void InstrumentScreen::change(ScreenContext& ctx, int small, int big, bool isBig
 
     if (field_ == Type) {
         changeType(ctx, step > 0 ? 1 : -1);
+        return;
+    }
+    if (isMidiField(field_)) {
+        const MidiField m = midiField(field_);
+        const int now = inst.params[static_cast<std::size_t>(m.offset)];
+        write8(ctx, instrument_, m.offset, static_cast<std::uint8_t>(std::clamp(now + step, m.lo, m.hi)));
         return;
     }
     if (isEnvelope(field_)) {
@@ -260,6 +307,10 @@ void InstrumentScreen::reset(ScreenContext& ctx)
     if (isEnvelope(field_)) {
         const int offset = field_ == Attack ? ip::kAttack : field_ == Decay ? ip::kDecay : field_ == Sustain ? ip::kSustainDrop : ip::kRelease;
         write8(ctx, instrument_, offset, 0); // the default: no envelope
+        return;
+    }
+    if (isMidiField(field_)) {
+        write8(ctx, instrument_, midiField(field_).offset, midiDefault(field_));
         return;
     }
     if (engine::isChip(inst.type)) {
@@ -478,6 +529,7 @@ void drawDecode(Framebuffer& fb, int field, const Instrument& inst, const engine
         case InstrumentType::Pulse: drawTextAt(fb, 0, r, "PULSE: SQUARE WAVE WITH A DUTY", Colour::Label); break;
         case InstrumentType::Wave: drawTextAt(fb, 0, r, "WAVE: ONE OF 8 BUILT-IN WAVES", Colour::Label); break;
         case InstrumentType::Noise: drawTextAt(fb, 0, r, "NOISE: LFSR OR FILTERED WHITE", Colour::Label); break;
+        case InstrumentType::MidiOut: drawTextAt(fb, 0, r, "MIDI: NOTES GO TO THE MIDI OUT PORT", Colour::Label); break;
         default: drawTextAt(fb, 0, r, "NONE: SILENT. A MAKES IT A SAMPLE", Colour::Label); break;
         }
         return;
@@ -496,6 +548,38 @@ void drawDecode(Framebuffer& fb, int field, const Instrument& inst, const engine
             }
         }
         drawTextAt(fb, 0, r, text, Colour::Text);
+        return;
+    }
+    if (inst.type == InstrumentType::MidiOut) {
+        const engine::MidiParams p = engine::readMidiParams(inst);
+        switch (field) {
+        case InstrumentScreen::Channel: std::snprintf(text, sizeof(text), "MIDI CHANNEL %d", p.channel + 1); break;
+        case InstrumentScreen::Velocity: std::snprintf(text, sizeof(text), "VELOCITY %d (A VOLUME VALUE: VOL/2)", p.velocity); break;
+        case InstrumentScreen::Program:
+            if (p.program == 0) {
+                std::snprintf(text, sizeof(text), "NONE: THE SYNTH KEEPS ITS SOUND");
+            } else {
+                std::snprintf(text, sizeof(text), "PROGRAM %d, SENT BEFORE A NOTE", p.program - 1);
+            }
+            break;
+        case InstrumentScreen::Bend:
+            if (p.bendRange == 0) {
+                std::snprintf(text, sizeof(text), "OFF: PITCH MOVES IN SEMITONES");
+            } else {
+                std::snprintf(text, sizeof(text), "SET THE SYNTH'S BEND RANGE TO %d ST", p.bendRange);
+            }
+            break;
+        case InstrumentScreen::Cc: std::snprintf(text, sizeof(text), "0M SETS CONTROLLER %d", p.cc); break;
+        case InstrumentScreen::VolumeCc:
+            if (p.volumeCc == 0) {
+                std::snprintf(text, sizeof(text), "OFF: LEVEL ONLY SETS VELOCITY");
+            } else {
+                std::snprintf(text, sizeof(text), "LEVEL CHANGES SET CONTROLLER %d", p.volumeCc);
+            }
+            break;
+        default: text[0] = '\0'; break;
+        }
+        drawTextAt(fb, 0, r, std::string_view(text).substr(0, static_cast<std::size_t>(kCols)), Colour::Text);
         return;
     }
     if (engine::isChip(inst.type)) {
@@ -715,6 +799,43 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         case F::Morph: put(hex2(p.morph).view()); break;
         default: break;
         }
+    } else if (type == InstrumentType::MidiOut) {
+        const engine::MidiParams p = engine::readMidiParams(inst);
+        // Value text of each MIDI setting: "--" for off; the channel in decimal, 1-16.
+        auto text = [&](int f, char (&buf)[4]) -> std::string_view {
+            int v = -1;
+            switch (f) {
+            case Channel: std::snprintf(buf, sizeof(buf), "%d", p.channel + 1); return buf;
+            case Program: v = p.program == 0 ? -1 : p.program - 1; break;
+            case Bend: v = p.bendRange == 0 ? -1 : p.bendRange; break;
+            case VolumeCc: v = p.volumeCc == 0 ? -1 : p.volumeCc; break;
+            case Velocity: v = p.velocity; break;
+            default: v = p.cc; break;
+            }
+            if (v < 0) {
+                std::snprintf(buf, sizeof(buf), "--");
+            } else {
+                std::snprintf(buf, sizeof(buf), "%02X", static_cast<unsigned>(v));
+            }
+            return buf;
+        };
+        for (int f : kMidiFields) {
+            if (f == Type) {
+                continue;
+            }
+            label(f, kFieldLabel[f]);
+            char buf[4];
+            const std::string_view v = text(f, buf);
+            const Colour colour = f == Channel ? Colour::Name : v == "--" ? Colour::Empty : Colour::Value;
+            drawTextAt(fb, kValueCol, rowOf(f, type), v, colour);
+            if (f == field_) {
+                put(v);
+            }
+        }
+        drawValueBar(fb, cellX(kValueCol + 3), cellY(rowOf(Velocity, type)), static_cast<std::uint8_t>(p.velocity * 2), kBarCells * kCellW,
+                     Colour::Scope);
+        drawTextAt(fb, 0, kWaveTopRow, "NOTES GO TO THE MIDI OUT PORT", Colour::Label);
+        drawTextAt(fb, 0, kWaveTopRow + 1, "(START THE APP WITH --MIDI-OUT)", Colour::Label);
     }
 
     drawCursor(fb, valueColOf(field_), rowOf(field_, type), cursorText);

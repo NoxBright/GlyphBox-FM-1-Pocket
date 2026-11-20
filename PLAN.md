@@ -222,7 +222,7 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 |---|---|---|
 | M4.1 | Offline export: full mix + per‑track stems, faster than real time — done (export = live capture, bit for bit; decision 0033) | M |
 | M4.2 | MIDI clock in/out (24 PPQN), start/stop/continue — done (followed to 1 sample over 10 simulated minutes; real DAW test open; decision 0034) | M |
-| M4.3 | MIDI out instrument | S |
+| M4.3 | MIDI out instrument — done (notes, program, bend, CC timed with the clock; real synth test open; decision 0035) | S |
 | M4.4 | Live mode: per‑track chain queueing (adapted from LGPT) | M |
 | M4.5 | Autosave + rotating backups; crash‑recovery prompt | S |
 | M4.6 | Settings screen: audio device and buffer, mapping, scale, palette | M |

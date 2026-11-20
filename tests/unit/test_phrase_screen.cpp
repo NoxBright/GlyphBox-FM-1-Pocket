@@ -234,8 +234,8 @@ TEST_CASE("CMD: A inserts the last command; A + Left/Right steps through the tab
     CHECK(r.step(0, 0).cmd == kCmdArpeggio);
     r.value(Direction::Right);
     CHECK(r.step(0, 0).cmd == kCmdCut); // 0A -> 0C
-    r.value(Direction::Up);             // 4 entries on: 0O
-    CHECK(r.step(0, 0).cmd == kCmdFadeOut);
+    r.value(Direction::Up);             // 4 entries on: 0M
+    CHECK(r.step(0, 0).cmd == kCmdMidiCc);
     r.value(Direction::Up, 10);
     CHECK(r.step(0, 0).cmd == kCmdTempo); // last code, ZT
     r.value(Direction::Left, 30);

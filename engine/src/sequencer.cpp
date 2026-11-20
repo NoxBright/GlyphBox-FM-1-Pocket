@@ -344,6 +344,7 @@ void Sequencer::applyCommand(Track& t, StepEvent& e, std::uint8_t cmd, std::uint
     case kCmdRetrigger: t.retrigEvery = y; t.retrigFade = x * 16; break;
     case kCmdKill: t.killAt = v; break;
     case kCmdOffset: e.sampleOffset = v; break;
+    case kCmdMidiCc: e.midiCc = static_cast<std::int16_t>(std::min<int>(v, 0x7F)); break;
     case kCmdHop: t.hopTo = y; break;
     case kCmdTempo:
         if (v >= kMinTempo) {
@@ -443,6 +444,10 @@ bool Sequencer::tickTable(const Song& song, Track& t, StepEvent& e) noexcept
         t.cutAt = t.tickInStep;
         break;
     case kCmdKill: t.killAt = t.tickInStep; break;
+    case kCmdMidiCc:
+        applyCommand(t, e, ts.cmd, ts.cmdValue);
+        any = true;
+        break;
     case kCmdTable:
         applyCommand(t, e, ts.cmd, ts.cmdValue); // switch tables: its row 0 plays next tick
         t.tableFresh = false;

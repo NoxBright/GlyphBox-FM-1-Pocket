@@ -13,6 +13,7 @@ add_executable(tracker_unit_tests
     unit/test_layout.cpp
     unit/test_manual.cpp
     unit/test_midi_clock.cpp
+    unit/test_midi_out.cpp
     unit/test_mix.cpp
     unit/test_mixer.cpp
     unit/test_model.cpp

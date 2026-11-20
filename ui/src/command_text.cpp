@@ -98,6 +98,9 @@ std::string commandDetail(std::uint8_t id, std::uint8_t v)
         if (v >= kTableCount) return "NO SUCH TABLE";
         std::snprintf(b, sizeof(b), "RUN %02X", v);
         return b;
+    case kCmdMidiCc:
+        std::snprintf(b, sizeof(b), "MIDI CC VALUE %02X", v > 0x7F ? 0x7F : static_cast<int>(v));
+        return b;
     default: return "UNKNOWN COMMAND";
     }
 }

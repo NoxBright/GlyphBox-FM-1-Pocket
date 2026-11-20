@@ -55,6 +55,7 @@ struct StepEvent {
     std::uint8_t level = 0xFF;        // 00-FF multiplies the volume (fades, tremolo, cut, retrigger)
     std::uint8_t sampleOffset = 0;    // NoteOn: start xx/256 into the sample region (0S)
     bool legato = false;              // NoteOn without restarting the voice (0G): change pitch only
+    std::int16_t midiCc = -1;         // 0M: a MIDI instrument sets its CC to this (0-127); -1 = none
 };
 
 // What the sequencer is playing (M2.6, decision 0024).

@@ -8,6 +8,7 @@
 #include "tracker/engine/sample/sample_params.hpp"
 #include "tracker/engine/sample/starter_kit.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
+#include "tracker/engine/synth/midi_params.hpp"
 #include "tracker/ui/framebuffer.hpp"
 #include "tracker/ui/shell/app_shell.hpp"
 
@@ -171,8 +172,12 @@ TEST_CASE("instrument: NONE becomes SAMPLE with A, and switching back keeps the 
     r.field(InstrumentScreen::Type);
     r.value(Direction::Right); // WAVE
     r.value(Direction::Right); // NOISE
-    r.value(Direction::Right); // stays NOISE (last)
     CHECK(r.doc.song().instruments[5].type == InstrumentType::Noise);
+    r.value(Direction::Right); // MIDI (M4.3): its defaults
+    r.value(Direction::Right); // stays MIDI (last)
+    CHECK(r.doc.song().instruments[5].type == InstrumentType::MidiOut);
+    CHECK(engine::readMidiParams(r.doc.song().instruments[5]) == engine::MidiParams{});
+    r.value(Direction::Left);
     r.value(Direction::Left);
     r.value(Direction::Left);
     CHECK(engine::readChipParams(r.doc.song().instruments[5]).shape == 0x70);

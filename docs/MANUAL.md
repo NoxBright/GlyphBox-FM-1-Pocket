@@ -90,11 +90,12 @@ Every screen has a **decode line** at the bottom that explains the field under t
 - **START** previews this phrase on its track.
 
 ### Instrument
-**TYPE** (A+Left/Right) is NONE, SAMPLE, PULSE, WAVE or NOISE. A on `NONE` makes a Sample instrument. Each type keeps its own settings, so switching back and forth loses nothing.
+**TYPE** (A+Left/Right) is NONE, SAMPLE, PULSE, WAVE, NOISE or MIDI. A on `NONE` makes a Sample instrument. Each type keeps its own settings, so switching back and forth loses nothing.
 - **Sample:** SAMPLE slot, VOLUME, ROOT, FINE, START, END, LOOP, LOOP ST, INTERP, with a waveform of the sample (reverse, normalise and slices are on the Sample screen). INTERP picks how the sample is pitched: CUBIC (the default, light, a little grit on high notes) or SINC (the cleanest: no aliasing when played high, fewer artefacts when played low). The waveform marks start (green), end (red) and loop start (amber).
 - **Pulse:** VOLUME, DUTY (`40` = 25 %, `80` = 50 %, `C0` = 75 %), SWEEP (a pitch glide from the start of each note), FINE and CRUSH.
 - **Wave:** VOLUME, WAVE (sine, triangle, saw, square, pulse 25, pulse 12, organ or hollow, or DRAWN 0–F from the Wave screen), MORPH, FINE and CRUSH. MORPH (drawn waves only) blends from the wave's first frame to its last over a time: `00` stays on the first frame, `FF` takes 10 s.
 - **Noise:** VOLUME, MODE (LONG = hiss, SHORT = metallic buzz, WHITE = soft noise filtered by the note), FINE and CRUSH.
+- **MIDI:** plays nothing itself; its notes go to the MIDI out port (start the app with `--midi-out`, §9) for a synth or DAW to play. CHANNEL (1–16), VEL (the velocity of notes without a Volume value; a Volume value `vv` plays at velocity `vv`/2), PROGRAM (`--` none; otherwise sent before the next note whenever it differs), BEND (`--`: pitch commands move in whole semitones, so an arpeggio plays new notes; otherwise set it to your synth's pitch‑bend range and slides, vibrato and glides bend within it), CC (the controller `0M` sets, `01` the mod wheel) and VOL CC (`--`, or a controller such as `07` volume or `0B` expression that follows fades, tremolo and Volume changes). Each track plays one MIDI note at a time, like every instrument; Stop and a new play end any note still on. Middle C is C‑4 (MIDI note 60). Exports contain no MIDI.
 - **CRUSH** `1`–`F` makes a chip sound rougher on purpose; `C` is the classic 4‑bit sound.
 - **Envelope (every type, right column):** ATT (attack), DEC (decay), SUS (sustain level) and REL (release). Times go from `00` (instant) to `FF` (10 s); the decode line shows each one in seconds.
 - **START** plays the instrument: a sample at its root note, a chip at C‑4.
@@ -180,6 +181,7 @@ A new note resets the pitch and level left by slides and fades. Level `FF` is fu
 | 0D | SLIDE DOWN | xx | pitch down xx/16 semitone per tick | step |
 | 0G | GLIDE | xx | glide to this step's note without restarting it, xx/16 semitone per tick | until reached |
 | 0I | FADE IN | xx | level up xx per tick | step |
+| 0M | MIDI CC | xx | MIDI instruments: set the instrument's CC to xx (00–7F) | once |
 | 0O | FADE OUT | xx | level down xx per tick | step |
 | 0Q | DELAY | xx | play the whole step xx ticks late | step |
 | 0R | RETRIGGER | xy | replay the note every y ticks, level down x/16 each time | step |
@@ -287,7 +289,8 @@ A project is a folder: `slot-NN/project.trk` plus `samples/`. Projects live in y
 | `--samples DIR` | where the File screen opens |
 | `--open-slot N` | open project slot N at start |
 | `--list-midi` | show the MIDI ports and quit |
-| `--midi-out PORT` | send MIDI clock to PORT (its number, or part of its name) |
+| `--midi-out PORT` | send MIDI clock and the MIDI instruments' notes to PORT (its number, or part of its name) |
+| `--no-midi-clock` | with `--midi-out`: send only the notes |
 | `--midi-in PORT` | follow MIDI clock from PORT |
 | `--midi-offset MS` | send clock MS milliseconds later (negative: earlier), if another device sounds ahead of or behind the tracker |
 | `--capture FILE S` | record S seconds of what you hear, from the first time you press play, to a WAV |
@@ -303,7 +306,6 @@ A project is a folder: `slot-NN/project.trk` plus `samples/`. Projects live in y
 ## Not yet
 
 These are planned but not built yet:
-- MIDI out notes (M4.3);
 - resuming from the middle of the song when a master sends Continue (it starts from the top);
 - an instrument table that every note starts;
 - auditioning a file before importing it;

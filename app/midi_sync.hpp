@@ -8,7 +8,8 @@
 // user offset) after its callback.
 //
 // Clock out: a thread takes the engine's Start / Tick / Stop events and sends
-// FA / F8 / FC when their frame is heard.
+// FA / F8 / FC when their frame is heard. MIDI out instruments' notes, program
+// changes, bends and controllers (M4.3) go out the same way, on the same port.
 // Clock in: each FA / FB / F8 / FC that arrives is stamped with the frame being
 // heard at that moment and passed to the engine, which follows it.
 
@@ -65,11 +66,12 @@ public:
     MidiSync(const MidiSync&) = delete;
     MidiSync& operator=(const MidiSync&) = delete;
 
-    // Opens a port and turns that direction on in the engine.
-    bool startClockOut(int outputIndex, std::string& error);
+    // Opens a port and turns that direction on in the engine. MIDI out sends
+    // MIDI out instruments' notes, and the clock if `clock`.
+    bool startMidiOut(int outputIndex, bool clock, std::string& error);
     bool startClockIn(int inputIndex, std::string& error);
 
-    // Messages sent and received so far (for the exit report).
+    // Messages sent and received so far (for the exit report): clock and notes out, clock in.
     std::uint64_t sent() const noexcept { return sent_.load(); }
     std::uint64_t received() const noexcept { return received_.load(); }
 

@@ -1,13 +1,15 @@
 #pragma once
 
 // The Instrument screen (DESIGN.md §6, decisions 0014 and 0026).
-//   TYPE  NONE, SAMPLE, PULSE, WAVE or NOISE (A + Left/Right; A on NONE: SAMPLE)
+//   TYPE  NONE, SAMPLE, PULSE, WAVE, NOISE or MIDI (A + Left/Right; A on NONE: SAMPLE)
 //   Sample: SAMPLE slot, VOLUME, ROOT, FINE, START, END, LOOP, LOOP ST, with a
 //           waveform of the sample (start green, end red, loop start amber)
 //   Pulse:  VOLUME, DUTY, SWEEP, FINE, CRUSH, with one cycle drawn
 //   Wave:   VOLUME, WAVE shape, FINE, CRUSH, with one cycle drawn
 //   Noise:  VOLUME, MODE (long, short, white), FINE, CRUSH
-//   every type: the envelope ATTACK, DECAY, SUSTAIN, RELEASE (right column)
+//   MIDI:   CHANNEL, VEL (velocity), PROGRAM, BEND range, CC (for 0M), VOL CC
+//           (decision 0035): notes go to the MIDI out port, nothing sounds here
+//   every sounding type: the envelope ATTACK, DECAY, SUSTAIN, RELEASE (right column)
 // Controls:
 //   Up/Down        choose a setting (Left/Right: the other column)
 //   A + Left/Right change by 1 (points: 1/256 of the sample)
@@ -46,6 +48,12 @@ public:
         Release,
         Interp, // Sample: the resampler, CUBIC or SINC
         Morph,  // Wave: sweep through a drawn wave's frames
+        Channel, // MIDI: 0-F
+        Velocity,
+        Program,
+        Bend,
+        Cc,
+        VolumeCc,
         FieldCount
     };
 

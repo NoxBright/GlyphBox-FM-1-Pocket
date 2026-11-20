@@ -97,9 +97,16 @@ struct StemTaps {
 // Start before its first tick, one Tick per tick (24 per beat) and a Stop, each
 // at the frame it happens; the app sends them as MIDI bytes when that frame is
 // heard.
-struct ClockOutEvent {
-    enum class Kind : std::uint8_t { Start, Tick, Stop };
+//
+// MIDI out instruments (M4.3, decision 0035) add Message events: a note on or
+// off, program change, pitch bend or controller, with notes out on. Both kinds
+// share one queue; events of one sub-block may arrive out of frame order (its
+// clock ticks come before its notes), so the sender orders them by frame.
+struct MidiOutEvent {
+    enum class Kind : std::uint8_t { Start, Tick, Stop, Message };
     Kind kind = Kind::Tick;
+    std::uint8_t size = 0;                  // Message: 2 or 3 bytes
+    std::array<std::uint8_t, 3> bytes{};    // Message: status and data
     std::uint64_t frame = 0;
 };
 
@@ -197,8 +204,10 @@ public:
     // --- MIDI clock (M4.2) -----------------------------------------------------
     // Clock out events are queued only while this is on (any thread).
     void setClockOut(bool on) noexcept { clockOutOn_.store(on, std::memory_order_relaxed); }
-    // UI or MIDI thread: the app's sender takes them (single consumer).
-    bool popClockOut(ClockOutEvent& out) noexcept { return clockOut_.tryPop(out); }
+    // MIDI out instruments' messages are queued only while this is on (any thread).
+    void setMidiNotesOut(bool on) noexcept { notesOutOn_.store(on, std::memory_order_relaxed); }
+    // UI or MIDI thread: the app's sender takes clock and notes (single consumer).
+    bool popMidiOut(MidiOutEvent& out) noexcept { return midiOut_.tryPop(out); }
     // Follow an external clock (any thread). Off: the song's tempo rules again.
     void setClockFollow(bool on) noexcept { clockFollowOn_.store(on, std::memory_order_relaxed); }
     // From the MIDI input thread only (single producer).
@@ -249,7 +258,10 @@ private:
     void applyClockIn() noexcept;
     void clockTicked(std::uint64_t frame, bool song) noexcept;
     void steerClock() noexcept;
-    void pushClockOut(ClockOutEvent::Kind kind, std::uint64_t frame) noexcept;
+    void pushClockOut(MidiOutEvent::Kind kind, std::uint64_t frame) noexcept;
+    void pushMidi(std::uint64_t frame, std::uint8_t status, std::uint8_t a, std::uint8_t b, std::uint8_t size = 3) noexcept;
+    void midiEvent(const StepEvent& e) noexcept;
+    void midiAllOff(std::uint64_t frame) noexcept;
     void rackParamChanged(int track, int slot, int param) noexcept;
     void mixerParamChanged(int slot, int param, bool snap) noexcept;
     void renderMaster(int frames) noexcept;
@@ -326,9 +338,27 @@ private:
     std::uint64_t framesOut_ = 0;      // frames handed out by process()
 
     // MIDI clock.
-    SpscQueue<ClockOutEvent, 1024> clockOut_;
+    SpscQueue<MidiOutEvent, 2048> midiOut_;
     SpscQueue<ClockInEvent, 1024> clockIn_;
     std::atomic<bool> clockOutOn_{false};
+    std::atomic<bool> notesOutOn_{false};
+    // MIDI out instruments: what each track is sounding, and what each channel was last sent.
+    struct MidiTrack {
+        int note = -1;                  // MIDI note sounding, -1 = none
+        std::uint8_t channel = 0;
+        std::uint8_t base = 0;          // our note, before pitch offsets
+        std::uint8_t velocity = 0x64;
+        std::uint8_t volume = 0xFF;     // Volume column, for the volume CC
+        std::uint8_t bendRange = 0;
+        std::uint8_t volumeCc = 0;
+    };
+    void midiRelease(MidiTrack& mt, std::uint64_t frame) noexcept;
+    void midiModulate(MidiTrack& mt, std::int16_t pitch, std::uint8_t level, std::uint64_t frame) noexcept;
+    void midiForget() noexcept;
+    std::array<MidiTrack, model::kTrackCount> midiTracks_{};
+    std::array<int, 16> midiProgram_{}; // last program sent per channel, -1 = unknown
+    std::array<int, 16> midiBend_{};    // last bend sent, -1 = unknown
+    std::array<int, 16> midiLevel_{};   // last volume CC value sent, -1 = unknown
     std::atomic<bool> clockFollowOn_{false};
     std::atomic<float> externalBpm_{0.0f};
     bool clockOutStarted_ = false;      // a Start went out for the song playing now

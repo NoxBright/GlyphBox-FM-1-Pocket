@@ -2,6 +2,7 @@
 
 #include "tracker/engine/rack/effect_info.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
+#include "tracker/engine/synth/midi_params.hpp"
 #include "tracker/engine/synth/wave_tables.hpp"
 
 #include "tracker/engine/sample/sample_params.hpp"
@@ -42,6 +43,7 @@ Engine::Engine(int sampleRate)
         mixerParamChanged(model::kMaster, p, true);
     }
     publishRack(); // live rack values readable before the first block
+    midiForget();
     // Nothing is sounding until the audio thread says otherwise (0 would read as note C-0).
     for (std::size_t i = 0; i < trackInfo_.size(); ++i) {
         trackInfo_[i].store((std::uint32_t{model::kEmpty} << 16) | (std::uint32_t{model::kEmpty} << 8) | model::kEmpty,
@@ -117,6 +119,8 @@ void Engine::resetRacks() noexcept
 // here. An export of a song is therefore bit-identical to playing it live.
 void Engine::resetForPlay() noexcept
 {
+    midiAllOff(framesRendered_);
+    midiForget(); // a play sends program, bend and volume afresh: the same MIDI every time
     for (TrackVoices& tv : voices_) {
         tv = TrackVoices{};
     }
@@ -126,7 +130,7 @@ void Engine::resetForPlay() noexcept
     playArmed_ = true;
     songEnded_.store(false, std::memory_order_release);
     if (clockOutStarted_) {
-        pushClockOut(ClockOutEvent::Kind::Stop, framesRendered_); // a new play restarts the master clock
+        pushClockOut(MidiOutEvent::Kind::Stop, framesRendered_); // a new play restarts the master clock
         clockOutStarted_ = false;
     }
     follow_.playing = false;
@@ -135,10 +139,129 @@ void Engine::resetForPlay() noexcept
 
 // --- MIDI clock (M4.2, decision 0034) ---------------------------------------------------
 
-void Engine::pushClockOut(ClockOutEvent::Kind kind, std::uint64_t frame) noexcept
+void Engine::pushClockOut(MidiOutEvent::Kind kind, std::uint64_t frame) noexcept
 {
     if (clockOutOn_.load(std::memory_order_relaxed)) {
-        clockOut_.tryPush({kind, frame}); // nobody taking them: they are dropped, never block
+        MidiOutEvent e;
+        e.kind = kind;
+        e.frame = frame;
+        midiOut_.tryPush(e); // nobody taking them: they are dropped, never block
+    }
+}
+
+// --- MIDI out instruments (M4.3, decision 0035) -----------------------------------------
+
+void Engine::pushMidi(std::uint64_t frame, std::uint8_t status, std::uint8_t a, std::uint8_t b, std::uint8_t size) noexcept
+{
+    if (notesOutOn_.load(std::memory_order_relaxed)) {
+        MidiOutEvent e;
+        e.kind = MidiOutEvent::Kind::Message;
+        e.size = size;
+        e.bytes = {status, a, b};
+        e.frame = frame;
+        midiOut_.tryPush(e); // nobody taking them: dropped, never block
+    }
+}
+
+void Engine::midiForget() noexcept
+{
+    midiProgram_.fill(-1);
+    midiBend_.fill(-1);
+    midiLevel_.fill(-1);
+}
+
+void Engine::midiRelease(MidiTrack& mt, std::uint64_t frame) noexcept
+{
+    if (mt.note >= 0) {
+        pushMidi(frame, static_cast<std::uint8_t>(0x80 | mt.channel), static_cast<std::uint8_t>(mt.note), 0x40);
+        mt.note = -1;
+    }
+}
+
+void Engine::midiAllOff(std::uint64_t frame) noexcept
+{
+    for (MidiTrack& mt : midiTracks_) {
+        midiRelease(mt, frame);
+    }
+}
+
+// The sounding note follows the track's pitch offset and level: bend within the
+// range, new notes beyond it, and the volume CC.
+void Engine::midiModulate(MidiTrack& mt, std::int16_t pitch, std::uint8_t level, std::uint64_t frame) noexcept
+{
+    const std::uint8_t ch = mt.channel;
+    if (mt.volumeCc != 0) {
+        const int value = midiLevel(mt.volume, level);
+        if (midiLevel_[ch] != value) {
+            pushMidi(frame, static_cast<std::uint8_t>(0xB0 | ch), mt.volumeCc, static_cast<std::uint8_t>(value));
+            midiLevel_[ch] = value;
+        }
+    }
+    const MidiPitch p = midiPitch(mt.base, pitch, mt.bendRange);
+    if (mt.bendRange != 0 && midiBend_[ch] != p.bend) {
+        pushMidi(frame, static_cast<std::uint8_t>(0xE0 | ch), static_cast<std::uint8_t>(p.bend & 0x7F),
+                 static_cast<std::uint8_t>(p.bend >> 7));
+        midiBend_[ch] = p.bend;
+    }
+    if (mt.note >= 0 && mt.note != p.note) {
+        // Legato: the new note starts before the old one ends.
+        pushMidi(frame, static_cast<std::uint8_t>(0x90 | ch), p.note, mt.velocity);
+        pushMidi(frame, static_cast<std::uint8_t>(0x80 | ch), static_cast<std::uint8_t>(mt.note), 0x40);
+        mt.note = p.note;
+    }
+}
+
+// What a step means for MIDI: one note per track, like every voice.
+void Engine::midiEvent(const StepEvent& e) noexcept
+{
+    MidiTrack& mt = midiTracks_[e.track];
+    const std::uint64_t at = framesRendered_ + e.frame;
+    const model::Instrument* inst = e.instrument < model::kInstrumentCount ? &mirror_->instruments[e.instrument] : nullptr;
+    const bool midi = inst != nullptr && inst->type == model::InstrumentType::MidiOut;
+    if (midi && e.midiCc >= 0) {
+        const MidiParams p = readMidiParams(*inst);
+        pushMidi(at, static_cast<std::uint8_t>(0xB0 | p.channel), p.cc, static_cast<std::uint8_t>(e.midiCc));
+    }
+    switch (e.action) {
+    case StepEvent::NoteAction::NoteOn: {
+        if (e.legato && mt.note >= 0) {
+            mt.base = e.note; // 0G: the pitch offset carries it from the old note
+            if (e.hasVolume) {
+                mt.volume = e.volume;
+            }
+            break;
+        }
+        midiRelease(mt, at);
+        if (!midi) {
+            return;
+        }
+        const MidiParams p = readMidiParams(*inst);
+        mt.channel = p.channel;
+        mt.base = e.note;
+        mt.bendRange = p.bendRange;
+        mt.volumeCc = p.volumeCc;
+        mt.volume = e.hasVolume ? e.volume : std::uint8_t{0xFF};
+        // The level scales the velocity too, so a fading retrigger (0R) plays softer.
+        mt.velocity = static_cast<std::uint8_t>(std::max(1, midiVelocity(e.hasVolume, e.volume, p) * e.level / 0xFF));
+        if (p.program != 0 && midiProgram_[p.channel] != p.program - 1) {
+            pushMidi(at, static_cast<std::uint8_t>(0xC0 | p.channel), static_cast<std::uint8_t>(p.program - 1), 0, 2);
+            midiProgram_[p.channel] = p.program - 1;
+        }
+        midiModulate(mt, e.pitch, e.level, at); // bend and volume before the note
+        const MidiPitch pitch = midiPitch(mt.base, e.pitch, mt.bendRange);
+        pushMidi(at, static_cast<std::uint8_t>(0x90 | p.channel), pitch.note, mt.velocity);
+        mt.note = pitch.note;
+        return;
+    }
+    case StepEvent::NoteAction::NoteOff: midiRelease(mt, at); return;
+    case StepEvent::NoteAction::None:
+        if (e.hasVolume) {
+            mt.volume = e.volume;
+        }
+        break;
+    }
+    if (mt.note >= 0) {
+        midiModulate(mt, e.pitch, e.level, at);
     }
 }
 
@@ -147,10 +270,10 @@ void Engine::clockTicked(std::uint64_t frame, bool song) noexcept
 {
     if (song) {
         if (!clockOutStarted_) {
-            pushClockOut(ClockOutEvent::Kind::Start, frame);
+            pushClockOut(MidiOutEvent::Kind::Start, frame);
             clockOutStarted_ = true;
         }
-        pushClockOut(ClockOutEvent::Kind::Tick, frame);
+        pushClockOut(MidiOutEvent::Kind::Tick, frame);
     }
     if (follow_.playing) {
         ++follow_.ourTicks;
@@ -412,7 +535,7 @@ void Engine::applyCommands() noexcept
         }
         case Command::Type::Stop:
             if (clockOutStarted_) {
-                pushClockOut(ClockOutEvent::Kind::Stop, framesRendered_);
+                pushClockOut(MidiOutEvent::Kind::Stop, framesRendered_);
                 clockOutStarted_ = false;
             }
             follow_.playing = false;
@@ -420,6 +543,7 @@ void Engine::applyCommands() noexcept
             for (TrackVoices& tv : voices_) {
                 tv.main.release(); // also ends previews, which the sequencer does not own
             }
+            midiAllOff(framesRendered_);
             break;
         }
     }
@@ -638,6 +762,7 @@ void Engine::handleEvent(const StepEvent& e) noexcept
             rackParamChanged(e.track, slot, param);
         }
     }
+    midiEvent(e);
     // Level FF is exactly unity, so songs without commands render as before.
     const auto levelGain = [](std::uint8_t level) { return level == 0xFF ? 1.0f : static_cast<float>(level) / 255.0f; };
 
@@ -679,7 +804,7 @@ void Engine::handleEvent(const StepEvent& e) noexcept
             tv.main.startChip(inst.type, p, readEnvelope(inst), e.note,
                               tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_, drawn);
         } else {
-            break; // NONE (and MIDI, M4): silence
+            break; // NONE, and MIDI (its notes go out as MIDI): silence
         }
         tv.note = e.note;
         break;
@@ -828,7 +953,7 @@ void Engine::renderSubBlock(float* out, int frames, float& peakL, float& peakR) 
         clockTicked(framesRendered_ + at, songTicks);
     }
     if (wasPlayingSong && sequencer_.mode() != PlayMode::Song && clockOutStarted_) {
-        pushClockOut(ClockOutEvent::Kind::Stop, framesRendered_); // a play-once pass ended
+        pushClockOut(MidiOutEvent::Kind::Stop, framesRendered_); // a play-once pass ended
         clockOutStarted_ = false;
     }
     if (sequencer_.songEnded() && !songEnded_.load(std::memory_order_relaxed)) {

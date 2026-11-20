@@ -1,5 +1,5 @@
 # tracker input log v1
-# Table 00: row 0 volume C0 and transpose +3; row 1 transpose +12 and CMD ZB00 (hop to row 0), cursor on the code.
+# Table 00: row 0 volume C0 and transpose +3; row 1 transpose +12 and CMD ZB00 (hop to row 0), cursor on the code. (Four A+Up steps of 4 reach ZB since 0M joined the list in M4.3.)
 0 0000
 4 0010
 6 0000
@@ -36,6 +36,6 @@
 68 0010
 70 0011
 72 0010
-74 0014
+74 0010
 76 0000
 end 82

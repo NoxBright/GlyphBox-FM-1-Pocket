@@ -28,7 +28,15 @@ MidiSync::~MidiSync()
         sender_.join();
     }
     engine_.setClockOut(false);
+    engine_.setMidiNotesOut(false);
     engine_.setClockFollow(false);
+    if (out_) {
+        // Nothing left hanging on the synths: All Notes Off on every channel.
+        for (std::uint8_t ch = 0; ch < 16; ++ch) {
+            const std::uint8_t off[3] = {static_cast<std::uint8_t>(0xB0 | ch), 0x7B, 0x00};
+            out_->send(off, 3);
+        }
+    }
     in_.reset(); // no input callback after this
 }
 
@@ -56,13 +64,14 @@ bool MidiSync::frameAt(std::uint64_t ns, std::uint64_t& frame) const noexcept
     return true;
 }
 
-bool MidiSync::startClockOut(int outputIndex, std::string& error)
+bool MidiSync::startMidiOut(int outputIndex, bool clock, std::string& error)
 {
     out_ = platform::MidiOut::open(outputIndex, error);
     if (!out_) {
         return false;
     }
-    engine_.setClockOut(true);
+    engine_.setMidiNotesOut(true);
+    engine_.setClockOut(clock);
     sender_ = std::thread([this] { sendLoop(); });
     return true;
 }
@@ -77,19 +86,27 @@ bool MidiSync::startClockIn(int inputIndex, std::string& error)
     return true;
 }
 
-// Sends each clock event when its frame is heard: wakes at least every
-// millisecond, sleeps precisely up to the next one due.
+// Sends each event when its frame is heard: wakes at least every millisecond,
+// sleeps precisely up to the next one due. The engine queues a sub-block's
+// clock ticks before its notes, so new events are put in frame order first
+// (stable: events at one frame keep the engine's order, note offs before ons).
 void MidiSync::sendLoop()
 {
-    std::vector<engine::ClockOutEvent> pending;
+    std::vector<engine::MidiOutEvent> pending;
     pending.reserve(1024);
     std::size_t head = 0;
     while (!quit_.load(std::memory_order_relaxed)) {
-        engine::ClockOutEvent e;
-        while (engine_.popClockOut(e)) {
+        engine::MidiOutEvent e;
+        bool fresh = false;
+        while (engine_.popMidiOut(e)) {
             if (pending.size() < 4096) { // no audio clock to time them by: keep only so many
                 pending.push_back(e);
+                fresh = true;
             }
+        }
+        if (fresh) {
+            std::stable_sort(pending.begin() + static_cast<std::ptrdiff_t>(head), pending.end(),
+                             [](const engine::MidiOutEvent& a, const engine::MidiOutEvent& b) { return a.frame < b.frame; });
         }
         const std::uint64_t now = platform::nowNs();
         std::uint64_t wakeAt = now + 1'000'000;
@@ -102,10 +119,15 @@ void MidiSync::sendLoop()
                 wakeAt = std::min(wakeAt, due);
                 break;
             }
-            const std::uint8_t byte = pending[head].kind == engine::ClockOutEvent::Kind::Start  ? kStart
-                                      : pending[head].kind == engine::ClockOutEvent::Kind::Stop ? kStop
-                                                                                                  : kClock;
-            out_->send(&byte, 1);
+            const engine::MidiOutEvent& next = pending[head];
+            if (next.kind == engine::MidiOutEvent::Kind::Message) {
+                out_->send(next.bytes.data(), next.size);
+            } else {
+                const std::uint8_t byte = next.kind == engine::MidiOutEvent::Kind::Start ? kStart
+                                          : next.kind == engine::MidiOutEvent::Kind::Stop ? kStop
+                                                                                          : kClock;
+                out_->send(&byte, 1);
+            }
             sent_.fetch_add(1, std::memory_order_relaxed);
             ++head;
         }

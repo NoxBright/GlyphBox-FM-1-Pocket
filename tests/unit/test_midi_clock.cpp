@@ -44,22 +44,22 @@ struct Rig {
         }
     }
     void block() { engine->process(buf.data(), kBlock); }
-    std::vector<ClockOutEvent> drain()
+    std::vector<MidiOutEvent> drain()
     {
-        std::vector<ClockOutEvent> out;
-        ClockOutEvent e;
-        while (engine->popClockOut(e)) {
+        std::vector<MidiOutEvent> out;
+        MidiOutEvent e;
+        while (engine->popMidiOut(e)) {
             out.push_back(e);
         }
         return out;
     }
 };
 
-std::vector<std::uint64_t> ticksOf(const std::vector<ClockOutEvent>& events)
+std::vector<std::uint64_t> ticksOf(const std::vector<MidiOutEvent>& events)
 {
     std::vector<std::uint64_t> t;
-    for (const ClockOutEvent& e : events) {
-        if (e.kind == ClockOutEvent::Kind::Tick) {
+    for (const MidiOutEvent& e : events) {
+        if (e.kind == MidiOutEvent::Kind::Tick) {
             t.push_back(e.frame);
         }
     }
@@ -95,9 +95,9 @@ TEST_CASE("clock out: Start, then 24 ticks per beat at the engine's own tick fra
     r.block();
     const auto events = r.drain();
     REQUIRE(events.size() > 3);
-    CHECK(events.front().kind == ClockOutEvent::Kind::Start);
+    CHECK(events.front().kind == MidiOutEvent::Kind::Start);
     CHECK(events.front().frame == playFrame);
-    CHECK(events.back().kind == ClockOutEvent::Kind::Stop);
+    CHECK(events.back().kind == MidiOutEvent::Kind::Stop);
     const auto ticks = ticksOf(events);
     CHECK(ticks.front() == playFrame);
     for (std::size_t i = 1; i < ticks.size(); ++i) {
@@ -126,9 +126,9 @@ TEST_CASE("clock out: nothing while previewing a phrase, or when it is off; a ne
     const auto events = r.drain();
     int starts = 0;
     int stops = 0;
-    for (const ClockOutEvent& e : events) {
-        starts += e.kind == ClockOutEvent::Kind::Start ? 1 : 0;
-        stops += e.kind == ClockOutEvent::Kind::Stop ? 1 : 0;
+    for (const MidiOutEvent& e : events) {
+        starts += e.kind == MidiOutEvent::Kind::Start ? 1 : 0;
+        stops += e.kind == MidiOutEvent::Kind::Stop ? 1 : 0;
     }
     CHECK(starts == 2);
     CHECK(stops == 1); // between the two plays
@@ -273,26 +273,26 @@ TEST_CASE("our clock out drives another engine's clock in for ten minutes (maste
     follower.engine->setClockOut(true);
     master.engine->post({Command::Type::Play, 0.0f});
     constexpr std::uint64_t kLatency = 700; // frames between the master's tick and the follower hearing it
-    std::vector<ClockOutEvent> inFlight;
+    std::vector<MidiOutEvent> inFlight;
     std::vector<std::uint64_t> masterTicks;
     std::vector<std::uint64_t> followerTicks;
     const std::uint32_t allocations = rt::allocationsInRealtime();
     while (master.engine->framesOut() < static_cast<std::uint64_t>(kLongRun * kRate)) {
         master.block();
-        for (const ClockOutEvent& e : master.drain()) {
+        for (const MidiOutEvent& e : master.drain()) {
             inFlight.push_back(e);
-            if (e.kind == ClockOutEvent::Kind::Tick) {
+            if (e.kind == MidiOutEvent::Kind::Tick) {
                 masterTicks.push_back(e.frame);
             }
         }
         // Deliver what the follower has "heard" by now; both engines share one frame count.
         std::size_t used = 0;
-        for (const ClockOutEvent& e : inFlight) {
+        for (const MidiOutEvent& e : inFlight) {
             if (e.frame + kLatency > follower.engine->framesOut()) {
                 break;
             }
-            const ClockInEvent::Kind kind = e.kind == ClockOutEvent::Kind::Start ? ClockInEvent::Kind::Start
-                                            : e.kind == ClockOutEvent::Kind::Stop ? ClockInEvent::Kind::Stop
+            const ClockInEvent::Kind kind = e.kind == MidiOutEvent::Kind::Start ? ClockInEvent::Kind::Start
+                                            : e.kind == MidiOutEvent::Kind::Stop ? ClockInEvent::Kind::Stop
                                                                                    : ClockInEvent::Kind::Tick;
             // MIDI Start comes just before the first clock, which is tick 0.
             follower.engine->postClockIn({kind, kind == ClockInEvent::Kind::Start && e.frame > 0 ? e.frame - 1 : e.frame});

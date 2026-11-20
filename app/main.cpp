@@ -21,7 +21,8 @@
 //   --samples DIR       where the File screen opens (default: the home folder)
 //   --open-slot N       load project slot N at start
 //   --list-midi         print the MIDI ports and quit
-//   --midi-out PORT     send MIDI clock to PORT (a number, or part of its name)
+//   --midi-out PORT     send MIDI clock and MIDI instruments' notes to PORT (a number, or part of its name)
+//   --no-midi-clock     with --midi-out: send the notes only
 //   --midi-in PORT      follow MIDI clock from PORT (start, stop and tempo)
 //   --midi-offset MS    send clock MS milliseconds later (negative: earlier) than the audio it marks
 //   --capture FILE S    record the first S seconds of live output from the first
@@ -86,6 +87,7 @@ struct Options {
     int openSlot = -1;
     bool listMidi = false;
     std::string midiOut;
+    bool noMidiClock = false;
     std::string midiIn;
     double midiOffsetMs = 0.0;
     std::string capturePath;
@@ -131,6 +133,8 @@ bool parseOptions(int argc, char** argv, Options& out)
             out.listMidi = true;
         } else if (std::strcmp(a, "--midi-out") == 0 && hasValue) {
             out.midiOut = argv[++i];
+        } else if (std::strcmp(a, "--no-midi-clock") == 0) {
+            out.noMidiClock = true;
         } else if (std::strcmp(a, "--midi-in") == 0 && hasValue) {
             out.midiIn = argv[++i];
         } else if (std::strcmp(a, "--midi-offset") == 0 && hasValue) {
@@ -408,12 +412,16 @@ int main(int argc, char** argv)
     app::MidiSync midi(*engine, audioUser.clock, kSampleRate, midiLatencyNs);
     bool clockOut = false;
     bool clockIn = false;
+    bool notesOut = false;
     if (!opts.midiOut.empty()) {
         const auto names = platform::midiOutputNames();
         const int port = platform::findMidiPort(names, opts.midiOut);
         std::string why = port < 0 ? "no MIDI output matches \"" + opts.midiOut + "\" (see --list-midi)" : std::string();
-        clockOut = port >= 0 && midi.startClockOut(port, why);
-        std::printf("  midi clock out: %s\n", clockOut ? names[static_cast<std::size_t>(port)].c_str() : why.c_str());
+        const bool opened = port >= 0 && midi.startMidiOut(port, !opts.noMidiClock, why);
+        clockOut = opened && !opts.noMidiClock;
+        notesOut = opened;
+        std::printf("  midi out (%s): %s\n", opts.noMidiClock ? "notes" : "notes and clock",
+                    opened ? names[static_cast<std::size_t>(port)].c_str() : why.c_str());
     }
     if (!opts.midiIn.empty()) {
         const auto names = platform::midiInputNames();
@@ -597,8 +605,8 @@ int main(int argc, char** argv)
         std::printf("  waiting for the export to finish\n");
     }
     session.waitForExport();
-    if (clockOut || clockIn) {
-        std::printf("  midi: %llu clock message(s) sent, %llu received\n", static_cast<unsigned long long>(midi.sent()),
+    if (notesOut || clockIn) {
+        std::printf("  midi: %llu message(s) sent, %llu clock message(s) received\n", static_cast<unsigned long long>(midi.sent()),
                     static_cast<unsigned long long>(midi.received()));
     }
     std::printf("  edits: %llu\n", static_cast<unsigned long long>(doc.editsMade()));
