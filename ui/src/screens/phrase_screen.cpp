@@ -6,6 +6,7 @@
 #include "tracker/engine/sample/sample_params.hpp"
 #include "tracker/ui/command_text.hpp"
 #include "tracker/ui/font.hpp"
+#include "tracker/ui/fx_text.hpp"
 #include "tracker/ui/layout.hpp"
 #include "tracker/ui/text.hpp"
 #include "tracker/ui/widgets.hpp"
@@ -42,33 +43,6 @@ std::string_view instrumentTypeName(InstrumentType t) noexcept
     case InstrumentType::MidiOut: return "MIDI";
     }
     return "?";
-}
-
-std::string_view effectTypeName(EffectType t) noexcept
-{
-    switch (t) {
-    case EffectType::None: return "EMPTY";
-    case EffectType::Filter: return "FILTER";
-    case EffectType::Drive: return "DRIVE";
-    case EffectType::BitCrush: return "CRUSH";
-    case EffectType::Eq: return "EQ";
-    case EffectType::Compressor: return "COMP";
-    case EffectType::Chorus: return "CHORUS";
-    case EffectType::Delay: return "DELAY";
-    }
-    return "?";
-}
-
-std::string_view stripParamName(int p) noexcept
-{
-    switch (p) {
-    case kStripVolume: return "VOLUME";
-    case kStripPan: return "PAN";
-    case kStripSendA: return "SEND A";
-    case kStripSendB: return "SEND B";
-    case kStripWidth: return "WIDTH";
-    default: return "PARAM";
-    }
 }
 
 template <std::size_t N>
@@ -467,30 +441,9 @@ void drawDecode(Framebuffer& fb, const Song& song, int field, const PhraseStep& 
         }
         break;
     case PhraseScreen::FxAddress:
-    case PhraseScreen::FxValue: {
-        if (s.fxAddress == kEmpty) {
-            drawTextAt(fb, 0, r, "FX", Colour::Label);
-            drawTextAt(fb, 3, r, "-- NONE", Colour::Empty);
-            break;
-        }
-        const int slot = fxSlot(s.fxAddress);
-        const int param = fxParam(s.fxAddress);
-        if (slot == 0) {
-            drawTextAt(fb, 0, r, "STRIP", Colour::Accent);
-            drawParam(fb, 6, r, stripParamName(param), 7, s.fxValue, 10);
-        } else {
-            const char name[2] = {'S', static_cast<char>('0' + slot)};
-            drawTextAt(fb, 0, r, std::string_view(name, 2), Colour::Accent);
-            const EffectType type = song.racks[static_cast<std::size_t>(previewTrack)]
-                                        .slots[static_cast<std::size_t>(slot - 1)]
-                                        .type;
-            drawTextAt(fb, 3, r, effectTypeName(type), Colour::Name);
-            drawTextAt(fb, 10, r, "P", Colour::Label);
-            drawTextAt(fb, 11, r, std::string_view(&kHexDigits[param], 1), Colour::Value);
-            drawParam(fb, 13, r, "", 0, s.fxValue, 10);
-        }
+    case PhraseScreen::FxValue:
+        drawFxDecode(fb, r, s.fxAddress, s.fxValue, song.racks[static_cast<std::size_t>(previewTrack)]);
         break;
-    }
     case PhraseScreen::CmdId:
     case PhraseScreen::CmdValue:
         drawTextAt(fb, 0, r, "CMD", Colour::Label);

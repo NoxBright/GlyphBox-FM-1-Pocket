@@ -112,6 +112,18 @@ public:
     // running (tests, or after the audio device has stopped).
     const model::Song& mirror() const noexcept { return *mirror_; }
 
+    // A live rack value as playing (FX column changes included): slot 0 = strip,
+    // 1-8 = effects. Any thread; updated every block.
+    std::uint8_t liveRackParam(int track, int slot, int param) const noexcept
+    {
+        if (track < 0 || track >= model::kTrackCount || slot < 0 || slot > model::kRackSlots || param < 0 ||
+            param >= model::kRackParams) {
+            return 0;
+        }
+        return liveParams_[static_cast<std::size_t>((track * (model::kRackSlots + 1) + slot) * model::kRackParams + param)]
+            .load(std::memory_order_relaxed);
+    }
+
     // What the sequencer is playing. Any thread.
     PlayMode playMode() const noexcept { return static_cast<PlayMode>(mode_.load(std::memory_order_relaxed)); }
 
@@ -145,6 +157,7 @@ private:
     Effect* activeEffect(int track, int slot) const noexcept; // slot 0-7
     void applyCommands() noexcept;
     void publishPositions() noexcept;
+    void publishRack() noexcept;
     void renderSubBlock(float* out, int frames, float& peakL, float& peakR) noexcept;
     void renderVoices(int from, int to) noexcept;
     void handleEvent(const StepEvent& e) noexcept;
@@ -168,6 +181,7 @@ private:
     std::array<std::atomic<std::uint32_t>, model::kTrackCount> trackInfo_{}; // phrase << 8 | sounding note
     std::array<std::atomic<std::uint8_t>, model::kTrackCount> chainInfo_{};
     std::atomic<std::uint8_t> mode_{0};
+    std::array<std::atomic<std::uint8_t>, model::kTrackCount*(model::kRackSlots + 1) * model::kRackParams> liveParams_{};
 
     // Audio-thread state.
     std::array<const SampleData*, model::kSampleSlots> samples_{};

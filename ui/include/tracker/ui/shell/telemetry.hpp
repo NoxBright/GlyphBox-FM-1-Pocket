@@ -38,8 +38,19 @@ struct AudioView {
     std::uint32_t rtAllocations = 0; // allocations on the audio thread: must stay 0
 };
 
+// Live rack values as playing: [track][slot 0 strip, 1-8][param]. `valid` is
+// false when nothing filled them (tests, no engine): screens then show the
+// stored values only.
+struct RackLive {
+    bool valid = false;
+    std::array<std::array<std::array<std::uint8_t, engine::model::kRackParams>, engine::model::kRackSlots + 1>,
+               engine::model::kTrackCount>
+        values{};
+};
+
 struct Telemetry {
     std::array<TrackTelemetry, engine::model::kTrackCount> tracks{};
+    RackLive rack;
     engine::PlayMode mode = engine::PlayMode::Stopped;
     AudioView audio;
 

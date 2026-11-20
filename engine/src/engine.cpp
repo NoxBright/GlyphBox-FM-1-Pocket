@@ -27,6 +27,7 @@ Engine::Engine(int sampleRate)
     gainStep_ = kToneAmplitude / (kFadeSeconds * static_cast<float>(sampleRate_));
     WaveTables::instance(); // built here, on the UI thread, never on the audio thread
     live_ = mirror_->racks;
+    publishRack(); // live rack values readable before the first block
     // Nothing is sounding until the audio thread says otherwise (0 would read as note C-0).
     for (std::size_t i = 0; i < trackInfo_.size(); ++i) {
         trackInfo_[i].store((std::uint32_t{model::kEmpty} << 16) | (std::uint32_t{model::kEmpty} << 8) | model::kEmpty,
@@ -197,8 +198,23 @@ void Engine::applyCommands() noexcept
     }
 }
 
+void Engine::publishRack() noexcept
+{
+    for (int t = 0; t < model::kTrackCount; ++t) {
+        const model::Rack& r = live_[static_cast<std::size_t>(t)];
+        for (int slot = 0; slot <= model::kRackSlots; ++slot) {
+            const auto& params = slot == 0 ? r.strip.params : r.slots[static_cast<std::size_t>(slot - 1)].params;
+            for (int p = 0; p < model::kRackParams; ++p) {
+                liveParams_[static_cast<std::size_t>((t * (model::kRackSlots + 1) + slot) * model::kRackParams + p)].store(
+                    params[static_cast<std::size_t>(p)], std::memory_order_relaxed);
+            }
+        }
+    }
+}
+
 void Engine::publishPositions() noexcept
 {
+    publishRack();
     mode_.store(static_cast<std::uint8_t>(sequencer_.mode()), std::memory_order_relaxed);
     for (int i = 0; i < model::kTrackCount; ++i) {
         const TrackPosition p = sequencer_.position(i);

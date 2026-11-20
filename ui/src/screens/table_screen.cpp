@@ -5,6 +5,7 @@
 #include "tracker/engine/model/note.hpp"
 #include "tracker/engine/sample/sample_params.hpp"
 #include "tracker/ui/command_text.hpp"
+#include "tracker/ui/fx_text.hpp"
 #include "tracker/ui/layout.hpp"
 #include "tracker/ui/screens/screen_util.hpp"
 #include "tracker/ui/text.hpp"
@@ -344,19 +345,7 @@ void TableScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         break;
     case FxAddress:
     case FxValue:
-        drawTextAt(fb, 0, kDecodeRow, "FX", Colour::Label);
-        if (s.fxAddress == kEmpty) {
-            drawTextAt(fb, 3, kDecodeRow, "-- NONE", Colour::Empty);
-        } else {
-            const int slot = fxSlot(s.fxAddress);
-            if (slot == 0) {
-                std::snprintf(text, sizeof(text), "STRIP P%X", fxParam(s.fxAddress));
-            } else {
-                std::snprintf(text, sizeof(text), "S%X P%X", slot, fxParam(s.fxAddress));
-            }
-            drawTextAt(fb, 3, kDecodeRow, text, Colour::Accent);
-            drawParam(fb, 12, kDecodeRow, "", 0, s.fxValue, 10);
-        }
+        drawFxDecode(fb, kDecodeRow, s.fxAddress, s.fxValue, song.racks[static_cast<std::size_t>(track_)]);
         break;
     default: {
         drawTextAt(fb, 0, kDecodeRow, "CMD", Colour::Label);

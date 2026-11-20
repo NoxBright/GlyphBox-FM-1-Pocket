@@ -12,6 +12,7 @@
 #include "tracker/ui/screens/groove_screen.hpp"
 #include "tracker/ui/screens/instrument_screen.hpp"
 #include "tracker/ui/screens/project_screen.hpp"
+#include "tracker/ui/screens/rack_screen.hpp"
 #include "tracker/ui/screens/phrase_screen.hpp"
 #include "tracker/ui/screens/song_screen.hpp"
 #include "tracker/ui/screens/table_screen.hpp"
@@ -26,7 +27,7 @@ class AppShell {
 public:
     // Main row of the screen map, then the screens above/below it.
     // Project and Groove sit above and below Chain, File above Phrase.
-    enum ScreenId : int { Song = 0, Chain, Phrase, Instrument, Table, ScreenCount, Project = ScreenCount, Groove, File };
+    enum ScreenId : int { Song = 0, Chain, Phrase, Instrument, Table, ScreenCount, Project = ScreenCount, Groove, File, Rack };
 
     AppShell();
 
@@ -43,6 +44,7 @@ public:
     ProjectScreen& projectScreen() noexcept { return *project_; }
     GrooveScreen& grooveScreen() noexcept { return *groove_; }
     FileScreen& fileScreen() noexcept { return *file_; }
+    RackScreen& rackScreen() noexcept { return *rack_; }
     TableScreen& tableScreen() noexcept { return *table_; }
 
 private:
@@ -50,8 +52,8 @@ private:
     void navigateRight(const ScreenContext& ctx) noexcept;
     Screen& active() noexcept;
     const Screen& active() const noexcept;
-    bool offRow() const noexcept { return current_ == Project || current_ == Groove || current_ == File; }
-    int mapColumn() const noexcept { return current_ == File ? Phrase : offRow() ? Chain : current_; }
+    bool offRow() const noexcept { return current_ >= ScreenCount; }
+    int mapColumn() const noexcept { return (current_ == File || current_ == Rack) ? Phrase : offRow() ? Chain : current_; }
 
     SongScreen* song_ = nullptr;
     ChainScreen* chain_ = nullptr;
@@ -61,6 +63,7 @@ private:
     std::unique_ptr<ProjectScreen> project_;
     std::unique_ptr<GrooveScreen> groove_;
     std::unique_ptr<FileScreen> file_;
+    std::unique_ptr<RackScreen> rack_;
     int current_ = Phrase;
     PadBits held_ = 0;
     bool hasLast_ = false;

@@ -374,6 +374,15 @@ int main(int argc, char** argv)
             tt.tableRow = p.tableRow;
         }
         telemetry.mode = engine->playMode();
+        telemetry.rack.valid = true;
+        for (int t = 0; t < engine::model::kTrackCount; ++t) {
+            for (int s = 0; s <= engine::model::kRackSlots; ++s) {
+                for (int q = 0; q < engine::model::kRackParams; ++q) {
+                    telemetry.rack.values[static_cast<std::size_t>(t)][static_cast<std::size_t>(s)][static_cast<std::size_t>(q)] =
+                        engine->liveRackParam(t, s, q);
+                }
+            }
+        }
         telemetry.audio = ui::AudioView{};
         if (audio) {
             while (engine->popScope(scope)) {

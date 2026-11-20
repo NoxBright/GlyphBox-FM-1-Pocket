@@ -1,6 +1,7 @@
 // M2.8: the command table in docs/MANUAL.md matches the code (M2 exit criterion).
 
 #include "tracker/engine/model/commands.hpp"
+#include "tracker/engine/rack/effect_info.hpp"
 
 #include <doctest.h>
 
@@ -82,5 +83,51 @@ TEST_CASE("the MANUAL's command table lists exactly the code's commands, in orde
         CHECK(rows[i].code == c.code);
         CHECK(rows[i].name == std::string(c.name));
         CHECK(rows[i].value == (c.value == CommandValue::TwoDigits ? "xy" : "xx"));
+    }
+}
+
+TEST_CASE("the MANUAL's effects table lists every effect's parameters, in order")
+{
+    std::ifstream f(TRACKER_SOURCE_DIR "/docs/MANUAL.md", std::ios::binary);
+    REQUIRE(f.good());
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    const std::string text = ss.str();
+    const auto begin = text.find("<!-- effects:begin");
+    const auto end = text.find("<!-- effects:end");
+    REQUIRE(begin != std::string::npos);
+    REQUIRE(end != std::string::npos);
+    std::istringstream in(text.substr(begin, end - begin));
+    std::vector<std::pair<std::string, std::string>> rows;
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '') {
+            line.pop_back();
+        }
+        if (line.rfind("| ", 0) != 0 || line.rfind("| Effect", 0) == 0) {
+            continue;
+        }
+        const auto mid = line.find(" | ", 2);
+        rows.emplace_back(trim(line.substr(2, mid - 2)), trim(line.substr(mid + 3, line.size() - mid - 5)));
+    }
+    using tracker::engine::EffectInfo;
+    std::vector<const EffectInfo*> expected = {&tracker::engine::stripInfo()};
+    for (auto t : tracker::engine::kEffectTypes) {
+        if (t != EffectType::None) {
+            expected.push_back(&tracker::engine::effectInfo(t));
+        }
+    }
+    REQUIRE(rows.size() == expected.size());
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        const EffectInfo& e = *expected[i];
+        std::string params;
+        for (int p = 0; p < e.paramCount; ++p) {
+            // Separated by " · " (UTF-8 bytes C2 B7), as in the MANUAL.
+            params += (p > 0 ? " \xC2\xB7 " : "") + std::to_string(p) + " " +
+                      std::string(e.params[static_cast<std::size_t>(p)].name);
+        }
+        CAPTURE(e.name);
+        CHECK(rows[i].first == std::string(e.name));
+        CHECK(rows[i].second == params);
     }
 }

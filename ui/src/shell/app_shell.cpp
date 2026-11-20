@@ -35,6 +35,7 @@ AppShell::AppShell()
     project_ = std::make_unique<ProjectScreen>();
     groove_ = std::make_unique<GrooveScreen>();
     file_ = std::make_unique<FileScreen>();
+    rack_ = std::make_unique<RackScreen>();
     auto table = std::make_unique<TableScreen>();
     table_ = table.get();
     screens_[Table] = std::move(table);
@@ -42,7 +43,7 @@ AppShell::AppShell()
 
 void AppShell::setScreen(int id) noexcept
 {
-    const int next = (id == Project || id == Groove || id == File) ? id : std::clamp(id, 0, ScreenCount - 1);
+    const int next = (id == Project || id == Groove || id == File || id == Rack) ? id : std::clamp(id, 0, ScreenCount - 1);
     if (next != current_) {
         active().leave();
     }
@@ -59,6 +60,9 @@ Screen& AppShell::active() noexcept
     }
     if (current_ == File) {
         return *file_;
+    }
+    if (current_ == Rack) {
+        return *rack_;
     }
     return *screens_[static_cast<std::size_t>(current_)];
 }
@@ -123,6 +127,10 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
                 if (a.dir == Direction::Down) {
                     setScreen(Phrase); // back under it
                 }
+            } else if (current_ == Rack) {
+                if (a.dir == Direction::Up) {
+                    setScreen(Phrase); // back above it
+                }
             } else if (a.dir == Direction::Left) {
                 setScreen(current_ - 1);
             } else if (a.dir == Direction::Right) {
@@ -134,8 +142,11 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
             } else if (a.dir == Direction::Up && current_ == Phrase) {
                 file_->open(phrase_->instrumentAtCursor(ctx.doc.song()), ctx);
                 setScreen(File);
+            } else if (a.dir == Direction::Down && current_ == Phrase) {
+                rack_->open(phrase_->currentTrack(), phrase_->phrase());
+                setScreen(Rack);
             }
-            // Other Up/Down neighbours (Rack, Wave) arrive with their screens.
+            // Other Up/Down neighbours (Wave, Mixer) arrive with their screens.
             break;
         case ActionType::PlaySong:
             // From the Song screen's cursor row there; elsewhere from the row
@@ -169,7 +180,7 @@ void AppShell::draw(Framebuffer& fb, const ScreenContext& ctx) const
 {
     PanelState panels;
     const int column = mapColumn();
-    panels.map = MiniMap{kMainRow, column, kAbove[column], kBelow[column], (current_ == Project || current_ == File) ? -1 : current_ == Groove ? 1 : 0};
+    panels.map = MiniMap{kMainRow, column, kAbove[column], kBelow[column], (current_ == Project || current_ == File) ? -1 : (current_ == Groove || current_ == Rack) ? 1 : 0};
     panels.currentTrack = active().currentTrack();
     panels.tempo = ctx.doc.song().project.tempo;
     panels.telemetry = &ctx.telemetry;

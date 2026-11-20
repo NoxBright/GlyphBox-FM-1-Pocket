@@ -1,0 +1,160 @@
+// M3.4: FX value text, the FX decode, and the Rack screen.
+
+#include "tracker/engine/document.hpp"
+#include "tracker/engine/model/edit.hpp"
+#include "tracker/engine/rack/effect_info.hpp"
+#include "tracker/engine/sample/starter_kit.hpp"
+#include "tracker/ui/framebuffer.hpp"
+#include "tracker/ui/fx_text.hpp"
+#include "tracker/ui/shell/app_shell.hpp"
+
+#include <doctest.h>
+
+using namespace tracker;
+using namespace tracker::ui;
+using namespace tracker::engine;
+using namespace tracker::engine::model;
+
+TEST_CASE("FX values read in their units")
+{
+    const EffectInfo& f = effectInfo(EffectType::Filter);
+    CHECK(paramText(f.params[0], 0x00) == "LOW");
+    CHECK(paramText(f.params[0], 0x80) == "HIGH");
+    CHECK(paramText(f.params[0], 0xFF) == "BAND");
+    CHECK(paramText(f.params[1], 0xFF) == "20KHZ");
+    CHECK(paramText(f.params[1], 0x00) == "20HZ");
+    CHECK(paramText(f.params[2], 0xFF) == "100%");
+    const EffectInfo& s = stripInfo();
+    CHECK(paramText(s.params[0], 0xFF) == "+0.0DB");
+    CHECK(paramText(s.params[0], 0xC0) == "-4.9DB");
+    CHECK(paramText(s.params[0], 0x00) == "-INF");
+    CHECK(paramText(s.params[1], 0x80) == "C");
+    CHECK(paramText(s.params[1], 0x00) == "L100");
+    CHECK(paramText(s.params[1], 0xC0) == "R50");
+    CHECK(paramText(effectInfo(EffectType::BitCrush).params[0], 0xFF) == "16");
+    CHECK(paramText(effectInfo(EffectType::Compressor).params[1], 0x00) == "1.0:1");
+    CHECK(paramText(effectInfo(EffectType::Delay).params[0], 0x00) == "10MS");
+    CHECK(paramText(effectInfo(EffectType::Eq).params[0], 0x80) == "+0.0DB");
+    for (EffectType t : kEffectTypes) {
+        const EffectInfo& info = effectInfo(t);
+        for (int p = 0; p < info.paramCount; ++p) {
+            for (int v = 0; v < 256; v += 17) {
+                CHECK(paramText(info.params[static_cast<std::size_t>(p)], static_cast<std::uint8_t>(v)).size() <= 8);
+            }
+        }
+    }
+}
+
+namespace {
+
+struct Rig {
+    engine::Document doc;
+    struct T : Transport {
+        std::vector<std::pair<int, int>> phrases;
+        void playSong(int) override {}
+        void playPhrase(int t, int p) override { phrases.emplace_back(t, p); }
+        void stop() override {}
+    } transport;
+    Telemetry telemetry;
+    ScreenContext ctx{doc, transport, telemetry};
+    AppShell shell;
+    Framebuffer fb;
+
+    Rig()
+    {
+        for (const EditOp& op : engine::starterProjectEdits(doc.song())) {
+            REQUIRE(doc.edit(op));
+        }
+        doc.clearHistory();
+    }
+    void act(ActionType t, Direction d = Direction::Up, int times = 1)
+    {
+        for (int i = 0; i < times; ++i) {
+            ActionList l;
+            l.push({t, d});
+            shell.update(l, 0, ctx);
+            shell.draw(fb, ctx);
+        }
+    }
+    const Rack& rack(int t) const { return doc.song().racks[static_cast<std::size_t>(t)]; }
+};
+
+long count(const Framebuffer& fb, Colour c)
+{
+    long n = 0;
+    for (std::uint8_t px : fb.pixels()) {
+        n += px == static_cast<std::uint8_t>(c) ? 1 : 0;
+    }
+    return n;
+}
+
+} // namespace
+
+TEST_CASE("rack screen: SELECT+Down from Phrase; add, change and empty effects; edit parameters")
+{
+    Rig r;
+    r.shell.setScreen(AppShell::Phrase);
+    r.act(ActionType::NavScreen, Direction::Down);
+    REQUIRE(r.shell.screen() == AppShell::Rack);
+    RackScreen& s = r.shell.rackScreen();
+    CHECK(s.track() == 0);
+
+    r.act(ActionType::Move, Direction::Down); // slot 1
+    r.act(ActionType::Move, Direction::Right); // empty: stays on the list
+    CHECK_FALSE(s.onParams());
+    r.act(ActionType::Confirm); // FILTER with defaults
+    CHECK(r.rack(0).slots[0] == defaultSlot(EffectType::Filter));
+    r.act(ActionType::ValueChange, Direction::Right); // DRIVE, defaults again
+    CHECK(r.rack(0).slots[0] == defaultSlot(EffectType::Drive));
+    r.act(ActionType::Undo);
+    CHECK(r.rack(0).slots[0] == defaultSlot(EffectType::Filter)); // one change, one undo step
+
+    r.act(ActionType::Move, Direction::Right);
+    REQUIRE(s.onParams());
+    r.act(ActionType::Move, Direction::Down); // CUTOFF
+    r.act(ActionType::ValueChange, Direction::Down);
+    CHECK(r.rack(0).slots[0].params[1] == 0xEF);
+    r.act(ActionType::Cut); // back to the default
+    CHECK(r.rack(0).slots[0].params[1] == 0xFF);
+    r.act(ActionType::Move, Direction::Down, 5); // only 3 parameters
+    CHECK(s.param() == 2);
+
+    r.act(ActionType::Move, Direction::Left);
+    r.act(ActionType::Cut); // empty the slot
+    CHECK(r.rack(0).slots[0].type == EffectType::None);
+    r.act(ActionType::Confirm); // the last effect chosen comes back (DRIVE, chosen before the undo)
+    CHECK(r.rack(0).slots[0].type == EffectType::Drive);
+
+    // The strip: its type never changes; its parameters edit like any other.
+    r.act(ActionType::Move, Direction::Up);
+    r.act(ActionType::ValueChange, Direction::Right);
+    CHECK(r.rack(0).strip == Rack::defaultStrip());
+    r.act(ActionType::Move, Direction::Right);
+    r.act(ActionType::ValueChange, Direction::Left);
+    CHECK(r.rack(0).strip.params[kStripVolume] == 0xBF);
+
+    r.act(ActionType::NextItem, Direction::Up, 2);
+    CHECK(s.track() == 2);
+    r.act(ActionType::PlayStop);
+    REQUIRE(r.transport.phrases.size() == 1);
+    CHECK(r.transport.phrases[0].first == 2);
+    r.act(ActionType::NavScreen, Direction::Up);
+    CHECK(r.shell.screen() == AppShell::Phrase);
+}
+
+TEST_CASE("rack screen: live values show beside stored ones when the FX column changed them")
+{
+    Rig r;
+    REQUIRE(r.doc.edit(setRackEffect(r.doc.song(), 0, 1, EffectType::Drive)));
+    r.shell.setScreen(AppShell::Phrase);
+    r.act(ActionType::NavScreen, Direction::Down);
+    r.act(ActionType::Move, Direction::Down);
+    r.act(ActionType::Move, Direction::Right);
+    r.telemetry.rack.valid = true;
+    r.telemetry.rack.values[0][1] = r.rack(0).slots[0].params;
+    r.shell.draw(r.fb, r.ctx);
+    const long same = count(r.fb, Colour::Play);
+    r.telemetry.rack.values[0][1][3] = 0x10; // the FX column moved OUTPUT
+    r.shell.draw(r.fb, r.ctx);
+    CHECK(count(r.fb, Colour::Play) > same);
+}

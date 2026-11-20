@@ -60,7 +60,7 @@ A held **A + D‑pad** run counts as one change for undo.
 ```
             PROJECT   FILE
    SONG  →  CHAIN  →  PHRASE  →  INSTRUMENT  →  TABLE
-            GROOVE
+            GROOVE    RACK
 ```
 
 **SELECT + Left/Right** moves along the middle row. Moving right *follows the cursor*: a song cell opens its chain, a chain step opens its phrase, and a phrase step opens its instrument. From the Instrument screen you reach the table the phrase step starts. **SELECT + Up/Down** reaches the screens above and below. The mini‑map at the bottom of the left panel shows where you are.
@@ -84,7 +84,7 @@ Every screen has a **decode line** at the bottom that explains the field under t
 - **NOT:** the note, `OFF` (release), or `---`.
 - **IN:** the instrument. `--` keeps the one already playing.
 - **VL:** volume `00`–`FF`. `--` leaves the volume alone.
-- **FX:** a rack parameter and its value. It is stored now; the effects themselves arrive in M3.
+- **FX:** sets one parameter of this track's rack (see §4b). The first digit is the slot (`0` = channel strip, `1`–`8` = effects), the second the parameter, the last two the value. For example, `1180` sets slot 1's parameter 1 to `80`. The value lasts until changed; every play starts from the rack's saved values. The decode line says what it means, for example `S1 FILTER CUTOFF 640HZ`.
 - **CMD:** a command (see §4).
 - **START** previews this phrase on its track.
 
@@ -121,6 +121,12 @@ Browse folders and WAV files.
 - A opens a folder or `../`, or **imports** the WAV under the cursor. B goes up one folder.
 - The import goes into the sample slot of the instrument under the Phrase cursor; L/R picks another instrument.
 - An empty instrument becomes a Sample instrument named after the file.
+
+### Rack (below Phrase)
+One track's rack: the **channel strip** (slot 0: volume, pan, sends, width) and **effect slots 1–8**, which process the sound in order before the strip.
+- **Left column (slots):** A on an empty slot adds the last effect used. A+Left/Right changes the effect, with every parameter back at its default. B+A empties the slot.
+- **Right column (parameters):** each parameter's value, what it means, and ▶ the live value when the FX column has changed it during playback. A±1 / ±16 edits it; B+A resets it to its default.
+- Left/Right moves between the columns, and L/R changes track. **START** previews the phrase you came from on this track.
 
 ---
 
@@ -163,6 +169,31 @@ Editing a CMD cell: A+Left/Right on the code steps through the codes in the orde
 Inside a **table**, `ZB x` jumps to row x of the table, `0C` and `0X` act on that tick, and `0Q` and `0Y` do nothing.
 
 The chance command repeats the same way every time a project plays: it uses the project's random seed.
+
+---
+
+## 4b. Effects
+
+Every parameter maps `00`–`FF` onto its own range and glides over 5 ms when it changes, so FX‑column moves never click. A parameter's number is its FX‑column address within the slot.
+
+<!-- effects:begin (checked against the code by a test: one row per effect, parameters in order) -->
+| Effect | Parameters |
+|---|---|
+| STRIP | 0 VOLUME · 1 PAN · 2 SEND A · 3 SEND B · 4 WIDTH |
+| FILTER | 0 MODE · 1 CUTOFF · 2 RESONANCE |
+| DRIVE | 0 GAIN · 1 TONE · 2 MIX · 3 OUTPUT |
+| CRUSH | 0 BITS · 1 RATE · 2 MIX |
+| EQ | 0 LOW · 1 MID · 2 MID FREQ · 3 HIGH |
+| COMP | 0 THRESHOLD · 1 RATIO · 2 ATTACK · 3 RELEASE · 4 MAKEUP |
+| CHORUS | 0 RATE · 1 DEPTH · 2 MIX · 3 FEEDBACK |
+| DELAY | 0 TIME · 1 FEEDBACK · 2 MIX · 3 TONE |
+<!-- effects:end -->
+
+- **FILTER:** low‑, high‑ or band‑pass, 20 Hz–20 kHz, resonance up to about +20 dB. Sweeping CUTOFF from the FX column is smooth.
+- **DRIVE:** soft distortion with a tone control. **CRUSH:** fewer bits and a lower sample rate.
+- **EQ:** a bass shelf at 200 Hz, a movable mid band and a treble shelf at 5 kHz, each ±15 dB (`80` = flat).
+- **COMP:** evens out levels. **CHORUS:** width and movement. **DELAY:** echoes from 10 to 500 ms, darker with each repeat.
+- Strip **PAN** `80` is centre. **SEND A/B** will feed the shared delay and reverb (M3.5).
 
 ---
 
@@ -232,7 +263,7 @@ A project is a folder: `slot-NN/project.trk` plus `samples/`. Projects live in y
 ## Not yet
 
 These are planned but not built yet:
-- rack effects for the FX column, and the Rack and Mixer screens (M3);
+- the send busses, master EQ and limiter, and the Mixer screen (M3.5);
 - drawn waves for the Wave instrument (M3.7) and MIDI out (M4);
 - an instrument table that every note starts;
 - auditioning a file before importing it;

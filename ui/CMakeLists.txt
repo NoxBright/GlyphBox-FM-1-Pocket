@@ -3,6 +3,7 @@
 add_library(tracker_ui STATIC
     src/command_text.cpp
     src/font.cpp
+    src/fx_text.cpp
     src/framebuffer.cpp
     src/input/input_log.cpp
     src/input/pad_grammar.cpp
@@ -14,6 +15,7 @@ add_library(tracker_ui STATIC
     src/screens/instrument_screen.cpp
     src/screens/phrase_screen.cpp
     src/screens/project_screen.cpp
+    src/screens/rack_screen.cpp
     src/screens/song_screen.cpp
     src/screens/table_screen.cpp
     src/shell/app_shell.cpp
