@@ -386,15 +386,15 @@ All of M1.1–M1.8 is merged and CI is green on both platforms. Two exit criteri
 2. Listen to `tests/audio/demo.wav` and `tests/audio/m2_demo.wav`.
 3. The M1 open items above still stand.
 
-### M3 — Sound · 2026-11-20 · **built; 2 of 3 exit criteria met, the third measured and awaiting a listen**
+### M3 — Sound · 2026-11-20 · **complete: all exit criteria met (measured and listened to)**
 
 **Exit criteria, with evidence**
 
 | Criterion | Status | Evidence |
 |---|---|---|
-| A demo song mixing chip and sample tracks, each with rack effects and sends, automated from the FX column | ✅ (made in code) | `mixDemoSong()` (`tests/audio/demo_song.hpp`): five chip tracks and three starter-kit sample tracks, rack effects on every track, both sends fed, a touched master, and FX-column automation of a filter cutoff, a send level and the delay bus feedback. It is written as a `.trk`, rendered by `tracker-render` and compared with `tests/audio/mix_demo.wav` (bit-exact on Windows; 16 LSB tolerance plus an RMS guard across compilers, decision 0030). **Not listened to**, and not made by hand with a controller |
+| A demo song mixing chip and sample tracks, each with rack effects and sends, automated from the FX column | ✅ (made in code) | `mixDemoSong()` (`tests/audio/demo_song.hpp`): five chip tracks and three starter-kit sample tracks, rack effects on every track, both sends fed, a touched master, and FX-column automation of a filter cutoff, a send level and the delay bus feedback. It is written as a `.trk`, rendered by `tracker-render` and compared with `tests/audio/mix_demo.wav` (bit-exact on Windows; 16 LSB tolerance plus an RMS guard across compilers, decision 0030). Listened to by the user on 2026-11-20: all good. Not made by hand with a controller |
 | Benchmark: stress song (8 tracks, all 8 slots busy) stays under the CPU budget | ✅ | `tracker_bench` (`tests/bench/bench_main.cpp`, CTest `benchmark`): the mix demo with **all 64 rack slots** busy (chorus and delay twice per rack), every track feeding both sends, master EQ, drive and limiter on, samples on the sinc resampler. It times `Engine::process` per 256-frame block at 48 kHz. A 60 s Release run on the development PC: **mean 6.5 %** of the block (budget 25 %), p99 10.2 %, worst block 23.7 %, no audio-thread allocations. Debug only reports (28.7 % mean). Enforced in optimised builds. Not yet measured on a "mid laptop" or on macOS |
-| No zipper noise on a full-range filter sweep (listening test + measured) | ⏳ measured; listening open | Measured: `test_effects.cpp` sweeps the cutoff 00 → FF in 16 jumps; the largest second difference is 0.0017 smoothed against 0.0093 stepped. In a whole song, `filterSweepSong()` (`tests/audio/filter_sweep.wav`) holds a saw through a resonant low-pass while the FX column moves the cutoff up and back over 64 steps. At the steps the second difference is no larger than mid-step (median 0.0017 both), so there are no clicks at the changes. **The listening half needs a person** |
+| No zipper noise on a full-range filter sweep (listening test + measured) | ✅ | Measured: `test_effects.cpp` sweeps the cutoff 00 → FF in 16 jumps; the largest second difference is 0.0017 smoothed against 0.0093 stepped. In a whole song, `filterSweepSong()` (`tests/audio/filter_sweep.wav`) holds a saw through a resonant low-pass while the FX column moves the cutoff up and back over 64 steps. At the steps the second difference is no larger than mid-step (median 0.0017 both), so there are no clicks at the changes. **Listened to by the user on 2026-11-20: clean** |
 
 **Shipped:**
 - **M3.1:** Pulse, Wave and Noise instruments, band-limited, and an ADSR envelope shared by every type (decision 0026).
@@ -432,7 +432,7 @@ All of M1.1–M1.8 is merged and CI is green on both platforms. Two exit criteri
 - **Added:** looping and ping-pong morphs; a held-A pen for drawing waves; free slice points; destructive sample tools (crop, fade) under the advanced sample editor; a local Clang build to stand in for macOS CI.
 
 **Open items (for the user)**
-1. Listen to `tests/audio/filter_sweep.wav` (the zipper test: any click or buzz at each step?) and `tests/audio/mix_demo.wav` (the M3 demo). Also `chip_demo.wav` and `rack_demo.wav`.
+1. ~~Listen to `filter_sweep.wav`, `mix_demo.wav`, `chip_demo.wav` and `rack_demo.wav`~~ — done 2026-11-20: all good.
 2. Play with the M3 screens on a controller: chip instruments, Rack, Mixer, Sample and Wave. Draw a wave, morph it, slice a loop.
 3. If possible, run `tracker_bench --seconds 60` (Release) on a mid-range laptop. The budget is set for one, and so far it has only been measured on the development PC.
 4. The M1 and M2 open items still stand: a song made by hand with the controller, and a soak on the real audio device.
