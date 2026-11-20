@@ -4,6 +4,7 @@ add_executable(tracker_unit_tests
     unit/test_chip.cpp
     unit/test_commands.cpp
     unit/test_edit.cpp
+    unit/test_effects.cpp
     unit/test_engine.cpp
     unit/test_framebuffer.cpp
     unit/test_input_log.cpp
@@ -86,6 +87,15 @@ add_test(NAME golden_audio_chip
 set_tests_properties(golden_audio_chip_fixture PROPERTIES FIXTURES_SETUP chip_trk)
 set_tests_properties(golden_audio_chip_render PROPERTIES FIXTURES_REQUIRED chip_trk FIXTURES_SETUP chip_wav)
 set_tests_properties(golden_audio_chip PROPERTIES FIXTURES_REQUIRED chip_wav)
+# The M3.3 fixture: every v1 effect on the chip song, the bass filter swept by the FX column.
+add_test(NAME golden_audio_rack_fixture COMMAND tracker_golden_audio --write-rack-demo ${TRACKER_AUDIO_OUT}/rack_demo.trk)
+add_test(NAME golden_audio_rack_render
+         COMMAND tracker_render ${TRACKER_AUDIO_OUT}/rack_demo.trk ${TRACKER_AUDIO_OUT}/rack_demo.wav --seconds 3)
+add_test(NAME golden_audio_rack
+         COMMAND tracker_golden_audio --compare ${CMAKE_CURRENT_SOURCE_DIR}/audio/rack_demo.wav ${TRACKER_AUDIO_OUT}/rack_demo.wav)
+set_tests_properties(golden_audio_rack_fixture PROPERTIES FIXTURES_SETUP rack_trk)
+set_tests_properties(golden_audio_rack_render PROPERTIES FIXTURES_REQUIRED rack_trk FIXTURES_SETUP rack_wav)
+set_tests_properties(golden_audio_rack PROPERTIES FIXTURES_REQUIRED rack_wav)
 # tracker-render reads imported samples from the project's samples/ folder (M2.7).
 add_test(NAME render_samples_fixture
          COMMAND tracker_golden_audio --write-sample-project ${TRACKER_AUDIO_OUT}/sample_project)

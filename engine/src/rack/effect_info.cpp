@@ -1,6 +1,7 @@
 #include "tracker/engine/rack/effect_info.hpp"
 
 #include "tracker/engine/rack/drive.hpp"
+#include "tracker/engine/rack/effects.hpp"
 
 #include <cmath>
 
@@ -131,8 +132,14 @@ model::RackSlot defaultSlot(EffectType type) noexcept
 std::unique_ptr<Effect> createEffect(EffectType type)
 {
     switch (type) {
+    case EffectType::Filter: return std::make_unique<Filter>();
     case EffectType::Drive: return std::make_unique<Drive>();
-    default: return nullptr; // the other effects arrive in M3.3
+    case EffectType::BitCrush: return std::make_unique<BitCrush>();
+    case EffectType::Eq: return std::make_unique<Eq>();
+    case EffectType::Compressor: return std::make_unique<Compressor>();
+    case EffectType::Chorus: return std::make_unique<Chorus>();
+    case EffectType::Delay: return std::make_unique<Delay>();
+    default: return nullptr;
     }
 }
 

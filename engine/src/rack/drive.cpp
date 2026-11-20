@@ -62,7 +62,7 @@ void Drive::process(float* stereo, int frames) noexcept
             const float dry = stereo[2 * i + c];
             const float shaped = std::tanh(dry * gain);
             lowpass_[static_cast<std::size_t>(c)] += coef * (shaped - lowpass_[static_cast<std::size_t>(c)]);
-            stereo[2 * i + c] = (dry + (lowpass_[static_cast<std::size_t>(c)] - dry) * mix) * out;
+            stereo[2 * i + c] = (dry * (1.0f - mix) + lowpass_[static_cast<std::size_t>(c)] * mix) * out;
         }
     }
 }

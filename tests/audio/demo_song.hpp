@@ -9,6 +9,7 @@
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/model/song.hpp"
 #include "tracker/engine/sample/starter_kit.hpp"
+#include "tracker/engine/rack/effect_info.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
 
 #include <memory>
@@ -193,6 +194,42 @@ inline std::unique_ptr<engine::model::Song> chipDemoSong()
         put(setSongCell(*s, 0, c, static_cast<std::uint8_t>(c)));
     }
     put(setTempo(*s, 140));
+    return s;
+}
+
+// The M3.3 fixture: the chip song with rack effects on every track, and the
+// bass filter swept from the FX column. Reference: tests/audio/rack_demo.wav.
+inline std::unique_ptr<engine::model::Song> rackDemoSong()
+{
+    using namespace engine::model;
+    auto s = chipDemoSong();
+    auto put = [&](const EditOp& op) { apply(*s, op); };
+    auto slot = [&](int track, int slot, EffectType type, std::initializer_list<std::pair<int, int>> params) {
+        RackSlot rs = engine::defaultSlot(type);
+        for (const auto& [i, v] : params) {
+            rs.params[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(v);
+        }
+        put(setRackEffect(*s, track, slot, type));
+        for (int i = 0; i < kRackParams; ++i) {
+            put(setRackParam(*s, track, slot, i, rs.params[static_cast<std::size_t>(i)]));
+        }
+    };
+    slot(0, 1, EffectType::Delay, {{0, 0xB0}, {1, 0x70}, {2, 0x60}}); // lead: echo
+    slot(0, 2, EffectType::Chorus, {{1, 0xA0}, {2, 0x60}});
+    slot(1, 1, EffectType::Filter, {{1, 0x40}, {2, 0x60}});            // bass: resonant low-pass ...
+    slot(1, 2, EffectType::Drive, {{0, 0x80}, {3, 0x80}});             // ... into drive
+    slot(2, 1, EffectType::BitCrush, {{0, 0x50}, {1, 0xC0}});          // hats: 6 bits
+    slot(3, 1, EffectType::Compressor, {{0, 0x90}, {4, 0x18}});        // snare: squash and lift
+    slot(3, 2, EffectType::Eq, {{3, 0xC0}});
+    slot(4, 1, EffectType::Eq, {{0, 0x30}, {1, 0xA0}});                // pad: thinner, mid lift
+    // The bass sweeps its cutoff up and back down from the FX column (slot 1, parameter 1).
+    for (int i = 0; i < 16; ++i) {
+        PhraseStep step = s->phrases[1].steps[static_cast<std::size_t>(i)];
+        step.fxAddress = fxAddress(1, 1);
+        step.fxValue = static_cast<std::uint8_t>(i < 8 ? 0x40 + i * 0x14 : 0x40 + (15 - i) * 0x14);
+        put(setPhraseStep(*s, 1, i, step));
+    }
+    put(setRackParam(*s, 0, 0, kStripSendA, 0x00)); // the strip stays at its defaults
     return s;
 }
 

@@ -3,6 +3,7 @@
 //   tracker_golden_audio --write-demo OUT.trk     writes the fixture song
 //   tracker_golden_audio --write-m2-demo OUT.trk  writes the M2 fixture (commands, table, swing)
 //   tracker_golden_audio --write-chip-demo OUT.trk writes the M3.1 fixture (Pulse, Wave, Noise)
+//   tracker_golden_audio --write-rack-demo OUT.trk writes the M3.3 fixture (rack effects, FX sweep)
 //   tracker_golden_audio --compare REF.wav ACTUAL.wav
 //   tracker_golden_audio --write-sample-project DIR   project.trk + samples/tone.wav
 //   tracker_golden_audio --expect-sound FILE.wav      fails if FILE.wav is silent
@@ -68,7 +69,10 @@ bool load(const char* path, std::vector<std::uint8_t>& bytes, std::shared_ptr<co
 int writeDemo(const char* path, int which)
 {
     const std::vector<std::uint8_t> file = tracker::engine::io::encodeProject(
-        which == 2 ? *tracker::test::chipDemoSong() : which == 1 ? *tracker::test::m2DemoSong() : *tracker::test::demoSong());
+        which == 3   ? *tracker::test::rackDemoSong()
+        : which == 2 ? *tracker::test::chipDemoSong()
+        : which == 1 ? *tracker::test::m2DemoSong()
+                     : *tracker::test::demoSong());
     std::string error;
     if (!tracker::platform::writeFileAtomic(path, file, error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
@@ -194,6 +198,9 @@ int main(int argc, char** argv)
     }
     if (argc == 3 && std::strcmp(argv[1], "--write-chip-demo") == 0) {
         return writeDemo(argv[2], 2);
+    }
+    if (argc == 3 && std::strcmp(argv[1], "--write-rack-demo") == 0) {
+        return writeDemo(argv[2], 3);
     }
     if (argc == 4 && std::strcmp(argv[1], "--compare") == 0) {
         return compare(argv[2], argv[3]);

@@ -15,6 +15,7 @@ add_library(tracker_engine STATIC
     src/sample/starter_kit.cpp
     src/rack/drive.cpp
     src/rack/effect_info.cpp
+    src/rack/effects.cpp
     src/rack/rack_host.cpp
     src/sequencer.cpp
     src/synth/chip_params.cpp

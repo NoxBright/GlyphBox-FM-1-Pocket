@@ -1,0 +1,418 @@
+#include "tracker/engine/rack/effects.hpp"
+
+#include "tracker/engine/rack/effect_info.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace tracker::engine {
+
+namespace {
+
+constexpr float kPi = 3.14159265f;
+constexpr float kTwoPi = 6.2831853f;
+constexpr int kMaxRate = 192000;
+
+float value(model::EffectType t, int index, std::uint8_t v) noexcept
+{
+    return paramValue(effectInfo(t).params[static_cast<std::size_t>(index)], v);
+}
+
+void apply(Smoothed& s, float v, bool snap) noexcept { snap ? s.snap(v) : s.set(v); }
+
+float onePole(float hz, int rate) noexcept
+{
+    return 1.0f - std::exp(-kTwoPi * std::min(hz, 0.45f * static_cast<float>(rate)) / static_cast<float>(rate));
+}
+
+} // namespace
+
+// --- Filter --------------------------------------------------------------------------
+
+void Filter::reset(int rate, const std::uint8_t* params) noexcept
+{
+    rate_ = std::max(1, rate);
+    octaves_.setRate(rate_);
+    resonance_.setRate(rate_);
+    ic1_ = {};
+    ic2_ = {};
+    for (int i = 0; i < 3; ++i) {
+        setParam(i, params[i], true);
+    }
+}
+
+void Filter::setParam(int index, std::uint8_t v, bool snap) noexcept
+{
+    const float x = value(model::EffectType::Filter, index, v);
+    switch (index) {
+    case 0: mode_ = static_cast<int>(x); break;
+    case 1: apply(octaves_, std::log2(x), snap); break;
+    case 2: apply(resonance_, x / 100.0f, snap); break;
+    default: break;
+    }
+}
+
+void Filter::process(float* stereo, int frames) noexcept
+{
+    const float nyquistSafe = 0.45f * static_cast<float>(rate_);
+    for (int i = 0; i < frames; ++i) {
+        const float hz = std::min(std::exp2(octaves_.next()), nyquistSafe);
+        const float k = 2.0f - 1.9f * resonance_.next(); // damping: 2 (none) .. 0.1 (+20 dB peak)
+        const float g = std::tan(kPi * hz / static_cast<float>(rate_));
+        const float a1 = 1.0f / (1.0f + g * (g + k));
+        const float a2 = g * a1;
+        const float a3 = g * a2;
+        for (int c = 0; c < 2; ++c) {
+            const float x = stereo[2 * i + c];
+            float& s1 = ic1_[static_cast<std::size_t>(c)];
+            float& s2 = ic2_[static_cast<std::size_t>(c)];
+            const float v3 = x - s2;
+            const float v1 = a1 * s1 + a2 * v3;
+            const float v2 = s2 + a2 * s1 + a3 * v3;
+            s1 = 2.0f * v1 - s1;
+            s2 = 2.0f * v2 - s2;
+            stereo[2 * i + c] = mode_ == 0 ? v2 : mode_ == 1 ? x - k * v1 - v2 : k * v1; // low, high, band
+        }
+    }
+}
+
+// --- Bit crush ---------------------------------------------------------------------------
+
+void BitCrush::reset(int rate, const std::uint8_t* params) noexcept
+{
+    rate_ = std::max(1, rate);
+    holdHz_.setRate(rate_);
+    mix_.setRate(rate_);
+    phase_ = 1.0;
+    held_ = {};
+    for (int i = 0; i < 3; ++i) {
+        setParam(i, params[i], true);
+    }
+}
+
+void BitCrush::setParam(int index, std::uint8_t v, bool snap) noexcept
+{
+    const float x = value(model::EffectType::BitCrush, index, v);
+    switch (index) {
+    case 0: bits_ = std::clamp(static_cast<int>(x), 1, 16); break; // steps on purpose: no glide
+    case 1: apply(holdHz_, x, snap); break;
+    case 2: apply(mix_, x / 100.0f, snap); break;
+    default: break;
+    }
+}
+
+void BitCrush::process(float* stereo, int frames) noexcept
+{
+    const float half = static_cast<float>(1 << (bits_ - 1));
+    for (int i = 0; i < frames; ++i) {
+        const float mix = mix_.next();
+        phase_ += static_cast<double>(holdHz_.next()) / rate_;
+        const bool take = phase_ >= 1.0;
+        if (take) {
+            phase_ -= std::floor(phase_);
+        }
+        for (int c = 0; c < 2; ++c) {
+            const float dry = stereo[2 * i + c];
+            if (take) {
+                held_[static_cast<std::size_t>(c)] = dry;
+            }
+            const float wet = std::round(held_[static_cast<std::size_t>(c)] * half) / half;
+            stereo[2 * i + c] = dry * (1.0f - mix) + wet * mix; // exact at 0 % and 100 %
+        }
+    }
+}
+
+// --- EQ -----------------------------------------------------------------------------------
+
+float Eq::Biquad::run(float x, int c) noexcept
+{
+    const auto ch = static_cast<std::size_t>(c);
+    const float y = b0 * x + z1[ch];
+    z1[ch] = b1 * x - a1 * y + z2[ch];
+    z2[ch] = b2 * x - a2 * y;
+    return y;
+}
+
+void Eq::design() noexcept
+{
+    // Robert Bristow-Johnson's cookbook: low shelf 200 Hz, peak (Q 0.9), high shelf 5 kHz.
+    const float r = static_cast<float>(rate_);
+    auto shelf = [&](Biquad& q, float hz, float db, bool high) {
+        const float A = std::pow(10.0f, db / 40.0f);
+        const float w = kTwoPi * std::min(hz, 0.45f * r) / r;
+        const float cw = std::cos(w);
+        const float alpha = std::sin(w) / 2.0f * std::sqrt(2.0f); // S = 1
+        const float sa = 2.0f * std::sqrt(A) * alpha;
+        const float s = high ? -1.0f : 1.0f;
+        const float b0 = A * ((A + 1) - s * (A - 1) * cw + sa);
+        const float b1 = s * 2 * A * ((A - 1) - s * (A + 1) * cw);
+        const float b2 = A * ((A + 1) - s * (A - 1) * cw - sa);
+        const float a0 = (A + 1) + s * (A - 1) * cw + sa;
+        const float a1 = -s * 2 * ((A - 1) + s * (A + 1) * cw);
+        const float a2 = (A + 1) + s * (A - 1) * cw - sa;
+        q.b0 = b0 / a0;
+        q.b1 = b1 / a0;
+        q.b2 = b2 / a0;
+        q.a1 = a1 / a0;
+        q.a2 = a2 / a0;
+    };
+    shelf(bands_[0], 200.0f, low_.value(), false);
+    {
+        Biquad& q = bands_[1];
+        const float A = std::pow(10.0f, mid_.value() / 40.0f);
+        const float w = kTwoPi * std::min(std::exp2(midOctaves_.value()), 0.45f * r) / r;
+        const float alpha = std::sin(w) / (2.0f * 0.9f);
+        const float a0 = 1 + alpha / A;
+        q.b0 = (1 + alpha * A) / a0;
+        q.b1 = -2 * std::cos(w) / a0;
+        q.b2 = (1 - alpha * A) / a0;
+        q.a1 = q.b1;
+        q.a2 = (1 - alpha / A) / a0;
+    }
+    shelf(bands_[2], 5000.0f, high_.value(), true);
+}
+
+void Eq::reset(int rate, const std::uint8_t* params) noexcept
+{
+    rate_ = std::max(1, rate);
+    for (Smoothed* s : {&low_, &mid_, &midOctaves_, &high_}) {
+        s->setRate(rate_);
+    }
+    for (Biquad& b : bands_) {
+        b.z1 = {};
+        b.z2 = {};
+    }
+    for (int i = 0; i < 4; ++i) {
+        setParam(i, params[i], true);
+    }
+    design();
+}
+
+void Eq::setParam(int index, std::uint8_t v, bool snap) noexcept
+{
+    const float x = value(model::EffectType::Eq, index, v);
+    switch (index) {
+    case 0: apply(low_, x, snap); break;
+    case 1: apply(mid_, x, snap); break;
+    case 2: apply(midOctaves_, std::log2(x), snap); break;
+    case 3: apply(high_, x, snap); break;
+    default: break;
+    }
+    if (snap) {
+        design();
+    }
+}
+
+void Eq::process(float* stereo, int frames) noexcept
+{
+    for (int i = 0; i < frames; ++i) {
+        bool moving = false;
+        for (Smoothed* s : {&low_, &mid_, &midOctaves_, &high_}) {
+            moving = (s->value() != s->target()) || moving;
+            s->next();
+        }
+        if (moving && (i & 7) == 0) {
+            design(); // follow the glides every 8 frames
+        }
+        for (int c = 0; c < 2; ++c) {
+            float x = stereo[2 * i + c];
+            for (Biquad& b : bands_) {
+                x = b.run(x, c);
+            }
+            stereo[2 * i + c] = x;
+        }
+    }
+}
+
+// --- Compressor -------------------------------------------------------------------------
+
+void Compressor::reset(int rate, const std::uint8_t* params) noexcept
+{
+    rate_ = std::max(1, rate);
+    threshold_.setRate(rate_);
+    ratio_.setRate(rate_);
+    makeup_.setRate(rate_);
+    envelopeDb_ = -120.0f;
+    reduction_ = 0.0f;
+    for (int i = 0; i < 5; ++i) {
+        setParam(i, params[i], true);
+    }
+}
+
+void Compressor::setParam(int index, std::uint8_t v, bool snap) noexcept
+{
+    const float x = value(model::EffectType::Compressor, index, v);
+    const auto coef = [&](float ms) { return std::exp(-1.0f / std::max(1.0f, ms * 0.001f * static_cast<float>(rate_))); };
+    switch (index) {
+    case 0: apply(threshold_, x, snap); break;
+    case 1: apply(ratio_, x, snap); break;
+    case 2: attackCoef_ = coef(x); break;
+    case 3: releaseCoef_ = coef(x); break;
+    case 4: apply(makeup_, x, snap); break;
+    default: break;
+    }
+}
+
+void Compressor::process(float* stereo, int frames) noexcept
+{
+    constexpr float kKnee = 6.0f;
+    for (int i = 0; i < frames; ++i) {
+        const float threshold = threshold_.next();
+        const float ratio = ratio_.next();
+        const float makeup = makeup_.next();
+        const float peak = std::max(std::fabs(stereo[2 * i]), std::fabs(stereo[2 * i + 1]));
+        const float level = 20.0f * std::log10(std::max(peak, 1e-6f));
+        const float c = level > envelopeDb_ ? attackCoef_ : releaseCoef_;
+        envelopeDb_ = c * envelopeDb_ + (1.0f - c) * level;
+        const float over = envelopeDb_ - threshold;
+        const float slope = 1.0f / ratio - 1.0f;
+        float gr = 0.0f;
+        if (2.0f * over > kKnee) {
+            gr = slope * over;
+        } else if (2.0f * over > -kKnee) {
+            const float t = over + kKnee / 2.0f;
+            gr = slope * t * t / (2.0f * kKnee);
+        }
+        reduction_ = -gr;
+        const float g = std::pow(10.0f, (gr + makeup) / 20.0f);
+        stereo[2 * i] *= g;
+        stereo[2 * i + 1] *= g;
+    }
+}
+
+// --- Delay line ---------------------------------------------------------------------------
+
+DelayLine::DelayLine(std::size_t frames) : data_(frames * 2, 0.0f), size_(frames) {}
+
+void DelayLine::clear() noexcept
+{
+    std::fill(data_.begin(), data_.end(), 0.0f);
+    pos_ = 0;
+}
+
+void DelayLine::write(float l, float r) noexcept
+{
+    data_[pos_ * 2] = l;
+    data_[pos_ * 2 + 1] = r;
+    pos_ = (pos_ + 1) % size_;
+}
+
+float DelayLine::read(int channel, float delay) const noexcept
+{
+    delay = std::clamp(delay, 1.0f, static_cast<float>(size_ - 2));
+    const auto k = static_cast<std::size_t>(delay);
+    const float f = delay - static_cast<float>(k);
+    // k frames ago (k = 1: the last frame written) and the one before it.
+    const std::size_t i0 = (pos_ + size_ - k) % size_;
+    const std::size_t i1 = (pos_ + size_ - k - 1) % size_;
+    const float a = data_[i0 * 2 + static_cast<std::size_t>(channel)];
+    const float b = data_[i1 * 2 + static_cast<std::size_t>(channel)];
+    return a + (b - a) * f;
+}
+
+// --- Chorus -------------------------------------------------------------------------------
+
+Chorus::Chorus() : line_(static_cast<std::size_t>(kMaxRate / 20 + 8)) {}
+
+void Chorus::reset(int rate, const std::uint8_t* params) noexcept
+{
+    rate_ = std::max(1, rate);
+    for (Smoothed* s : {&rateHz_, &depth_, &mix_, &feedback_}) {
+        s->setRate(rate_);
+    }
+    lfo_ = 0.0;
+    line_.clear();
+    for (int i = 0; i < 4; ++i) {
+        setParam(i, params[i], true);
+    }
+}
+
+void Chorus::setParam(int index, std::uint8_t v, bool snap) noexcept
+{
+    const float x = value(model::EffectType::Chorus, index, v);
+    switch (index) {
+    case 0: apply(rateHz_, x, snap); break;
+    case 1: apply(depth_, x / 100.0f, snap); break;
+    case 2: apply(mix_, x / 100.0f, snap); break;
+    case 3: apply(feedback_, x / 100.0f, snap); break;
+    default: break;
+    }
+}
+
+void Chorus::process(float* stereo, int frames) noexcept
+{
+    const float msToFrames = static_cast<float>(rate_) / 1000.0f;
+    for (int i = 0; i < frames; ++i) {
+        const float depth = depth_.next();
+        const float mix = mix_.next();
+        const float fb = feedback_.next();
+        lfo_ += static_cast<double>(rateHz_.next()) / rate_;
+        lfo_ -= std::floor(lfo_);
+        const float sweep[2] = {std::sin(kTwoPi * static_cast<float>(lfo_)),
+                                std::sin(kTwoPi * static_cast<float>(lfo_ + 0.25))};
+        float wet[2];
+        for (int c = 0; c < 2; ++c) {
+            wet[c] = line_.read(c, (15.0f + 7.0f * depth * sweep[c]) * msToFrames);
+        }
+        line_.write(stereo[2 * i] + fb * wet[0], stereo[2 * i + 1] + fb * wet[1]);
+        for (int c = 0; c < 2; ++c) {
+            const float dry = stereo[2 * i + c];
+            stereo[2 * i + c] = dry * (1.0f - mix) + wet[c] * mix;
+        }
+    }
+}
+
+// --- Delay --------------------------------------------------------------------------------
+
+Delay::Delay() : line_(static_cast<std::size_t>(kMaxRate / 2 + 8)) {}
+
+void Delay::reset(int rate, const std::uint8_t* params) noexcept
+{
+    rate_ = std::max(1, rate);
+    for (Smoothed* s : {&timeMs_, &feedback_, &mix_, &toneHz_}) {
+        s->setRate(rate_);
+    }
+    lowpass_ = {};
+    line_.clear();
+    for (int i = 0; i < 4; ++i) {
+        setParam(i, params[i], true);
+    }
+}
+
+void Delay::setParam(int index, std::uint8_t v, bool snap) noexcept
+{
+    const float x = value(model::EffectType::Delay, index, v);
+    switch (index) {
+    case 0: apply(timeMs_, x, snap); break;
+    case 1: apply(feedback_, x / 100.0f, snap); break;
+    case 2: apply(mix_, x / 100.0f, snap); break;
+    case 3: apply(toneHz_, x, snap); break;
+    default: break;
+    }
+}
+
+void Delay::process(float* stereo, int frames) noexcept
+{
+    const float msToFrames = static_cast<float>(rate_) / 1000.0f;
+    float coef = onePole(toneHz_.value(), rate_);
+    for (int i = 0; i < frames; ++i) {
+        const float d = timeMs_.next() * msToFrames;
+        const float fb = feedback_.next();
+        const float mix = mix_.next();
+        toneHz_.next();
+        if ((i & 31) == 0) {
+            coef = onePole(toneHz_.value(), rate_);
+        }
+        float wet[2];
+        for (int c = 0; c < 2; ++c) {
+            wet[c] = line_.read(c, d);
+            lowpass_[static_cast<std::size_t>(c)] += coef * (wet[c] - lowpass_[static_cast<std::size_t>(c)]);
+        }
+        line_.write(stereo[2 * i] + fb * lowpass_[0], stereo[2 * i + 1] + fb * lowpass_[1]);
+        stereo[2 * i] += wet[0] * mix;
+        stereo[2 * i + 1] += wet[1] * mix;
+    }
+}
+
+} // namespace tracker::engine

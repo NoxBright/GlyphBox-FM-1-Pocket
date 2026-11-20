@@ -31,3 +31,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0025](0025-file-screen-and-sample-import.md) | File screen and sample import | accepted |
 | [0026](0026-chip-instruments-and-envelope.md) | Chip instruments and the shared envelope | accepted |
 | [0027](0027-rack-framework.md) | Rack framework | accepted |
+| [0028](0028-v1-effects.md) | The v1 rack effects | accepted |

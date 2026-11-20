@@ -1,0 +1,140 @@
+#pragma once
+
+// The v1 rack effects besides Drive (M3.3, decision 0028). Parameters and
+// ranges: effect_info.cpp. Every parameter glides over 5 ms (frequencies in
+// octaves, so sweeps move evenly to the ear). Buffers are allocated in the
+// constructor (UI thread) for rates up to 192 kHz; reset() only clears them.
+
+#include "tracker/engine/rack/effect.hpp"
+
+#include <array>
+#include <vector>
+
+namespace tracker::engine {
+
+// 0 MODE low/high/band  1 CUTOFF 20 Hz-20 kHz  2 RESONANCE 0-100 %
+// Topology-preserving state-variable filter (Zavalishin): stable and
+// click-free while its cutoff moves.
+class Filter final : public Effect {
+public:
+    model::EffectType type() const noexcept override { return model::EffectType::Filter; }
+    void reset(int rate, const std::uint8_t* params) noexcept override;
+    void setParam(int index, std::uint8_t value, bool snap) noexcept override;
+    void process(float* stereo, int frames) noexcept override;
+
+private:
+    int rate_ = 48000;
+    int mode_ = 0;
+    Smoothed octaves_; // log2(cutoff Hz)
+    Smoothed resonance_;
+    std::array<float, 2> ic1_{};
+    std::array<float, 2> ic2_{};
+};
+
+// 0 BITS 1-16  1 RATE 300 Hz-48 kHz (sample and hold)  2 MIX
+class BitCrush final : public Effect {
+public:
+    model::EffectType type() const noexcept override { return model::EffectType::BitCrush; }
+    void reset(int rate, const std::uint8_t* params) noexcept override;
+    void setParam(int index, std::uint8_t value, bool snap) noexcept override;
+    void process(float* stereo, int frames) noexcept override;
+
+private:
+    int rate_ = 48000;
+    int bits_ = 16;
+    Smoothed holdHz_;
+    Smoothed mix_;
+    double phase_ = 1.0;
+    std::array<float, 2> held_{};
+};
+
+// 0 LOW +-15 dB (shelf at 200 Hz)  1 MID +-15 dB  2 MID FREQ 200 Hz-5 kHz  3 HIGH +-15 dB (shelf at 5 kHz)
+class Eq final : public Effect {
+public:
+    model::EffectType type() const noexcept override { return model::EffectType::Eq; }
+    void reset(int rate, const std::uint8_t* params) noexcept override;
+    void setParam(int index, std::uint8_t value, bool snap) noexcept override;
+    void process(float* stereo, int frames) noexcept override;
+
+private:
+    struct Biquad {
+        float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
+        std::array<float, 2> z1{}, z2{};
+        float run(float x, int c) noexcept;
+    };
+    void design() noexcept;
+    int rate_ = 48000;
+    Smoothed low_, mid_, midOctaves_, high_; // dB, dB, log2 Hz, dB
+    std::array<Biquad, 3> bands_{};
+};
+
+// 0 THRESHOLD -48-0 dB  1 RATIO 1-20  2 ATTACK 0.1-100 ms  3 RELEASE 10-1000 ms  4 MAKEUP 0-24 dB
+// Stereo-linked peak compressor with a 6 dB soft knee.
+class Compressor final : public Effect {
+public:
+    model::EffectType type() const noexcept override { return model::EffectType::Compressor; }
+    void reset(int rate, const std::uint8_t* params) noexcept override;
+    void setParam(int index, std::uint8_t value, bool snap) noexcept override;
+    void process(float* stereo, int frames) noexcept override;
+
+    float gainReductionDb() const noexcept { return reduction_; }
+
+private:
+    int rate_ = 48000;
+    Smoothed threshold_, ratio_, makeup_;
+    float attackCoef_ = 0.0f;
+    float releaseCoef_ = 0.0f;
+    float envelopeDb_ = -120.0f;
+    float reduction_ = 0.0f;
+};
+
+// Delay line shared by Chorus and Delay: interpolated reads, fixed capacity.
+class DelayLine {
+public:
+    explicit DelayLine(std::size_t frames);
+    void clear() noexcept;
+    void write(float l, float r) noexcept;
+    // Linear interpolation `delay` frames back (1 .. capacity - 2).
+    float read(int channel, float delay) const noexcept;
+    std::size_t capacity() const noexcept { return size_; }
+
+private:
+    std::vector<float> data_; // interleaved
+    std::size_t size_;
+    std::size_t pos_ = 0;
+};
+
+// 0 RATE 0.05-5 Hz  1 DEPTH  2 MIX  3 FEEDBACK 0-90 %
+// A 15 ms delay swept by +-7 ms (scaled by DEPTH); left and right LFOs 90 degrees apart.
+class Chorus final : public Effect {
+public:
+    Chorus();
+    model::EffectType type() const noexcept override { return model::EffectType::Chorus; }
+    void reset(int rate, const std::uint8_t* params) noexcept override;
+    void setParam(int index, std::uint8_t value, bool snap) noexcept override;
+    void process(float* stereo, int frames) noexcept override;
+
+private:
+    int rate_ = 48000;
+    Smoothed rateHz_, depth_, mix_, feedback_;
+    double lfo_ = 0.0;
+    DelayLine line_;
+};
+
+// 0 TIME 10-500 ms  1 FEEDBACK 0-95 %  2 MIX  3 TONE 500 Hz-20 kHz (low-pass in the loop)
+class Delay final : public Effect {
+public:
+    Delay();
+    model::EffectType type() const noexcept override { return model::EffectType::Delay; }
+    void reset(int rate, const std::uint8_t* params) noexcept override;
+    void setParam(int index, std::uint8_t value, bool snap) noexcept override;
+    void process(float* stereo, int frames) noexcept override;
+
+private:
+    int rate_ = 48000;
+    Smoothed timeMs_, feedback_, mix_, toneHz_;
+    std::array<float, 2> lowpass_{};
+    DelayLine line_;
+};
+
+} // namespace tracker::engine
