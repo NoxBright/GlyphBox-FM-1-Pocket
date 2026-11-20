@@ -5,6 +5,7 @@
 #include "tracker/engine/rack/rack_host.hpp"
 #include "tracker/engine/sample/sample_library.hpp"
 #include "tracker/engine/sample/starter_kit.hpp"
+#include "tracker/engine/synth/drawn_waves.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -50,6 +51,8 @@ RenderResult renderSong(const model::Song& song, const SampleBank& samples, int 
     } while (doc.pending() > 0);
     RackHost racks(engine.get()); // effects for the song's rack slots, swapped in before the first note
     racks.sync(doc.song());
+    WaveHost waves(engine.get()); // tables for the song's drawn waves
+    waves.sync(doc.song());
     engine->process(nullptr, 0);
     engine->post({Command::Type::Play, static_cast<float>(startRow)});
 

@@ -26,6 +26,7 @@
 #include "tracker/engine/rack/rack_host.hpp"
 #include "tracker/engine/realtime.hpp"
 #include "tracker/engine/sample/sample_library.hpp"
+#include "tracker/engine/synth/drawn_waves.hpp"
 #include "tracker/engine/version.hpp"
 #include "tracker/platform/audio.hpp"
 #include "tracker/platform/input.hpp"
@@ -286,6 +287,7 @@ int main(int argc, char** argv)
     engine::SampleLibrary library(engine.get());
     engine::Document doc(engine.get());
     engine::RackHost racks(engine.get()); // rack effects: built here, swapped into the engine
+    engine::WaveHost waves(engine.get()); // drawn-wave tables, the same way
 
     // Projects live in numbered slot folders; start with a new project (the
     // starter kit in slots 00-04, instruments 00-04 playing it).
@@ -419,6 +421,8 @@ int main(int argc, char** argv)
             session.sync();    // sample audio follows the slot names (imports, undo)
             racks.sync(doc.song()); // rack effects follow the slot types
             racks.collect();
+            waves.sync(doc.song()); // drawn-wave tables follow the waves' points
+            waves.collect();
             doc.flush();       // send this frame's edits to the engine
             library.collect(); // free samples the engine handed back
             shell.draw(fb, ctx);

@@ -213,13 +213,17 @@ Screens are arranged on a 2D grid; SELECT+D‑pad moves between neighbours.
 
 **Starter kit (M1.6a, decision 0016).** Every new project gets five sounds generated in code (`engine/sample/starter_kit.*`): KICK, SNARE, HAT, BASS (loops, root C‑3) and LEAD (loops, root C‑4) in sample slots 00–04, with Sample instruments 00–04 playing them. The looping tones are whole numbers of waveform cycles long, so their loops are seamless. Slots are named `KIT:<NAME>`; save/load (M1.7) regenerates them from the name instead of storing audio.
 
+**Sample and Wave screens — as built (M3.7, decision 0032).** SELECT+Down from Instrument opens the editor for the instrument's type; the mini‑map shows `S` or `W` under `I`.
+- **Sample:** a waveform zooming 1x–256x around the point being edited (region, loop start and slice lines marked; a bar shows where the view sits), with START, END, LOOP, LOOP ST, REVERSE, NORMALISE, SLICES (0 or 2–64 equal slices; the root plays slice 0, each semitone up the next) and ZOOM. A+Left/Right moves a point one pixel at the current zoom. Nothing writes the sample file: every setting is an undoable instrument byte. L/R instrument.
+- **Wave:** the 16 drawn waves a Wave instrument picks as DRAWN 0–F. WAVE, FRAME, FRAMES (1–16); TOOL (A applies a built‑in shape, FLAT, NOISE, INVERT, MIRROR, SMOOTH, DOUBLE or COPY PREV to the frame) and TWEEN (A blends the frames between first and last); a 64‑point graph (A±1/±16, B+A zero) and a strip of the frames. L/R frame. Edits reach held notes at once.
+
 **RACK screen:** shows the rack of the track the cursor was on. Top: the channel strip (slot 0) and slots 1–8 with their effect type. Selecting a slot opens its 16 parameters by name with stored values; live values (as changed by FX columns during playback) are shown beside them. L/R steps to the previous/next track's rack.
 
 ---
 
 ## 4. Musical data model
 
-Fixed‑capacity pools, hex‑indexed, plain data (no pointers, no heap inside the song). Implemented in `engine/include/tracker/engine/model/` (M1.1); sizes and layout are pinned by `static_assert`s, and the whole `Song` is **78,552 bytes** (78,456 until the mixer block arrived in M3.5), trivially copyable and comparable with `==`.
+Fixed‑capacity pools, hex‑indexed, plain data (no pointers, no heap inside the song). Implemented in `engine/include/tracker/engine/model/` (M1.1); sizes and layout are pinned by `static_assert`s, and the whole `Song` is **95,192 bytes** (78,552 before the drawn waves of M3.7; 78,456 before the mixer of M3.5), trivially copyable and comparable with `==`.
 
 | Entity | Count | Ids | Shape (bytes) |
 |---|---|---|---|
@@ -232,6 +236,8 @@ Fixed‑capacity pools, hex‑indexed, plain data (no pointers, no heap inside t
 | Rack | 8 (one per track) | — | channel strip + 8 effect slots, 32 bytes each = 288 (§5.4) |
 | Groove | 32 | `00`–`1F` | 16 tick counts; `0` ends the groove; all‑zero = unused (plays 6) |
 | Sample slots | 128 | `00`–`7F` | file name in the project's `samples/` folder (64 chars) |
+| Mixer | 1 | — | send A, send B, master: 3 × 32 = 96 (decision 0030) |
+| Drawn waves | 16 | `0`–`F` | frame count + 15 reserved + 16 frames × 64 signed points = 1,040 (decision 0032) |
 
 **Byte encodings** (decision 0011):
 - **`FF` = empty** for every id‑like byte: song cells, chain steps, the Instrument column and the FX address. That is why chains and phrases are `00`–`FE`.
@@ -431,7 +437,7 @@ Instruments are internal types, not external plugins. **No VST/CLAP in v1** (sco
 - A debug JSON dump exists for diffing and tests, not as the main format.
 - **Saving and loading — as built (M1.7, decision 0018):** numbered slots `<projects>/slot-NN/` until the file browser (M2.7), in the OS per-user data folder (`--projects DIR` overrides). Loading goes through `Document::replaceSong`, i.e. edit ops, so the engine mirror never drifts. `KIT:` samples are regenerated; other sample files load with sample import (M2.7). Autosave is not built yet.
 - **Samples — as built (M2.7, decision 0025):** sample audio follows the slot names: the session caches decoded samples by name and gives each renamed slot its audio once per frame, so undo/redo of an import stays consistent. Save copies every used sample into `samples/`; load decodes them from there; `tracker-render` does the same.
-- **Format v1 — as built (M1.7, decision 0017):** `TRKP` + u16 version + reserved, then chunks `PROJ ROWS CHNS PHRS INST TABL GROV RACK SMPL`, then `CRC ` (CRC‑32 of everything before it); little‑endian. Pools are stored as their bytes (no padding by construction); project settings field by field. Reading is forgiving where old files must keep working (unknown, missing, short or long chunks; no CRC — each with a warning) and strict where data would be wrong (bad magic, newer version, truncation, CRC mismatch — nothing is loaded). A save → load → save round trip is byte‑identical. Pure functions in `engine/io/project_format.hpp`; no file access in the engine.
+- **Format v1 — as built (M1.7, decision 0017):** `TRKP` + u16 version + reserved, then chunks `PROJ ROWS CHNS PHRS INST TABL GROV RACK SMPL` (and the optional `MIXR`, M3.5, and `WAVE`, M3.7: missing ones keep their defaults without a warning), then `CRC ` (CRC‑32 of everything before it); little‑endian. Pools are stored as their bytes (no padding by construction); project settings field by field. Reading is forgiving where old files must keep working (unknown, missing, short or long chunks; no CRC — each with a warning) and strict where data would be wrong (bad magic, newer version, truncation, CRC mismatch — nothing is loaded). A save → load → save round trip is byte‑identical. Pure functions in `engine/io/project_format.hpp`; no file access in the engine.
 
 ---
 
@@ -451,11 +457,12 @@ Any of the 8 tracks can use any instrument type. Instrument types, in build orde
 **Sample instrument — as built (M1.4, decision 0014):**
 - **Settings** live in the instrument's 48‑byte block: sample slot, volume, root note (plays the sample at its own speed; default C‑4), fine tune (1/128 semitone), start / end / loop start as **16‑bit fractions of the sample's length** (`0000`–`FFFF`), and loop mode (off / forward). Typed view: `engine/sample/sample_params.hpp`.
 - **Pitch** = 2^((note − root + fine/128) / 12) × sample rate ÷ output rate. **Interpolation** is 4‑point cubic (Catmull‑Rom) by default, or per instrument a 32‑tap windowed sinc whose cutoff follows the playback speed (M3.6, decision 0031; INTERP, byte 11). Either way, at the root note and equal rates the source frames pass through unchanged.
+- **Reverse, normalise, slices** (M3.7, decision 0032): bytes 24–26, applied as a note starts; the sample file is never changed.
 - **Volume** byte → gain = (v/FF)², so `FF` = 0 dB, `C0` ≈ −5 dB, `80` ≈ −12 dB. The same curve is used for the Volume column and the instrument's own volume.
 - **Decoding** (dr_wav) happens in memory: the engine turns bytes into samples and never opens files; any bit depth or float; more than two channels keep the first two.
 - **Lifetime:** samples are immutable and shared. The UI's `SampleLibrary` owns them; the engine's bank holds plain pointers, applies slot changes at block start and hands each replaced sample back; the UI frees it in `collect()`. The audio thread never frees, and a playing sample cannot disappear (DESIGN §5.3).
 
-**Chip instruments and envelope — as built (M3.1, decision 0026):** Pulse (PolyBLEP, duty, sweep), Wave (8 built‑in shapes, one band‑limited table per octave; drawn waves arrive with M3.7) and Noise (15/7‑bit LFSR with PolyBLEP steps, or filtered white). Each type has its own bytes in the instrument block, so switching type keeps settings. Every type, Sample included, has a linear ADSR (time byte v → (v/FF)² × 10 s) stored so that all zeros means "no envelope" — existing songs render bit‑identically. CRUSH 1–F quantises chip oscillators on purpose. The engine plays every type through one `Voice` wrapper.
+**Chip instruments and envelope — as built (M3.1, decision 0026):** Pulse (PolyBLEP, duty, sweep), Wave (8 built‑in shapes, one band‑limited table per octave; or one of 16 drawn waves, band‑limited the same way and morphing through up to 16 frames, M3.7 decision 0032) and Noise (15/7‑bit LFSR with PolyBLEP steps, or filtered white). Each type has its own bytes in the instrument block, so switching type keeps settings. Every type, Sample included, has a linear ADSR (time byte v → (v/FF)² × 10 s) stored so that all zeros means "no envelope" — existing songs render bit‑identically. CRUSH 1–F quantises chip oscillators on purpose. The engine plays every type through one `Voice` wrapper.
 
 Constraints that follow from this choice:
 - All chip‑style oscillators are **band‑limited** (PolyBLEP or minBLEP) so they sound clean at 48–96 kHz. A per‑instrument "lo‑fi" control adds aliasing/crush deliberately, never by accident.

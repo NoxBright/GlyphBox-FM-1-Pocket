@@ -22,6 +22,7 @@ add_library(tracker_engine STATIC
     src/sequencer.cpp
     src/synth/chip_params.cpp
     src/synth/chip_voice.cpp
+    src/synth/drawn_waves.cpp
     src/synth/wave_tables.cpp
     src/version.cpp)
 target_include_directories(tracker_engine PUBLIC include)

@@ -45,6 +45,7 @@ public:
         Sustain,
         Release,
         Interp, // Sample: the resampler, CUBIC or SINC
+        Morph,  // Wave: sweep through a drawn wave's frames
         FieldCount
     };
 

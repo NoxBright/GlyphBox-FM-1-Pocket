@@ -119,7 +119,30 @@ void Engine::applySampleSwaps() noexcept
         const SampleData* old = samples_[swap.slot];
         samples_[swap.slot] = swap.data;
         if (old != nullptr) {
+            for (TrackVoices& tv : voices_) { // nothing may play it once the UI can free it
+                tv.main.dropSample(old);
+                tv.tail.dropSample(old);
+            }
             retired_.tryPush(old); // cannot fail: at most SampleLibrary::kMaxInFlight are outstanding
+        }
+    }
+}
+
+void Engine::applyWaveSwaps() noexcept
+{
+    WaveSwap swap;
+    while (waveSwaps_.tryPop(swap)) {
+        if (swap.wave >= model::kWaveCount) {
+            continue;
+        }
+        const DrawnWaveTables* old = waves_[swap.wave];
+        waves_[swap.wave] = swap.tables;
+        if (old != nullptr) {
+            for (TrackVoices& tv : voices_) { // playing notes follow the edit
+                tv.main.replaceWave(old, swap.tables);
+                tv.tail.replaceWave(old, swap.tables);
+            }
+            retiredWaves_.tryPush(old); // sized so it never fills
         }
     }
 }
@@ -380,6 +403,7 @@ void Engine::process(float* out, int frames) noexcept
     applyEdits(); // even for an empty block, so edits never wait for audio
     applySampleSwaps();
     applyEffectSwaps();
+    applyWaveSwaps();
     if (frames <= 0 || out == nullptr) {
         return;
     }
@@ -459,8 +483,11 @@ void Engine::handleEvent(const StepEvent& e) noexcept
         } else if (isChip(inst.type)) {
             const ChipParams p = readChipParams(inst);
             tv.instrumentGain = volumeGain(p.volume);
+            const DrawnWaveTables* drawn = inst.type == model::InstrumentType::Wave && isDrawnWave(p.shape)
+                                               ? waves_[static_cast<std::size_t>(p.shape - kWaveDrawnFirst)]
+                                               : nullptr;
             tv.main.startChip(inst.type, p, readEnvelope(inst), e.note,
-                              tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_);
+                              tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_, drawn);
         } else {
             break; // NONE (and MIDI, M4): silence
         }

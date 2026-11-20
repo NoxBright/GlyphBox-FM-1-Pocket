@@ -22,6 +22,23 @@ void SampleVoice::start(const SampleData* data, const SampleParams& p, std::uint
     }
     loopStart_ = std::clamp(pointToFrame(p.loopStart, data->frames), start_, end_ - 1);
     looping_ = p.loop == LoopMode::Forward;
+    reverse_ = p.reverse;
+    normGain_ = p.normalise && data->peak > 0.0f ? 1.0f / data->peak : 1.0f;
+    sliced_ = p.slices >= 2;
+    if (sliced_) {
+        const int n = p.slices;
+        const int index = ((static_cast<int>(note) - static_cast<int>(p.rootNote)) % n + n) % n;
+        const std::uint64_t length = end_ - start_;
+        const auto from = start_ + static_cast<std::uint32_t>(length * static_cast<std::uint64_t>(index) / static_cast<std::uint64_t>(n));
+        const auto to = start_ + static_cast<std::uint32_t>(length * static_cast<std::uint64_t>(index + 1) / static_cast<std::uint64_t>(n));
+        if (from >= to) {
+            return; // a slice shorter than one frame
+        }
+        start_ = from;
+        end_ = to;
+        loopStart_ = from;
+        note = p.rootNote; // every slice plays at the root's pitch
+    }
     sinc_ = p.resampler == Resampler::Sinc;
 
     rootSemitones_ = static_cast<double>(p.rootNote) - static_cast<double>(p.fineTune) / 128.0;
@@ -59,7 +76,7 @@ void SampleVoice::setPitch(double semitones) noexcept
 
 void SampleVoice::setNote(std::uint8_t note) noexcept
 {
-    if (active_) {
+    if (active_ && !sliced_) {
         noteSemitones_ = static_cast<double>(note) - rootSemitones_;
         updateIncrement();
     }
@@ -99,6 +116,9 @@ float SampleVoice::frame(std::int64_t index, int channel) const noexcept
     } else if (index < static_cast<std::int64_t>(start_)) {
         index = static_cast<std::int64_t>(start_);
     }
+    if (reverse_) {
+        index = static_cast<std::int64_t>(start_) + static_cast<std::int64_t>(end_) - 1 - index;
+    }
     return data_->at(static_cast<std::uint32_t>(index), channel);
 }
 
@@ -118,7 +138,7 @@ void SampleVoice::interpolateSinc(std::int64_t i0, double t, float (&lr)[2]) con
     }
     const std::int64_t first = i0 - (K::kHalf - 1);
     const int channels = data_->channels;
-    const bool inside = first >= static_cast<std::int64_t>(start_) && first + K::kTaps <= static_cast<std::int64_t>(end_);
+    const bool inside = !reverse_ && first >= static_cast<std::int64_t>(start_) && first + K::kTaps <= static_cast<std::int64_t>(end_);
     for (int c = 0; c < channels; ++c) {
         float acc = 0.0f;
         if (inside) {
@@ -181,7 +201,7 @@ void SampleVoice::render(float* out, int frames) noexcept
             gain_ = gain_ < gainTarget_ ? std::min(gain_ + gainStep_, gainTarget_)
                                         : std::max(gain_ - gainStep_, gainTarget_);
         }
-        const float g = gain_ * fade_ * env_.next(); // the default envelope is exactly 1
+        const float g = gain_ * fade_ * env_.next() * normGain_; // the defaults are exactly 1
         out[2 * i] += lr[0] * g;
         out[2 * i + 1] += lr[1] * g;
 

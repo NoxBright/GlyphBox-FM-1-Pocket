@@ -34,6 +34,9 @@ SampleParams readSampleParams(const model::Instrument& inst) noexcept
     p.loopStart = read16(inst, kLoopStart);
     p.loop = inst.params[kLoopMode] == 1 ? LoopMode::Forward : LoopMode::Off;
     p.resampler = inst.params[kResampler] == 1 ? Resampler::Sinc : Resampler::Cubic;
+    p.reverse = inst.params[kReverse] == 1;
+    p.normalise = inst.params[kNormalise] == 1;
+    p.slices = std::min<std::uint8_t>(inst.params[kSlices], kMaxSlices);
     return p;
 }
 
@@ -49,6 +52,9 @@ void writeSampleParams(model::Instrument& inst, const SampleParams& p) noexcept
     write16(inst, kLoopStart, p.loopStart);
     inst.params[kLoopMode] = static_cast<std::uint8_t>(p.loop);
     inst.params[kResampler] = static_cast<std::uint8_t>(p.resampler);
+    inst.params[kReverse] = p.reverse ? 1 : 0;
+    inst.params[kNormalise] = p.normalise ? 1 : 0;
+    inst.params[kSlices] = p.slices;
 }
 
 model::Instrument makeSampleInstrument(std::uint8_t slot, std::string_view name) noexcept

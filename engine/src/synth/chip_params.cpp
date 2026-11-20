@@ -36,7 +36,8 @@ int chipParamOffset(InstrumentType t, int field) noexcept
 {
     switch (t) {
     case InstrumentType::Pulse: return field >= 0 && field <= 3 ? ip::kPulse + field : -1;
-    case InstrumentType::Wave: return field == 0 ? ip::kWave : field == 1 ? ip::kWave + 1 : field == 3 ? ip::kWave + 2 : -1;
+    case InstrumentType::Wave:
+        return field == 0 ? ip::kWave : field == 1 ? ip::kWave + 1 : field == 3 ? ip::kWave + 2 : field == 4 ? ip::kWave + 3 : -1;
     case InstrumentType::Noise: return field == 0 ? ip::kNoise : field == 1 ? ip::kNoise + 1 : field == 3 ? ip::kNoise + 2 : -1;
     default: return -1;
     }
@@ -55,7 +56,8 @@ ChipParams readChipParams(const Instrument& inst) noexcept
     p.fineTune = static_cast<std::int8_t>(at(3));
     p.crush = inst.params[ip::kCrush];
     if (inst.type == InstrumentType::Wave) {
-        p.shape = static_cast<std::uint8_t>(std::min<int>(p.shape, kWaveShapeCount - 1));
+        p.shape = static_cast<std::uint8_t>(std::min<int>(p.shape, kWaveChoices - 1));
+        p.morph = at(4);
     } else if (inst.type == InstrumentType::Noise) {
         p.shape = static_cast<std::uint8_t>(std::min<int>(p.shape, static_cast<int>(NoiseMode::Count) - 1));
     }
@@ -77,12 +79,13 @@ void writeChipParams(Instrument& inst, const ChipParams& p) noexcept
     put(1, p.shape);
     put(2, static_cast<std::uint8_t>(p.sweep));
     put(3, static_cast<std::uint8_t>(p.fineTune));
+    put(4, p.morph);
     inst.params[ip::kCrush] = p.crush;
 }
 
 bool chipRegionEmpty(const Instrument& inst, InstrumentType t) noexcept
 {
-    for (int field = 0; field < 4; ++field) {
+    for (int field = 0; field < 5; ++field) {
         const int o = chipParamOffset(t, field);
         if (o >= 0 && inst.params[static_cast<std::size_t>(o)] != 0) {
             return false;

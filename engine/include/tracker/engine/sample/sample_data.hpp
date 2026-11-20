@@ -17,6 +17,7 @@ struct SampleData {
     int channels = 1;            // 1 (mono) or 2 (stereo)
     int sampleRate = 48000;      // of the source file
     std::uint32_t frames = 0;
+    float peak = 0.0f;           // largest absolute value (NORMALISE, decision 0032)
     std::vector<float> pcm;      // interleaved, frames * channels, -1..1
     std::string name;
 

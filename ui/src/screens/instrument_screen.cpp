@@ -42,18 +42,20 @@ constexpr int kWaveTopRow = 15;
 constexpr int kWaveRows = 8;
 
 // Screen row of each field (the Sample layout; chips move VOLUME up a row).
-constexpr int kFieldRow[InstrumentScreen::FieldCount] = {2, 5, 6, 7, 8, 10, 11, 12, 13, 6, 7, 10, 5, 6, 7, 8, 14};
+constexpr int kFieldRow[InstrumentScreen::FieldCount] = {2, 5, 6, 7, 8, 10, 11, 12, 13, 6, 7, 10, 5, 6, 7, 8, 14, 7};
 constexpr std::string_view kFieldLabel[InstrumentScreen::FieldCount] = {
     "TYPE",  "SAMPLE", "VOLUME", "ROOT", "FINE",  "START", "END", "LOOP",
-    "LOOP ST", "SHAPE", "SWEEP", "CRUSH", "ATT", "DEC", "SUS", "REL", "INTERP"};
+    "LOOP ST", "SHAPE", "SWEEP", "CRUSH", "ATT", "DEC", "SUS", "REL", "INTERP", "MORPH"};
 
 constexpr int kNoneFields[] = {F::Type};
 constexpr int kSampleFields[] = {F::Type, F::Sample,    F::Volume, F::Root,  F::Fine,    F::Start,  F::End,
                                  F::Loop, F::LoopStart, F::Interp, F::Attack, F::Decay, F::Sustain, F::Release};
 constexpr int kPulseFields[] = {F::Type,   F::Volume, F::Shape,   F::Sweep,  F::Fine,
                                 F::Crush, F::Attack, F::Decay, F::Sustain, F::Release};
-constexpr int kWaveNoiseFields[] = {F::Type,   F::Volume, F::Shape,   F::Fine,   F::Crush,
-                                    F::Attack, F::Decay,  F::Sustain, F::Release};
+constexpr int kWaveFields[] = {F::Type,  F::Volume, F::Shape,   F::Morph,  F::Fine,
+                               F::Crush, F::Attack, F::Decay,  F::Sustain, F::Release};
+constexpr int kNoiseFields[] = {F::Type,   F::Volume, F::Shape,   F::Fine,   F::Crush,
+                                F::Attack, F::Decay,  F::Sustain, F::Release};
 
 constexpr std::array<InstrumentType, 5> kTypeOrder = {InstrumentType::None, InstrumentType::Sample,
                                                       InstrumentType::Pulse, InstrumentType::Wave,
@@ -91,6 +93,10 @@ std::string_view shapeLabel(InstrumentType t) noexcept
 std::string_view shapeName(InstrumentType t, std::uint8_t shape, char (&buf)[8]) noexcept
 {
     if (t == InstrumentType::Wave) {
+        if (engine::isDrawnWave(shape)) {
+            std::snprintf(buf, sizeof(buf), "DRAWN %X", static_cast<unsigned>(shape - engine::kWaveDrawnFirst));
+            return {buf, 7};
+        }
         return engine::kWaveShapeNames[std::min<std::size_t>(shape, engine::kWaveShapeNames.size() - 1)];
     }
     if (t == InstrumentType::Noise) {
@@ -131,8 +137,8 @@ std::span<const int> InstrumentScreen::fieldsFor(InstrumentType type) noexcept
     switch (type) {
     case InstrumentType::Sample: return kSampleFields;
     case InstrumentType::Pulse: return kPulseFields;
-    case InstrumentType::Wave:
-    case InstrumentType::Noise: return kWaveNoiseFields;
+    case InstrumentType::Wave: return kWaveFields;
+    case InstrumentType::Noise: return kNoiseFields;
     default: return kNoneFields;
     }
 }
@@ -206,13 +212,14 @@ void InstrumentScreen::change(ScreenContext& ctx, int small, int big, bool isBig
             if (inst.type == InstrumentType::Pulse) {
                 put(1, std::clamp(p.shape + step, 1, 0xFF));
             } else {
-                const int count = inst.type == InstrumentType::Wave ? engine::kWaveShapeCount : static_cast<int>(engine::NoiseMode::Count);
+                const int count = inst.type == InstrumentType::Wave ? engine::kWaveChoices : static_cast<int>(engine::NoiseMode::Count);
                 put(1, std::clamp(p.shape + (step > 0 ? 1 : -1), 0, count - 1));
             }
             break;
         case Sweep: put(2, static_cast<std::uint8_t>(static_cast<std::int8_t>(std::clamp(p.sweep + step, -128, 127)))); break;
         case Fine: put(3, static_cast<std::uint8_t>(static_cast<std::int8_t>(std::clamp(p.fineTune + step, -128, 127)))); break;
         case Crush: write8(ctx, instrument_, ip::kCrush, static_cast<std::uint8_t>(std::clamp(p.crush + (step > 0 ? 1 : -1), 0, 15))); break;
+        case F::Morph: put(4, std::clamp(p.morph + step, 0, 0xFF)); break;
         default: break;
         }
         return;
@@ -269,6 +276,7 @@ void InstrumentScreen::reset(ScreenContext& ctx)
         case Sweep: put(2, 0); break;
         case Fine: put(3, 0); break;
         case Crush: write8(ctx, instrument_, ip::kCrush, 0); break;
+        case F::Morph: put(4, 0); break;
         default: break;
         }
         return;
@@ -417,8 +425,9 @@ void drawWaveform(Framebuffer& fb, const engine::SampleData* data, const SampleP
     }
 }
 
-// Two cycles of a pulse or wave, or a stretch of noise, as the voice makes them.
-void drawChipWave(Framebuffer& fb, InstrumentType type, const ChipParams& p)
+// Two cycles of a pulse or wave, or a stretch of noise, as the voice makes them;
+// a drawn wave shows two cycles of its first frame's points.
+void drawChipWave(Framebuffer& fb, InstrumentType type, const ChipParams& p, const Song& song)
 {
     int x0 = 0;
     int w = 0;
@@ -427,6 +436,19 @@ void drawChipWave(Framebuffer& fb, InstrumentType type, const ChipParams& p)
     waveformBox(fb, x0, w, top, h);
     const int mid = top + h / 2;
     fb.hline(x0, mid, w, Colour::Grid);
+    if (type == InstrumentType::Wave && engine::isDrawnWave(p.shape)) {
+        const auto& points = song.waves[static_cast<std::size_t>(p.shape - engine::kWaveDrawnFirst)].frames[0];
+        int prevY = mid;
+        for (int x = 0; x < w; ++x) {
+            const int i = (x * 2 * kWaveLength / w) % kWaveLength;
+            const int y = mid - points[static_cast<std::size_t>(i)] * (h / 2 - 1) / 128;
+            const int a = std::min(prevY, y);
+            const int b = std::max(prevY, y);
+            fb.vline(x0 + x, x == 0 ? y : a, x == 0 ? 1 : b - a + 1, Colour::Text);
+            prevY = y;
+        }
+        return;
+    }
     // Rendered at a rate that puts two cycles of C-4 across the box.
     const int rate = std::max(64, static_cast<int>(std::lround(261.6256 * w / 2.0)));
     engine::ChipVoice v;
@@ -488,10 +510,22 @@ void drawDecode(Framebuffer& fb, int field, const Instrument& inst, const engine
             if (inst.type == InstrumentType::Pulse) {
                 std::snprintf(text, sizeof(text), "DUTY %.1f%%   40=25%% 80=50%% C0=75%%", p.shape * 100.0 / 256.0);
             } else {
-                std::snprintf(text, sizeof(text), "%s", inst.type == InstrumentType::Wave ? "BAND-LIMITED: CLEAN AT EVERY PITCH" : "LONG: HISS  SHORT: BUZZ  WHITE: SOFT");
+                std::snprintf(text, sizeof(text), "%s",
+                              inst.type == InstrumentType::Noise   ? "LONG: HISS  SHORT: BUZZ  WHITE: SOFT"
+                              : engine::isDrawnWave(p.shape) ? "DRAWN: EDIT IT ON THE WAVE SCREEN"
+                                                             : "BAND-LIMITED: CLEAN AT EVERY PITCH");
             }
             break;
         case InstrumentScreen::Sweep: std::snprintf(text, sizeof(text), "%+.2f SEMITONES PER SECOND", p.sweep / 4.0); break;
+        case InstrumentScreen::Morph:
+            if (!engine::isDrawnWave(p.shape)) {
+                std::snprintf(text, sizeof(text), "FOR DRAWN WAVES ONLY");
+            } else if (p.morph == 0) {
+                std::snprintf(text, sizeof(text), "OFF: PLAYS FRAME 0");
+            } else {
+                std::snprintf(text, sizeof(text), "FRAME 0 TO LAST IN %.2f S", engine::envelopeSeconds(p.morph));
+            }
+            break;
         case InstrumentScreen::Fine: std::snprintf(text, sizeof(text), "%+d CENTS", p.fineTune * 100 / 128); break;
         case InstrumentScreen::Crush:
             if (p.crush == 0) {
@@ -667,13 +701,18 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
                    p.fineTune == 0 ? Colour::Empty : Colour::Value);
         label(Crush, "CRUSH");
         drawTextAt(fb, kValueCol, rowOf(Crush, type), hexDigit(p.crush), p.crush == 0 ? Colour::Empty : Colour::Value);
-        drawChipWave(fb, type, p);
+        if (type == InstrumentType::Wave) {
+            label(Morph, "MORPH");
+            drawTextAt(fb, kValueCol, rowOf(Morph, type), hex2(p.morph).view(), p.morph == 0 ? Colour::Empty : Colour::Value);
+        }
+        drawChipWave(fb, type, p, song);
         switch (field_) {
         case Volume: put(hex2(p.volume).view()); break;
         case Shape: put(shape); break;
         case Sweep: put(hex2(static_cast<std::uint8_t>(p.sweep)).view()); break;
         case Fine: put(hex2(static_cast<std::uint8_t>(p.fineTune)).view()); break;
         case Crush: put(hexDigit(p.crush)); break;
+        case F::Morph: put(hex2(p.morph).view()); break;
         default: break;
         }
     }

@@ -14,9 +14,11 @@
 #include "tracker/ui/screens/mixer_screen.hpp"
 #include "tracker/ui/screens/project_screen.hpp"
 #include "tracker/ui/screens/rack_screen.hpp"
+#include "tracker/ui/screens/sample_screen.hpp"
 #include "tracker/ui/screens/phrase_screen.hpp"
 #include "tracker/ui/screens/song_screen.hpp"
 #include "tracker/ui/screens/table_screen.hpp"
+#include "tracker/ui/screens/wave_screen.hpp"
 #include "tracker/ui/shell/screen.hpp"
 
 #include <array>
@@ -27,8 +29,12 @@ namespace tracker::ui {
 class AppShell {
 public:
     // Main row of the screen map, then the screens above/below it.
-    // Project and Groove sit above and below Chain, File above Phrase.
-    enum ScreenId : int { Song = 0, Chain, Phrase, Instrument, Table, ScreenCount, Project = ScreenCount, Groove, File, Rack, Mixer };
+    // Project and Groove sit above and below Chain, File above Phrase, Rack and
+    // Mixer below Phrase; below Instrument the Sample or Wave screen (by the instrument's type).
+    enum ScreenId : int {
+        Song = 0, Chain, Phrase, Instrument, Table, ScreenCount,
+        Project = ScreenCount, Groove, File, Rack, Mixer, SampleEdit, WaveEdit, LastScreen = WaveEdit
+    };
 
     AppShell();
 
@@ -47,6 +53,8 @@ public:
     FileScreen& fileScreen() noexcept { return *file_; }
     RackScreen& rackScreen() noexcept { return *rack_; }
     MixerScreen& mixerScreen() noexcept { return *mixer_; }
+    SampleScreen& sampleScreen() noexcept { return *sample_; }
+    WaveScreen& waveScreen() noexcept { return *wave_; }
     TableScreen& tableScreen() noexcept { return *table_; }
 
 private:
@@ -57,7 +65,10 @@ private:
     bool offRow() const noexcept { return current_ >= ScreenCount; }
     int mapColumn() const noexcept
     {
-        return (current_ == File || current_ == Rack || current_ == Mixer) ? Phrase : offRow() ? Chain : current_;
+        return (current_ == File || current_ == Rack || current_ == Mixer) ? Phrase
+               : (current_ == SampleEdit || current_ == WaveEdit)          ? Instrument
+               : offRow()                                                  ? Chain
+                                                                           : current_;
     }
 
     SongScreen* song_ = nullptr;
@@ -70,6 +81,9 @@ private:
     std::unique_ptr<FileScreen> file_;
     std::unique_ptr<RackScreen> rack_;
     std::unique_ptr<MixerScreen> mixer_;
+    std::unique_ptr<SampleScreen> sample_;
+    std::unique_ptr<WaveScreen> wave_;
+    void openInstrumentEditor(const ScreenContext& ctx);
     int current_ = Phrase;
     PadBits held_ = 0;
     bool hasLast_ = false;

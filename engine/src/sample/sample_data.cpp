@@ -5,6 +5,7 @@
 #include <dr_wav.h>
 
 #include <algorithm>
+#include <cmath>
 
 namespace tracker::engine {
 
@@ -65,6 +66,9 @@ std::shared_ptr<const SampleData> makeSample(std::vector<float> interleaved, int
     s->frames = static_cast<std::uint32_t>(interleaved.size() / static_cast<std::size_t>(s->channels));
     interleaved.resize(static_cast<std::size_t>(s->frames) * static_cast<std::size_t>(s->channels));
     s->pcm = std::move(interleaved);
+    for (float v : s->pcm) {
+        s->peak = std::max(s->peak, std::fabs(v));
+    }
     s->name = std::string(name);
     return s;
 }

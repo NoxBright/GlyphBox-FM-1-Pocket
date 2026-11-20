@@ -12,7 +12,11 @@
 //   8-9    loop start 0000-FFFF
 //   10     loop mode               (0 off, 1 forward)
 //   11     resampler               (0 cubic, 1 windowed sinc; decision 0031)
-//   12-47  other types' settings and the envelope (chip_params.hpp)
+//   12-23  other types' settings (chip_params.hpp)
+//   24     reverse                 (0 off, 1 plays the region backwards; decision 0032)
+//   25     normalise               (0 off, 1 scales the sample so its peak is 0 dB)
+//   26     slices                  (0 off, 2-40h: the region in equal slices, one per note)
+//   32-36  the envelope (chip_params.hpp)
 
 #include "tracker/engine/model/song.hpp"
 
@@ -35,6 +39,9 @@ struct SampleParams {
     std::uint16_t loopStart = 0x0000;
     LoopMode loop = LoopMode::Off;
     Resampler resampler = Resampler::Cubic;
+    bool reverse = false;
+    bool normalise = false;
+    std::uint8_t slices = 0; // 0 or 1: off; 2-64 equal slices
 
     bool operator==(const SampleParams&) const = default;
 };
@@ -49,6 +56,10 @@ inline constexpr int kEnd = 6;       // 2 bytes
 inline constexpr int kLoopStart = 8; // 2 bytes
 inline constexpr int kLoopMode = 10;
 inline constexpr int kResampler = 11;
+inline constexpr int kReverse = 24;
+inline constexpr int kNormalise = 25;
+inline constexpr int kSlices = 26;
+inline constexpr int kMaxSlices = 64;
 } // namespace sample_param
 
 SampleParams readSampleParams(const model::Instrument& inst) noexcept;

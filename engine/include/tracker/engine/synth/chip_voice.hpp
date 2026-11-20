@@ -7,7 +7,9 @@
 //   sweep/4 semitones per second from the start of the note.
 // - Pulse: band-limited with PolyBLEP at both edges, duty 1/256 .. 255/256,
 //   DC removed so every duty centres on zero.
-// - Wave: a band-limited table per octave (WaveTables), linearly interpolated.
+// - Wave: a band-limited table per octave (WaveTables), linearly interpolated;
+//   or a drawn wave (DrawnWaveTables, decision 0032), crossfading through its
+//   frames when MORPH is set.
 // - Noise: a 15-bit (long) or 7-bit (short, tonal) LFSR clocked at 8 x the
 //   note frequency, its steps band-limited with PolyBLEP; or white noise
 //   through a one-pole low-pass at 8 x the note frequency.
@@ -19,6 +21,7 @@
 
 #include "tracker/engine/model/song.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
+#include "tracker/engine/synth/drawn_waves.hpp"
 #include "tracker/engine/synth/envelope.hpp"
 
 #include <cstdint>
@@ -32,7 +35,10 @@ public:
     static constexpr float kLevel = 0.5f; // oscillator peak, before gain
 
     void start(model::InstrumentType type, const ChipParams& p, const EnvelopeParams& env, std::uint8_t note,
-               float gain, int outputRate) noexcept;
+               float gain, int outputRate, const DrawnWaveTables* drawn = nullptr) noexcept;
+
+    // The engine swapped in new tables for a drawn wave: follow them if they replace ours.
+    void replaceWave(const DrawnWaveTables* old, const DrawnWaveTables* now) noexcept;
 
     void release(float seconds = kReleaseSeconds) noexcept;
     void setGain(float gain) noexcept;
@@ -65,6 +71,10 @@ private:
     double phase_ = 0.0;
     float duty_ = 0.5f;
     const float* table_ = nullptr; // Wave
+    const DrawnWaveTables* drawn_ = nullptr;
+    int drawnLevel_ = 0;
+    double morph_ = 0.0;        // frame position, 0 .. frames-1
+    double morphStep_ = 0.0;    // frames per sample (0: stay)
     int shape_ = 0;
     int crushLevels_ = 0;          // 0 = off
 

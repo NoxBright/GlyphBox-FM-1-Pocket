@@ -208,7 +208,7 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 | M3.4 | FX column + decode line for FX cells + Rack screen — done | M |
 | M3.5 | Send busses (delay, reverb), master EQ + limiter, Mixer screen — done (M3 exit demo pinned as golden audio) | M |
 | M3.6 | Better resampler (windowed sinc, adapted from OpenMPT) as a sample‑instrument option — done (aliasing measured) | S |
-| M3.7 | Wave and Sample screens (draw/choose waveforms; trim, loop, slice, reverse, normalise) | M |
+| M3.7 | Wave and Sample screens (draw/choose waveforms; trim, loop, slice, reverse, normalise) — done (non‑destructive, decision 0032) | M |
 
 **Exit criteria**
 - A demo song mixing chip and sample tracks, each with rack effects and sends, automated from the FX column.

@@ -29,7 +29,7 @@ double polyBlep(double t, double dt) noexcept
 } // namespace
 
 void ChipVoice::start(model::InstrumentType type, const ChipParams& p, const EnvelopeParams& env, std::uint8_t note,
-                      float gain, int outputRate) noexcept
+                      float gain, int outputRate, const DrawnWaveTables* drawn) noexcept
 {
     type_ = type;
     rate_ = std::max(1, outputRate);
@@ -41,6 +41,12 @@ void ChipVoice::start(model::InstrumentType type, const ChipParams& p, const Env
     phase_ = 0.0;
     duty_ = static_cast<float>(std::clamp<int>(p.shape, 1, 255)) / 256.0f;
     shape_ = p.shape;
+    drawn_ = type == model::InstrumentType::Wave && isDrawnWave(p.shape) ? drawn : nullptr;
+    morph_ = 0.0;
+    morphStep_ = 0.0;
+    if (drawn_ != nullptr && p.morph != 0 && drawn_->frames > 1) {
+        morphStep_ = static_cast<double>(drawn_->frames - 1) / std::max(1.0, envelopeSeconds(p.morph) * rate_);
+    }
     crushLevels_ = p.crush == 0 ? 0 : 1 << std::max(1, 16 - std::min<int>(p.crush, 15));
 
     noise_ = static_cast<NoiseMode>(std::min<int>(p.shape, static_cast<int>(NoiseMode::Count) - 1));
@@ -69,10 +75,28 @@ void ChipVoice::updateIncrement() noexcept
     const double semis = noteSemitones_ + pitchOffset_ + sweepOffset_;
     increment_ = std::clamp(440.0 * std::exp2((semis - 57.0) / 12.0) / rate_, 1.0e-6, 0.49);
     if (type_ == model::InstrumentType::Wave) {
-        table_ = WaveTables::instance().table(shape_, increment_);
+        if (isDrawnWave(shape_)) {
+            drawnLevel_ = DrawnWaveTables::levelFor(increment_);
+        } else {
+            table_ = WaveTables::instance().table(shape_, increment_);
+        }
     } else if (type_ == model::InstrumentType::Noise) {
         noiseIncrement_ = std::min(0.5, increment_ * 8.0);
         lowpassCoef_ = static_cast<float>(1.0 - std::exp(-kTwoPi * std::min(0.45, increment_ * 8.0)));
+    }
+}
+
+void ChipVoice::replaceWave(const DrawnWaveTables* old, const DrawnWaveTables* now) noexcept
+{
+    if (drawn_ != old || old == nullptr) {
+        return;
+    }
+    drawn_ = now;
+    if (now != nullptr) {
+        morph_ = std::min(morph_, static_cast<double>(now->frames - 1));
+        if (now->frames <= 1) {
+            morphStep_ = 0.0;
+        }
     }
 }
 
@@ -138,7 +162,22 @@ float ChipVoice::oscillator() noexcept
         y -= 2.0 * d - 1.0; // centre every duty on zero
         break;
     }
-    case model::InstrumentType::Wave: y = WaveTables::read(table_, phase_); break;
+    case model::InstrumentType::Wave:
+        if (isDrawnWave(shape_)) {
+            if (drawn_ != nullptr) {
+                const int a = static_cast<int>(morph_);
+                const int b = std::min(a + 1, drawn_->frames - 1);
+                const float m = static_cast<float>(morph_ - a);
+                const float ya = DrawnWaveTables::read(drawn_->table(a, drawnLevel_), phase_);
+                y = m == 0.0f ? ya : ya + (DrawnWaveTables::read(drawn_->table(b, drawnLevel_), phase_) - ya) * m;
+                if (morphStep_ > 0.0) {
+                    morph_ = std::min(morph_ + morphStep_, static_cast<double>(drawn_->frames - 1));
+                }
+            }
+        } else {
+            y = WaveTables::read(table_, phase_);
+        }
+        break;
     case model::InstrumentType::Noise:
         if (noise_ == NoiseMode::White) {
             white_ ^= white_ << 13;

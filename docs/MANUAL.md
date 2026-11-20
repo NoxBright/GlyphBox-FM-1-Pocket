@@ -91,14 +91,32 @@ Every screen has a **decode line** at the bottom that explains the field under t
 
 ### Instrument
 **TYPE** (A+Left/Right) is NONE, SAMPLE, PULSE, WAVE or NOISE. A on `NONE` makes a Sample instrument. Each type keeps its own settings, so switching back and forth loses nothing.
-- **Sample:** SAMPLE slot, VOLUME, ROOT, FINE, START, END, LOOP, LOOP ST, INTERP, with a waveform of the sample. INTERP picks how the sample is pitched: CUBIC (the default, light, a little grit on high notes) or SINC (the cleanest: no aliasing when played high, fewer artefacts when played low). The waveform marks start (green), end (red) and loop start (amber).
+- **Sample:** SAMPLE slot, VOLUME, ROOT, FINE, START, END, LOOP, LOOP ST, INTERP, with a waveform of the sample (reverse, normalise and slices are on the Sample screen). INTERP picks how the sample is pitched: CUBIC (the default, light, a little grit on high notes) or SINC (the cleanest: no aliasing when played high, fewer artefacts when played low). The waveform marks start (green), end (red) and loop start (amber).
 - **Pulse:** VOLUME, DUTY (`40` = 25 %, `80` = 50 %, `C0` = 75 %), SWEEP (a pitch glide from the start of each note), FINE and CRUSH.
-- **Wave:** VOLUME, WAVE (sine, triangle, saw, square, pulse 25, pulse 12, organ or hollow), FINE and CRUSH.
+- **Wave:** VOLUME, WAVE (sine, triangle, saw, square, pulse 25, pulse 12, organ or hollow, or DRAWN 0–F from the Wave screen), MORPH, FINE and CRUSH. MORPH (drawn waves only) blends from the wave's first frame to its last over a time: `00` stays on the first frame, `FF` takes 10 s.
 - **Noise:** VOLUME, MODE (LONG = hiss, SHORT = metallic buzz, WHITE = soft noise filtered by the note), FINE and CRUSH.
 - **CRUSH** `1`–`F` makes a chip sound rougher on purpose; `C` is the classic 4‑bit sound.
 - **Envelope (every type, right column):** ATT (attack), DEC (decay), SUS (sustain level) and REL (release). Times go from `00` (instant) to `FF` (10 s); the decode line shows each one in seconds.
 - **START** plays the instrument: a sample at its root note, a chip at C‑4.
 - Chip types draw two cycles of their wave.
+- **SELECT+Down** opens the Sample screen for a Sample instrument, or the Wave screen for any other. The mini‑map shows `S` or `W` under `I`.
+
+### Sample (below Instrument, for Sample instruments)
+A close‑up of the instrument's sample. The waveform zooms in around the point you are editing; green marks the start, red the end, amber dots the loop start, and dotted lines the slices. The bar under it shows which part of the sample is in view.
+- **START, END, LOOP, LOOP ST:** as on the Instrument screen, but A+Left/Right moves a point by one pixel of the current zoom and A+Up/Down by 16 pixels. At high zoom you can place a point on a single frame.
+- **REVERSE:** plays the region backwards.
+- **NORMALISE:** makes the sample as loud as it can be without clipping. The decode line shows the gain.
+- **SLICES:** `OFF`, or 2–64 equal slices of START..END. The root note plays the first slice, the next semitone the second, and so on, wrapping round. Every slice plays at its own speed: good for chopping a drum loop across the keys.
+- **ZOOM:** 1X to 256X.
+- Nothing here changes the sample file; every setting can be undone. B+A resets a setting, L/R steps to another instrument, and START plays the instrument at its root note.
+
+### Wave (below Instrument, for other instruments)
+Draws the 16 waves a Wave instrument can play as DRAWN 0–F. A wave has up to 16 frames of 64 points; MORPH on the instrument blends through them.
+- **WAVE** picks the wave to edit, **FRAME** the frame, **FRAMES** how many frames it has (1–16).
+- **TOOL** chooses a tool; A applies it to the frame: SINE, TRIANGLE, SAW, SQUARE, PULSE 25, PULSE 12, ORGAN, HOLLOW, FLAT, NOISE, INVERT, MIRROR (back to front), SMOOTH, DOUBLE (two cycles: an octave up) or COPY PREV (the previous frame).
+- **TWEEN:** A fills every frame between the first and the last with a smooth blend from one to the other.
+- **The graph:** Left/Right move along the 64 points (B+Left/Right jump 8); A+Left/Right changes a point by 1, A+Up/Down by 16; B+A sets it to 0.
+- **L/R** go to the previous or next frame. START plays the instrument you came from. Changes are heard at once, even on a note that is already playing.
 
 ### Table
 16 rows, played **one per tick** while a table runs: `VL TSP FX CMD`.
@@ -274,8 +292,7 @@ A project is a folder: `slot-NN/project.trk` plus `samples/`. Projects live in y
 ## Not yet
 
 These are planned but not built yet:
-- the Wave and Sample screens (M3.7);
-- drawn waves for the Wave instrument (M3.7) and MIDI out (M4);
+- MIDI out (M4);
 - an instrument table that every note starts;
 - auditioning a file before importing it;
 - typing names.

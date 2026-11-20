@@ -70,6 +70,10 @@ EditOp setRackEffect(const Song& s, int track, int slot, EffectType type) noexce
 EditOp setRackParam(const Song& s, int track, int slot, int param, std::uint8_t value) noexcept; // slot 0-8
 EditOp setTempo(const Song& s, std::uint16_t bpm) noexcept;
 EditOp setMixerParam(const Song& s, int slot, int param, std::uint8_t value) noexcept; // slot kBusA, kBusB, kMaster
+// Drawn waves (decision 0032).
+EditOp setWavePoint(const Song& s, int wave, int frame, int point, std::int8_t value) noexcept;
+EditOp setWaveFrameCount(const Song& s, int wave, int count) noexcept; // 1-16
+std::vector<EditOp> setWaveFrame(const Song& s, int wave, int frame, std::span<const std::int8_t> points); // 64 points
 EditOp setProjectTranspose(const Song& s, std::int8_t semitones) noexcept;
 
 // Several bytes (1-8) of an instrument's parameter block at once, e.g. a
@@ -84,7 +88,7 @@ std::vector<EditOp> setSampleFile(const Song& s, int slot, std::string_view file
 
 // --- What an op touched ----------------------------------------------------------
 
-enum class Pool : std::uint8_t { Project, Rows, Chains, Phrases, Instruments, Tables, Grooves, Racks, Samples, Mixer, Invalid };
+enum class Pool : std::uint8_t { Project, Rows, Chains, Phrases, Instruments, Tables, Grooves, Racks, Samples, Mixer, Waves, Invalid };
 
 struct EditTarget {
     Pool pool = Pool::Invalid;

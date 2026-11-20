@@ -1,5 +1,6 @@
 #include "tracker/ui/shell/app_shell.hpp"
 
+#include "tracker/engine/synth/chip_params.hpp"
 #include "tracker/ui/layout.hpp"
 #include "tracker/ui/shell/panels.hpp"
 #include "tracker/ui/text.hpp"
@@ -37,6 +38,8 @@ AppShell::AppShell()
     file_ = std::make_unique<FileScreen>();
     rack_ = std::make_unique<RackScreen>();
     mixer_ = std::make_unique<MixerScreen>();
+    sample_ = std::make_unique<SampleScreen>();
+    wave_ = std::make_unique<WaveScreen>();
     auto table = std::make_unique<TableScreen>();
     table_ = table.get();
     screens_[Table] = std::move(table);
@@ -44,7 +47,7 @@ AppShell::AppShell()
 
 void AppShell::setScreen(int id) noexcept
 {
-    const int next = id >= ScreenCount && id <= Mixer ? id : std::clamp(id, 0, ScreenCount - 1);
+    const int next = id >= ScreenCount && id <= LastScreen ? id : std::clamp(id, 0, ScreenCount - 1);
     if (next != current_) {
         active().leave();
     }
@@ -67,6 +70,12 @@ Screen& AppShell::active() noexcept
     }
     if (current_ == Mixer) {
         return *mixer_;
+    }
+    if (current_ == SampleEdit) {
+        return *sample_;
+    }
+    if (current_ == WaveEdit) {
+        return *wave_;
     }
     return *screens_[static_cast<std::size_t>(current_)];
 }
@@ -99,6 +108,23 @@ void AppShell::navigateRight(const ScreenContext& ctx) noexcept
                      instrument_->instrument());
     }
     setScreen(std::min(current_ + 1, ScreenCount - 1)); // the main row ends at Table: never step into Project
+}
+
+// SELECT+Down from Instrument: the Sample screen for a Sample instrument, else
+// the Wave screen (on the drawn wave the instrument plays, if it plays one).
+void AppShell::openInstrumentEditor(const ScreenContext& ctx)
+{
+    const int id = instrument_->instrument();
+    const auto& inst = ctx.doc.song().instruments[static_cast<std::size_t>(id)];
+    if (inst.type == engine::model::InstrumentType::Sample) {
+        sample_->open(id, instrument_->currentTrack());
+        setScreen(SampleEdit);
+        return;
+    }
+    const engine::ChipParams p = engine::readChipParams(inst);
+    const bool drawn = inst.type == engine::model::InstrumentType::Wave && engine::isDrawnWave(p.shape);
+    wave_->open(drawn ? p.shape - engine::kWaveDrawnFirst : -1, id, instrument_->currentTrack());
+    setScreen(WaveEdit);
 }
 
 void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ctx)
@@ -141,6 +167,13 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
                 if (a.dir == Direction::Up) {
                     setScreen(Rack);
                 }
+            } else if (current_ == SampleEdit || current_ == WaveEdit) {
+                if (a.dir == Direction::Up) {
+                    if (current_ == SampleEdit) {
+                        instrument_->open(sample_->instrument(), sample_->currentTrack()); // L/R may have moved on
+                    }
+                    setScreen(Instrument);
+                }
             } else if (a.dir == Direction::Left) {
                 setScreen(current_ - 1);
             } else if (a.dir == Direction::Right) {
@@ -155,8 +188,9 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
             } else if (a.dir == Direction::Down && current_ == Phrase) {
                 rack_->open(phrase_->currentTrack(), phrase_->phrase());
                 setScreen(Rack);
+            } else if (a.dir == Direction::Down && current_ == Instrument) {
+                openInstrumentEditor(ctx);
             }
-            // The Wave screen (below Instrument) arrives with M3.7.
             break;
         case ActionType::PlaySong:
             // From the Song screen's cursor row there; elsewhere from the row
@@ -190,7 +224,15 @@ void AppShell::draw(Framebuffer& fb, const ScreenContext& ctx) const
 {
     PanelState panels;
     const int column = mapColumn();
-    panels.map = MiniMap{kMainRow, column, kAbove[column], kBelow[column], (current_ == Project || current_ == File) ? -1 : (current_ == Groove || current_ == Rack || current_ == Mixer) ? 1 : 0};
+    const bool below = current_ == Groove || current_ == Rack || current_ == Mixer || current_ == SampleEdit || current_ == WaveEdit;
+    panels.map = MiniMap{kMainRow, column, kAbove[column], kBelow[column], (current_ == Project || current_ == File) ? -1 : below ? 1 : 0};
+    if (column == Instrument) {
+        // S or W: the editor SELECT+Down opens for this instrument.
+        const bool sample = current_ == SampleEdit ||
+                            (current_ != WaveEdit && ctx.doc.song().instruments[static_cast<std::size_t>(instrument_->instrument())].type ==
+                                                         engine::model::InstrumentType::Sample);
+        panels.map.below = sample ? 'S' : 'W';
+    }
     if (current_ == Mixer) {
         panels.map.below = 'M'; // two levels below Phrase: the map shows where you are
     }

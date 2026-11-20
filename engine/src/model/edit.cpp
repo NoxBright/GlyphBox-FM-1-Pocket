@@ -20,6 +20,7 @@ constexpr std::uint32_t kGrooves = offsetof(Song, grooves);
 constexpr std::uint32_t kRacks = offsetof(Song, racks);
 constexpr std::uint32_t kSamples = offsetof(Song, samples);
 constexpr std::uint32_t kMixerAt = offsetof(Song, mixer);
+constexpr std::uint32_t kWavesAt = offsetof(Song, waves);
 
 const std::uint8_t* bytesOf(const Song& s) noexcept { return reinterpret_cast<const std::uint8_t*>(&s); }
 std::uint8_t* bytesOf(Song& s) noexcept { return reinterpret_cast<std::uint8_t*>(&s); }
@@ -204,6 +205,33 @@ EditOp setMixerParam(const Song& s, int slot, int param, std::uint8_t value) noe
                      value);
 }
 
+EditOp setWavePoint(const Song& s, int wave, int frame, int point, std::int8_t value) noexcept
+{
+    if (!inRange(wave, kWaveCount) || !inRange(frame, kWaveFrames) || !inRange(point, kWaveLength)) {
+        return none();
+    }
+    return editValue(s, at(kWavesAt, wave, sizeof(DrawnWave)) + offsetof(DrawnWave, frames) +
+                            static_cast<std::uint32_t>(frame * kWaveLength + point),
+                     value);
+}
+
+EditOp setWaveFrameCount(const Song& s, int wave, int count) noexcept
+{
+    if (!inRange(wave, kWaveCount) || count < 1 || count > kWaveFrames) {
+        return none();
+    }
+    return editValue(s, at(kWavesAt, wave, sizeof(DrawnWave)) + offsetof(DrawnWave, frameCount), static_cast<std::uint8_t>(count));
+}
+
+std::vector<EditOp> setWaveFrame(const Song& s, int wave, int frame, std::span<const std::int8_t> points)
+{
+    if (!inRange(wave, kWaveCount) || !inRange(frame, kWaveFrames) || points.size() != static_cast<std::size_t>(kWaveLength)) {
+        return {};
+    }
+    return makeEdits(s, at(kWavesAt, wave, sizeof(DrawnWave)) + offsetof(DrawnWave, frames) + static_cast<std::uint32_t>(frame * kWaveLength),
+                     std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(points.data()), points.size()));
+}
+
 EditOp setTempo(const Song& s, std::uint16_t bpm) noexcept
 {
     bpm = std::clamp(bpm, kMinTempo, kMaxTempo);
@@ -274,7 +302,8 @@ EditTarget classify(std::uint32_t offset) noexcept
         {kGrooves, kRacks, sizeof(Groove), Pool::Grooves},
         {kRacks, kSamples, sizeof(Rack), Pool::Racks},
         {kSamples, kMixerAt, sizeof(SampleSlot), Pool::Samples},
-        {kMixerAt, static_cast<std::uint32_t>(sizeof(Song)), sizeof(RackSlot), Pool::Mixer},
+        {kMixerAt, kWavesAt, sizeof(RackSlot), Pool::Mixer},
+        {kWavesAt, static_cast<std::uint32_t>(sizeof(Song)), sizeof(DrawnWave), Pool::Waves},
     };
     for (const Range& r : kRanges) {
         if (offset >= r.begin && offset < r.end) {

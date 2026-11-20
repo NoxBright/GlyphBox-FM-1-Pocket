@@ -1,0 +1,540 @@
+// M3.7: drawn waves (Wave screen) and the sample settings of the Sample screen (decision 0032).
+
+#include "tracker/engine/document.hpp"
+#include "tracker/engine/engine.hpp"
+#include "tracker/engine/io/project_format.hpp"
+#include "tracker/engine/model/edit.hpp"
+#include "tracker/engine/realtime.hpp"
+#include "tracker/engine/sample/sample_data.hpp"
+#include "tracker/engine/sample/sample_library.hpp"
+#include "tracker/engine/sample/sample_params.hpp"
+#include "tracker/engine/sample/sample_voice.hpp"
+#include "tracker/engine/sample/starter_kit.hpp"
+#include "tracker/engine/synth/chip_params.hpp"
+#include "tracker/engine/synth/drawn_waves.hpp"
+#include "tracker/ui/framebuffer.hpp"
+#include "tracker/ui/shell/app_shell.hpp"
+
+#include <doctest.h>
+
+#include <cmath>
+#include <memory>
+#include <vector>
+
+using namespace tracker;
+using namespace tracker::engine;
+using namespace tracker::engine::model;
+
+namespace {
+
+constexpr double kTwoPi = 6.283185307179586;
+
+DrawnWave sineWave(int harmonic = 1, double amp = 100.0)
+{
+    DrawnWave w;
+    w.frameCount = 1;
+    for (int i = 0; i < kWaveLength; ++i) {
+        w.frames[0][static_cast<std::size_t>(i)] = static_cast<std::int8_t>(std::lround(amp * std::sin(kTwoPi * harmonic * i / kWaveLength)));
+    }
+    return w;
+}
+
+// Track 0 holds one note of a Wave instrument playing DRAWN 0.
+struct WaveRig {
+    std::unique_ptr<Engine> engine = std::make_unique<Engine>(48000);
+    Document doc{engine.get()};
+    WaveHost waves{engine.get()};
+    std::vector<float> buf = std::vector<float>(512 * 2);
+
+    explicit WaveRig(std::uint8_t morph = 0, int note = 48)
+    {
+        Instrument inst = makeChipInstrument(InstrumentType::Wave, "W");
+        ChipParams p = readChipParams(inst);
+        p.shape = static_cast<std::uint8_t>(kWaveDrawnFirst);
+        p.volume = 0xFF;
+        p.morph = morph;
+        writeChipParams(inst, p);
+        for (const EditOp& op : setInstrument(doc.song(), 0, inst)) {
+            REQUIRE(doc.edit(op));
+        }
+        PhraseStep on;
+        on.note = static_cast<std::uint8_t>(note);
+        on.instrument = 0;
+        REQUIRE(doc.edit(setPhraseStep(doc.song(), 0, 0, on)));
+        REQUIRE(doc.edit(setChainStep(doc.song(), 0, 0, ChainStep{0, 0})));
+        REQUIRE(doc.edit(setSongCell(doc.song(), 0, 0, 0)));
+    }
+    void drawFrame(int frame, const DrawnWave& from)
+    {
+        for (const EditOp& op : setWaveFrame(doc.song(), 0, frame, from.frames[0])) {
+            REQUIRE(doc.edit(op));
+        }
+    }
+    void settle()
+    {
+        while (doc.pending() > 0) {
+            doc.flush();
+            engine->process(buf.data(), 0);
+        }
+        waves.sync(doc.song());
+        engine->process(buf.data(), 0);
+        waves.collect();
+    }
+    std::vector<float> render(int blocks)
+    {
+        std::vector<float> out;
+        for (int b = 0; b < blocks; ++b) {
+            engine->process(buf.data(), 512);
+            out.insert(out.end(), buf.begin(), buf.end());
+        }
+        return out;
+    }
+};
+
+double rmsLeft(const std::vector<float>& x, std::size_t from, std::size_t to)
+{
+    double e = 0.0;
+    for (std::size_t i = from; i < to; ++i) {
+        e += static_cast<double>(x[2 * i]) * x[2 * i];
+    }
+    return std::sqrt(e / static_cast<double>(to - from));
+}
+
+// Correlation with a sine and cosine at `hz`: the amplitude of that partial.
+double partial(const std::vector<float>& x, double hz, std::size_t from, std::size_t to)
+{
+    double s = 0.0;
+    double c = 0.0;
+    for (std::size_t i = from; i < to; ++i) {
+        s += x[2 * i] * std::sin(kTwoPi * hz * static_cast<double>(i) / 48000.0);
+        c += x[2 * i] * std::cos(kTwoPi * hz * static_cast<double>(i) / 48000.0);
+    }
+    return 2.0 * std::sqrt(s * s + c * c) / static_cast<double>(to - from);
+}
+
+} // namespace
+
+TEST_CASE("drawn waves: pool, edit builders, classification and the WAVE chunk")
+{
+    auto s = std::make_unique<Song>();
+    CHECK(s->waves[3].framesInUse() == 1); // 0 reads as 1
+    const EditOp point = setWavePoint(*s, 3, 2, 63, -100);
+    REQUIRE(isValid(point));
+    CHECK(classify(point.offset).pool == Pool::Waves);
+    CHECK(classify(point.offset).index == 3);
+    REQUIRE(apply(*s, point));
+    CHECK(s->waves[3].frames[2][63] == -100);
+    REQUIRE(apply(*s, setWaveFrameCount(*s, 3, 16)));
+    CHECK(s->waves[3].framesInUse() == 16);
+    CHECK_FALSE(isValid(setWaveFrameCount(*s, 3, 17)));
+    CHECK_FALSE(isValid(setWavePoint(*s, 16, 0, 0, 0)));
+    CHECK(setWaveFrame(*s, 0, 0, std::span<const std::int8_t>(s->waves[0].frames[0].data(), 10)).empty());
+
+    const auto bytes = io::encodeProject(*s);
+    const io::DecodeResult back = io::decodeProject(bytes);
+    REQUIRE(back.song);
+    CHECK(back.song->waves == s->waves);
+    CHECK(back.warnings.empty());
+}
+
+TEST_CASE("drawn-wave tables pass through the drawn points and drop harmonics for high notes")
+{
+    DrawnWave w;
+    w.frameCount = 2;
+    for (int i = 0; i < kWaveLength; ++i) {
+        w.frames[0][static_cast<std::size_t>(i)] = static_cast<std::int8_t>(i < 32 ? 90 : -90); // a square
+        w.frames[1][static_cast<std::size_t>(i)] = static_cast<std::int8_t>(2 * i - 63);         // a ramp
+    }
+    const auto t = DrawnWaveTables::build(w);
+    REQUIRE(t->frames == 2);
+    const int full = DrawnWaveTables::kLevels - 1;
+    for (int f = 0; f < 2; ++f) {
+        double mean = 0.0;
+        for (int i = 0; i < kWaveLength; ++i) {
+            mean += w.frames[static_cast<std::size_t>(f)][static_cast<std::size_t>(i)] / 127.0;
+        }
+        mean /= kWaveLength;
+        for (int i = 0; i < kWaveLength; ++i) {
+            const double want = w.frames[static_cast<std::size_t>(f)][static_cast<std::size_t>(i)] / 127.0 - mean; // DC removed
+            REQUIRE(t->table(f, full)[i * (DrawnWaveTables::kSize / kWaveLength)] == doctest::Approx(want).epsilon(1e-4));
+        }
+    }
+    // Level 0 is the fundamental alone: one sinusoid (whatever its phase).
+    const float* l0 = t->table(0, 0);
+    constexpr int K = DrawnWaveTables::kSize;
+    double sn = 0.0;
+    double cs = 0.0;
+    for (int i = 0; i < K; ++i) {
+        sn += l0[i] * std::sin(kTwoPi * i / K);
+        cs += l0[i] * std::cos(kTwoPi * i / K);
+    }
+    CHECK(std::sqrt(sn * sn + cs * cs) * 2.0 / K > 0.5);
+    for (int i = 0; i < K; ++i) {
+        const double fit = (sn * std::sin(kTwoPi * i / K) + cs * std::cos(kTwoPi * i / K)) * 2.0 / K;
+        REQUIRE(l0[i] == doctest::Approx(fit).epsilon(1e-4));
+    }
+    CHECK(DrawnWaveTables::levelFor(261.6 / 48000.0) == 5);   // C-4: all 32 harmonics fit
+    CHECK(DrawnWaveTables::levelFor(4186.0 / 48000.0) == 2);  // C-8: only 4 do
+    CHECK(DrawnWaveTables::levelFor(0.3) == 0);
+}
+
+TEST_CASE("a Wave instrument plays a drawn wave at the note's pitch; an empty wave is silent")
+{
+    WaveRig silent;
+    silent.settle();
+    silent.engine->post({Command::Type::Play, 0.0f});
+    CHECK(rmsLeft(silent.render(20), 2000, 10000) < 1e-7);
+
+    WaveRig r(0, 57); // A-4
+    r.drawFrame(0, sineWave());
+    r.settle();
+    r.engine->post({Command::Type::Play, 0.0f});
+    const auto out = r.render(20);
+    CHECK(partial(out, 440.0, 2000, 10000) > 0.1);
+    CHECK(partial(out, 880.0, 2000, 10000) < partial(out, 440.0, 2000, 10000) * 0.01);
+}
+
+TEST_CASE("MORPH sweeps from frame 0 to the last frame; editing a wave changes playing notes")
+{
+    WaveRig r(0x30, 57); // (30/FF)^2 x 10 s = 0.14 s
+    r.drawFrame(0, sineWave(1));
+    r.drawFrame(1, sineWave(3));
+    REQUIRE(r.doc.edit(setWaveFrameCount(r.doc.song(), 0, 2)));
+    r.settle();
+    r.engine->post({Command::Type::Play, 0.0f});
+    const auto out = r.render(40);
+    // At the start the fundamental; after the sweep the third harmonic.
+    CHECK(partial(out, 440.0, 0, 2400) > partial(out, 1320.0, 0, 2400) * 4.0);
+    CHECK(partial(out, 1320.0, 12000, 18000) > partial(out, 440.0, 12000, 18000) * 4.0);
+
+    // Edit frame 1 while the note holds on it: the note follows, and nothing allocates on the audio thread.
+    r.drawFrame(1, sineWave(2));
+    while (r.doc.pending() > 0) {
+        r.doc.flush();
+    }
+    r.waves.sync(r.doc.song());
+    std::vector<float> after;
+    after.reserve(20 * 512 * 2); // the test's own buffer must not grow inside the real-time scope
+    const auto before = rt::allocationsInRealtime();
+    {
+        rt::ScopedRealtime realtime;
+        for (int b = 0; b < 20; ++b) {
+            r.engine->process(r.buf.data(), 512);
+            after.insert(after.end(), r.buf.begin(), r.buf.end());
+        }
+    }
+    CHECK(rt::allocationsInRealtime() == before);
+    r.waves.collect();
+    CHECK(r.waves.inFlight() == 0);
+    CHECK(partial(after, 880.0, 1000, 9000) > partial(after, 1320.0, 1000, 9000) * 4.0);
+}
+
+TEST_CASE("Wave instrument bytes: shape 8-23 picks a drawn wave, byte 19 is MORPH")
+{
+    Instrument inst = makeChipInstrument(InstrumentType::Wave, "W");
+    ChipParams p = readChipParams(inst);
+    CHECK(p.morph == 0);
+    p.shape = static_cast<std::uint8_t>(kWaveChoices - 1);
+    p.morph = 0x42;
+    writeChipParams(inst, p);
+    CHECK(inst.params[instrument_param::kWave + 3] == 0x42);
+    CHECK(readChipParams(inst) == p);
+    CHECK(isDrawnWave(readChipParams(inst).shape));
+    inst.params[instrument_param::kWave + 1] = 0xFF; // out of range: the last drawn wave
+    CHECK(readChipParams(inst).shape == kWaveChoices - 1);
+}
+
+// --- Sample settings --------------------------------------------------------------
+
+namespace {
+
+std::vector<float> renderSample(const SampleData* s, const SampleParams& p, int note, int frames)
+{
+    SampleVoice v;
+    v.start(s, p, static_cast<std::uint8_t>(note), 1.0f, 48000);
+    std::vector<float> out(static_cast<std::size_t>(frames) * 2, 0.0f);
+    v.render(out.data(), frames);
+    return out;
+}
+
+std::shared_ptr<const SampleData> ramp(int frames, float scale = 1.0f)
+{
+    std::vector<float> r(static_cast<std::size_t>(frames));
+    for (int i = 0; i < frames; ++i) {
+        r[static_cast<std::size_t>(i)] = scale * static_cast<float>(i) / static_cast<float>(frames);
+    }
+    return makeSample(r, 1, 48000, "ramp");
+}
+
+} // namespace
+
+TEST_CASE("sample settings round-trip: reverse 24, normalise 25, slices 26; defaults change nothing")
+{
+    Instrument inst = makeSampleInstrument(0, "S");
+    SampleParams p = readSampleParams(inst);
+    CHECK_FALSE(p.reverse);
+    CHECK_FALSE(p.normalise);
+    CHECK(p.slices == 0);
+    p.reverse = true;
+    p.normalise = true;
+    p.slices = 8;
+    writeSampleParams(inst, p);
+    CHECK(inst.params[sample_param::kReverse] == 1);
+    CHECK(inst.params[sample_param::kNormalise] == 1);
+    CHECK(inst.params[sample_param::kSlices] == 8);
+    CHECK(readSampleParams(inst) == p);
+    inst.params[sample_param::kSlices] = 0xFF;
+    CHECK(readSampleParams(inst).slices == sample_param::kMaxSlices);
+}
+
+TEST_CASE("reverse plays the region backwards, frame for frame")
+{
+    const auto s = ramp(1000);
+    SampleParams p;
+    p.reverse = true;
+    p.start = 0x4000; // frames 250 .. 749
+    p.end = 0xC000;
+    const auto out = renderSample(s.get(), p, 48, 500);
+    for (int i = 0; i < 500; ++i) {
+        REQUIRE(out[static_cast<std::size_t>(2 * i)] == s->at(static_cast<std::uint32_t>(749 - i), 0));
+    }
+}
+
+TEST_CASE("slices: the root plays slice 0, each semitone up the next, at the root's pitch")
+{
+    const auto s = ramp(800);
+    SampleParams p;
+    p.slices = 4; // 200 frames each
+    for (int k = 0; k < 6; ++k) {
+        CAPTURE(k);
+        const auto out = renderSample(s.get(), p, 48 + k, 260);
+        const int slice = k % 4;
+        for (int i = 0; i < 200; ++i) {
+            REQUIRE(out[static_cast<std::size_t>(2 * i)] == s->at(static_cast<std::uint32_t>(slice * 200 + i), 0));
+        }
+        CHECK(out[2 * 210] == 0.0f); // the slice ended
+    }
+    // Below the root wraps backwards: B-3 plays the last slice.
+    CHECK(renderSample(s.get(), p, 47, 1)[0] == s->at(600, 0));
+}
+
+TEST_CASE("normalise scales the sample's peak to full scale; off is exact")
+{
+    const auto s = ramp(1000, 0.25f);
+    SampleParams p;
+    const auto plain = renderSample(s.get(), p, 48, 1000);
+    p.normalise = true;
+    const auto loud = renderSample(s.get(), p, 48, 1000);
+    CHECK(s->peak == doctest::Approx(0.25f * 999.0f / 1000.0f));
+    for (int i = 0; i < 1000; ++i) {
+        REQUIRE(plain[static_cast<std::size_t>(2 * i)] == s->at(static_cast<std::uint32_t>(i), 0));
+        REQUIRE(loud[static_cast<std::size_t>(2 * i)] == doctest::Approx(s->at(static_cast<std::uint32_t>(i), 0) / s->peak));
+    }
+}
+
+TEST_CASE("replacing a sample in its slot stops voices still playing the old one")
+{
+    auto engine = std::make_unique<Engine>(48000);
+    Document doc{engine.get()};
+    SampleLibrary library{engine.get()};
+    std::vector<float> buf(512 * 2);
+    REQUIRE(library.assign(0, ramp(48000)));
+    for (const EditOp& op : setInstrument(doc.song(), 0, makeSampleInstrument(0, "R"))) {
+        REQUIRE(doc.edit(op));
+    }
+    while (doc.pending() > 0) {
+        doc.flush();
+        engine->process(buf.data(), 0);
+    }
+    engine->post({Command::Type::PreviewNote, 48.0f, 0, 0});
+    engine->process(buf.data(), 512);
+    CHECK(buf[2 * 511] != 0.0f);
+    REQUIRE(library.assign(0, ramp(10)));
+    engine->process(buf.data(), 512); // the swap stops the voice: nothing reads the old sample
+    library.collect();
+    CHECK(library.inFlight() == 0);
+    engine->process(buf.data(), 512);
+    CHECK(buf[2 * 511] == 0.0f);
+}
+
+// --- Screens ------------------------------------------------------------------------
+
+namespace {
+
+struct ScreenRig {
+    Document doc;
+    SampleLibrary library;
+    struct T : ui::Transport {
+        int previews = 0;
+        int lastNote = -1;
+        void playSong(int) override {}
+        void playPhrase(int, int) override {}
+        void stop() override {}
+        void previewNote(int, int, int note) override
+        {
+            ++previews;
+            lastNote = note;
+        }
+    } transport;
+    ui::Telemetry telemetry;
+    ui::ScreenContext ctx{doc, transport, telemetry, &library};
+    ui::AppShell shell;
+    ui::Framebuffer fb;
+    ScreenRig()
+    {
+        const auto kit = makeStarterKit();
+        for (std::size_t i = 0; i < kit.size(); ++i) {
+            library.assign(static_cast<int>(i), kit[i]);
+        }
+        for (const EditOp& op : starterProjectEdits(doc.song())) {
+            REQUIRE(doc.edit(op));
+        }
+    }
+    void act(ui::ActionType t, ui::Direction d = ui::Direction::Up, int times = 1)
+    {
+        for (int i = 0; i < times; ++i) {
+            ui::ActionList l;
+            l.push({t, d});
+            shell.update(l, 0, ctx);
+            shell.draw(fb, ctx);
+        }
+    }
+};
+
+} // namespace
+
+TEST_CASE("wave screen: below a non-sample instrument; tools, frames, tween and points edit the wave")
+{
+    using ui::ActionType;
+    using ui::Direction;
+    using W = ui::WaveScreen;
+    ScreenRig r;
+    r.shell.setScreen(ui::AppShell::Instrument);
+    r.act(ActionType::NextItem, Direction::Up, 5); // instrument 05: NONE
+    r.act(ActionType::NavScreen, Direction::Down);
+    REQUIRE(r.shell.screen() == ui::AppShell::WaveEdit);
+    W& w = r.shell.waveScreen();
+    CHECK(w.field() == W::Graph);
+
+    r.act(ActionType::Move, Direction::Up); // TOOL: SINE
+    REQUIRE(w.field() == W::Tool);
+    r.act(ActionType::Confirm);
+    const auto& wave = r.doc.song().waves[0];
+    CHECK(wave.frames[0][16] == 127); // a quarter cycle in: the top
+    CHECK(wave.frames[0][48] == -127);
+
+    // Four frames; the last one inverted; tween fills the middle.
+    r.act(ActionType::Move, Direction::Up);
+    r.act(ActionType::Move, Direction::Right, 2);
+    REQUIRE(w.field() == W::Frames);
+    r.act(ActionType::ValueChange, Direction::Right, 3);
+    CHECK(wave.framesInUse() == 4);
+    r.act(ActionType::NextItem, Direction::Up, 3);
+    CHECK(w.frame() == 3);
+    r.act(ActionType::Move, Direction::Down); // TWEEN
+    r.act(ActionType::Move, Direction::Left); // TOOL
+    r.act(ActionType::ValueChange, Direction::Right, 15); // clamps at the last tool: COPY PREV
+    CHECK(w.tool() == W::kToolCount - 1);
+    r.act(ActionType::ValueChange, Direction::Left, 4); // INVERT
+    REQUIRE(W::kToolNames[static_cast<std::size_t>(w.tool())] == "INVERT");
+    r.act(ActionType::Confirm); // inverts the empty frame 3: still flat
+    r.act(ActionType::ValueChange, Direction::Right, 4); // COPY PREV: frame 2 is flat too
+    r.act(ActionType::ValueChange, Direction::Left, 14); // SINE
+    r.act(ActionType::Confirm);
+    r.act(ActionType::ValueChange, Direction::Right, 10); // INVERT
+    r.act(ActionType::Confirm);
+    CHECK(wave.frames[3][16] == -127);
+    r.act(ActionType::Move, Direction::Right); // TWEEN
+    r.act(ActionType::Confirm);
+    CHECK(wave.frames[1][16] == 42); // 127 x 2/3 - 127 x 1/3
+    CHECK(wave.frames[2][16] == -42);
+
+    // A point: A+Up +16, B+A zero; one undo step per action.
+    r.act(ActionType::Move, Direction::Down);
+    REQUIRE(w.field() == W::Graph);
+    r.act(ActionType::PageJump, Direction::Right, 2);
+    CHECK(w.point() == 16);
+    r.act(ActionType::ValueChange, Direction::Down);
+    CHECK(wave.frames[3][16] == -127); // clamped
+    r.act(ActionType::Cut);
+    CHECK(wave.frames[3][16] == 0);
+    r.act(ActionType::Undo);
+    CHECK(wave.frames[3][16] == -127);
+
+    r.act(ActionType::PlayStop);
+    CHECK(r.transport.previews == 1);
+    r.act(ActionType::NavScreen, Direction::Up);
+    CHECK(r.shell.screen() == ui::AppShell::Instrument);
+}
+
+TEST_CASE("wave screen opens on the drawn wave the instrument plays")
+{
+    ScreenRig r;
+    Instrument inst = makeChipInstrument(InstrumentType::Wave, "W");
+    inst.params[instrument_param::kWave + 1] = static_cast<std::uint8_t>(kWaveDrawnFirst + 0xA);
+    for (const EditOp& op : setInstrument(r.doc.song(), 6, inst)) {
+        REQUIRE(r.doc.edit(op));
+    }
+    r.shell.setScreen(ui::AppShell::Instrument);
+    r.act(ui::ActionType::NextItem, ui::Direction::Up, 6);
+    r.act(ui::ActionType::NavScreen, ui::Direction::Down);
+    REQUIRE(r.shell.screen() == ui::AppShell::WaveEdit);
+    CHECK(r.shell.waveScreen().wave() == 0xA);
+}
+
+TEST_CASE("sample screen: below a sample instrument; points step by the zoom; toggles, slices and resets")
+{
+    using ui::ActionType;
+    using ui::Direction;
+    using S = ui::SampleScreen;
+    ScreenRig r;
+    r.shell.setScreen(ui::AppShell::Instrument); // instrument 00: KICK
+    r.act(ActionType::NavScreen, Direction::Down);
+    REQUIRE(r.shell.screen() == ui::AppShell::SampleEdit);
+    S& s = r.shell.sampleScreen();
+    const auto params = [&] { return readSampleParams(r.doc.song().instruments[0]); };
+
+    CHECK(S::pointStep(0) == 0x10000 / 232);
+    CHECK(S::pointStep(S::kMaxZoom) == 1);
+    r.act(ActionType::ValueChange, Direction::Right); // START one pixel at 1X
+    CHECK(params().start == S::pointStep(0));
+
+    r.act(ActionType::Move, Direction::Right); // REVERSE
+    r.act(ActionType::Move, Direction::Down, 3); // ZOOM
+    REQUIRE(s.field() == S::Zoom);
+    r.act(ActionType::ValueChange, Direction::Up); // +4 levels: 16X
+    CHECK(s.zoom() == 4);
+    r.act(ActionType::Move, Direction::Left); // LOOP ST
+    r.act(ActionType::PageJump, Direction::Up); // START
+    REQUIRE(s.field() == S::Start);
+    r.act(ActionType::ValueChange, Direction::Right);
+    CHECK(params().start == S::pointStep(0) + S::pointStep(4));
+    r.act(ActionType::Cut);
+    CHECK(params().start == 0);
+
+    r.act(ActionType::Move, Direction::Right); // REVERSE
+    r.act(ActionType::ValueChange, Direction::Right);
+    CHECK(params().reverse);
+    r.act(ActionType::Move, Direction::Down); // NORMALISE
+    r.act(ActionType::ValueChange, Direction::Left);
+    CHECK(params().normalise);
+    r.act(ActionType::Move, Direction::Down); // SLICES: 0 -> 2 -> 3, back over 1 to 0
+    r.act(ActionType::ValueChange, Direction::Right);
+    CHECK(params().slices == 2);
+    r.act(ActionType::ValueChange, Direction::Up);
+    CHECK(params().slices == 18);
+    r.act(ActionType::ValueChange, Direction::Up, 4);
+    CHECK(params().slices == sample_param::kMaxSlices);
+    r.act(ActionType::Cut);
+    CHECK(params().slices == 0);
+    r.act(ActionType::ValueChange, Direction::Right);
+    r.act(ActionType::ValueChange, Direction::Left);
+    CHECK(params().slices == 0);
+
+    r.act(ActionType::PlayStop);
+    CHECK(r.transport.lastNote == params().rootNote);
+    r.act(ActionType::NextItem); // instrument 01 is a sample too; the Instrument screen follows on the way back
+    r.act(ActionType::NavScreen, Direction::Up);
+    CHECK(r.shell.screen() == ui::AppShell::Instrument);
+    CHECK(r.shell.instrumentScreen().instrument() == 1);
+}

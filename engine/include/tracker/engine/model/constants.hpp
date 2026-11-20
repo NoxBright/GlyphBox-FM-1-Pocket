@@ -24,6 +24,9 @@ inline constexpr int kGrooveSteps = 16;
 inline constexpr int kRackSlots = 8;         // effect slots 1-8 (slot 0 = channel strip)
 inline constexpr int kRackParams = 16;       // parameters 0-F per slot
 inline constexpr int kSampleSlots = 128;     // ids 00-7F
+inline constexpr int kWaveCount = 16;        // drawn waves 0-F (decision 0032)
+inline constexpr int kWaveFrames = 16;       // frames per drawn wave, to morph through
+inline constexpr int kWaveLength = 64;       // points per frame, signed 8-bit
 
 // --- Byte encodings ----------------------------------------------------------
 // "Nothing here" for every id-like byte: song cells, chain steps, instrument

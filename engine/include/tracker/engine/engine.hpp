@@ -66,6 +66,12 @@ struct SampleSwap {
 };
 
 // Puts an effect in a rack slot (see RackHost). `slot` is 0-7 for slots 1-8.
+// Puts a drawn wave's tables in the engine (see WaveHost).
+struct WaveSwap {
+    std::uint8_t wave = 0;
+    const DrawnWaveTables* tables = nullptr;
+};
+
 struct EffectSwap {
     std::uint8_t track = 0;
     std::uint8_t slot = 0;
@@ -104,6 +110,9 @@ public:
     // Rack effect hand-off (used by RackHost, not directly). Same protocol as samples.
     bool postEffect(const EffectSwap& s) noexcept { return effectSwaps_.tryPush(s); }
     bool popRetiredEffect(Effect*& out) noexcept { return retiredEffects_.tryPop(out); }
+    // Drawn-wave tables (WaveHost): swapped in at the next block, the old ones handed back.
+    bool postWave(std::uint8_t wave, const DrawnWaveTables* t) noexcept { return waveSwaps_.tryPush({wave, t}); }
+    bool popRetiredWave(const DrawnWaveTables*& out) noexcept { return retiredWaves_.tryPop(out); }
     Levels takeLevels() noexcept;
 
     // Number of edit ops the audio thread has applied so far.
@@ -168,6 +177,7 @@ private:
     void applyEdits() noexcept;
     void applySampleSwaps() noexcept;
     void applyEffectSwaps() noexcept;
+    void applyWaveSwaps() noexcept;
     void resetRacks() noexcept;
     void rackParamChanged(int track, int slot, int param) noexcept;
     void mixerParamChanged(int slot, int param, bool snap) noexcept;
@@ -192,6 +202,8 @@ private:
     SpscQueue<const SampleData*, 256> retired_; // > SampleLibrary::kMaxInFlight: never full
     SpscQueue<EffectSwap, 128> effectSwaps_;
     SpscQueue<Effect*, 128> retiredEffects_;    // > RackHost::kMaxInFlight: never full
+    SpscQueue<WaveSwap, 128> waveSwaps_;
+    SpscQueue<const DrawnWaveTables*, 128> retiredWaves_; // > WaveHost::kMaxInFlight: never full
     SpscQueue<ScopeFrame, 8> scope_;
     std::atomic<std::uint32_t> peakLeftBits_{0};
     std::atomic<std::uint32_t> peakRightBits_{0};
@@ -206,6 +218,7 @@ private:
 
     // Audio-thread state.
     std::array<const SampleData*, model::kSampleSlots> samples_{};
+    std::array<const DrawnWaveTables*, model::kWaveCount> waves_{};
     // Racks as they play: the song's racks, changed by FX columns, reset on play.
     std::array<model::Rack, model::kTrackCount> live_{};
     std::array<std::array<Effect*, model::kRackSlots>, model::kTrackCount> effects_{};

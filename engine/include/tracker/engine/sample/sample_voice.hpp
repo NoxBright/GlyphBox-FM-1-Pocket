@@ -12,6 +12,11 @@
 //   come out unchanged.
 // - Region: plays from the start point to the end point. With a forward loop
 //   it then repeats loop start .. end until released; without, it stops.
+// - Slices (decision 0032): the region in N equal parts; the root note plays
+//   slice 0, each semitone up the next one (wrapping), always at the root's
+//   pitch. A looping slice repeats the whole slice.
+// - Reverse plays the region (or slice) backwards; NORMALISE scales the sample
+//   so its peak reaches full scale.
 // - release(seconds) fades out linearly (default 5 ms: just enough to avoid a
 //   click). Instrument envelopes with longer releases arrive in M3.1.
 // - setGain() glides to a new level over 5 ms, so volume changes never zipper.
@@ -49,6 +54,13 @@ public:
     void setGain(float gain) noexcept;
     bool releasing() const noexcept { return fadeStep_ > 0.0f || env_.releasing(); }
     void stop() noexcept { active_ = false; }
+    // The engine replaced this sample in its slot: a voice still playing it stops (the UI may free it).
+    void dropSample(const SampleData* old) noexcept
+    {
+        if (data_ == old) {
+            active_ = false;
+        }
+    }
     bool active() const noexcept { return active_; }
 
     // Adds `frames` frames of stereo output to `out` (interleaved L R).
@@ -65,6 +77,9 @@ private:
     const SampleData* data_ = nullptr;
     bool active_ = false;
     bool looping_ = false;
+    bool reverse_ = false;
+    bool sliced_ = false;
+    float normGain_ = 1.0f;
     bool sinc_ = false;
     int sincLevel_ = 0;
     double position_ = 0.0;   // in source frames

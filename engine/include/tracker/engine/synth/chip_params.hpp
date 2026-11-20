@@ -7,8 +7,9 @@
 //
 //   bytes  0-10  Sample (sample_params.hpp)
 //   bytes 12-15  Pulse: volume, duty, sweep (signed), fine (signed)
-//   bytes 16-18  Wave:  volume, wave shape, fine (signed)
+//   bytes 16-19  Wave:  volume, wave (0-7 built in, 8-17h drawn waves 0-F), fine (signed), morph
 //   bytes 20-22  Noise: volume, mode, fine (signed)
+//   bytes 24-26  Sample again: reverse, normalise, slices (sample_params.hpp)
 //   bytes 32-36  every type: attack, decay, sustain drop, release, crush
 //
 // The envelope bytes are stored so that all zeros means "no envelope": attack
@@ -41,7 +42,10 @@ constexpr double envelopeSeconds(std::uint8_t v) noexcept
 
 enum class NoiseMode : std::uint8_t { Long = 0, Short, White, Count };
 
-inline constexpr int kWaveShapeCount = 8;
+inline constexpr int kWaveShapeCount = 8;   // built-in shapes 0-7
+inline constexpr int kWaveDrawnFirst = 8;   // shapes 8 .. 8+15 play drawn waves 0-F (decision 0032)
+inline constexpr int kWaveChoices = kWaveDrawnFirst + model::kWaveCount;
+constexpr bool isDrawnWave(int shape) noexcept { return shape >= kWaveDrawnFirst && shape < kWaveChoices; }
 inline constexpr std::array<std::string_view, kWaveShapeCount> kWaveShapeNames = {
     "SINE", "TRIANGLE", "SAW", "SQUARE", "PULSE 25", "PULSE 12", "ORGAN", "HOLLOW"};
 inline constexpr std::array<std::string_view, 3> kNoiseModeNames = {"LONG", "SHORT", "WHITE"};
@@ -52,12 +56,13 @@ struct ChipParams {
     std::int8_t sweep = 0;      // Pulse only: semitones per second x 4 (signed)
     std::int8_t fineTune = 0;   // 1/128 semitone
     std::uint8_t crush = 0;     // 0 = clean; 1-F: fewer amplitude levels (deliberate lo-fi)
+    std::uint8_t morph = 0;     // Wave only: 00 stays on frame 0; else sweeps frame 0 -> last in (v/FF)^2 x 10 s
     bool operator==(const ChipParams&) const = default;
 };
 
 namespace instrument_param {
 inline constexpr int kPulse = 12; // volume, duty, sweep, fine
-inline constexpr int kWave = 16;  // volume, shape, fine
+inline constexpr int kWave = 16;  // volume, shape, fine, morph
 inline constexpr int kNoise = 20; // volume, mode, fine
 inline constexpr int kAttack = 32;
 inline constexpr int kDecay = 33;
@@ -76,7 +81,7 @@ ChipParams readChipParams(const model::Instrument& inst) noexcept;
 void writeChipParams(model::Instrument& inst, const ChipParams& p) noexcept;
 
 // Byte offset of a chip setting for the instrument's type, or -1.
-// field: 0 volume, 1 shape (duty / wave / mode), 2 sweep (Pulse), 3 fine.
+// field: 0 volume, 1 shape (duty / wave / mode), 2 sweep (Pulse), 3 fine, 4 morph (Wave).
 int chipParamOffset(model::InstrumentType t, int field) noexcept;
 
 // True if the type's region holds nothing yet (never used as that type).

@@ -21,12 +21,15 @@ public:
     }
 
     void startChip(model::InstrumentType type, const ChipParams& p, const EnvelopeParams& env, std::uint8_t note,
-                   float gain, int rate) noexcept
+                   float gain, int rate, const DrawnWaveTables* drawn = nullptr) noexcept
     {
         chip_ = true;
         sampleVoice_.stop();
-        chipVoice_.start(type, p, env, note, gain, rate);
+        chipVoice_.start(type, p, env, note, gain, rate, drawn);
     }
+
+    void replaceWave(const DrawnWaveTables* old, const DrawnWaveTables* now) noexcept { chipVoice_.replaceWave(old, now); }
+    void dropSample(const SampleData* old) noexcept { sampleVoice_.dropSample(old); }
 
     void release() noexcept { chip_ ? chipVoice_.release() : sampleVoice_.release(); }
     void setGain(float g) noexcept { chip_ ? chipVoice_.setGain(g) : sampleVoice_.setGain(g); }
