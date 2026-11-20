@@ -59,7 +59,12 @@ struct StepEvent {
 };
 
 // What the sequencer is playing (M2.6, decision 0024).
-enum class PlayMode : std::uint8_t { Stopped, Song, Chain, Phrase, Table };
+// Live (M4.4, decision 0036): tracks loop their chains and change when told to.
+enum class PlayMode : std::uint8_t { Stopped, Song, Chain, Phrase, Table, Live };
+
+// A live queue entry: a song row, or one of these.
+inline constexpr std::int16_t kLiveNone = -1;
+inline constexpr std::int16_t kLiveStop = -2;
 
 // Where a track is, for the UI's play markers.
 struct TrackPosition {
@@ -71,6 +76,7 @@ struct TrackPosition {
     std::uint8_t chain = model::kEmpty;  // chain being walked (song or chain mode), or kEmpty
     std::uint8_t table = model::kEmpty;  // table running on the track, or kEmpty
     std::uint8_t tableRow = 0;
+    std::int16_t queued = kLiveNone;     // live mode: the song row queued next, kLiveStop, or kLiveNone
 };
 
 class Sequencer {
@@ -98,6 +104,16 @@ public:
     // Table preview: only `track` plays, one `note` with `instrument` and table
     // `table` running (no phrase). Used by START on the Table screen.
     void playTable(const model::Song& song, int track, int instrument, int note, int table) noexcept;
+
+    // Live mode (M4.4, decision 0036): every track loops the chain it plays.
+    // queueLive() asks `track` to play the chain in song row `row` next
+    // (kLiveStop: to stop; kLiveNone: forget the request). A playing track
+    // changes at the end of its chain; an idle one starts at the next phrase
+    // start of the lowest-numbered playing track, or at once if none plays.
+    // Not playing live yet: live play starts first, with every track idle.
+    void queueLive(const model::Song& song, int track, int row) noexcept;
+    // Queues song row `row` on every track: its chains, and stops for empty cells.
+    void queueLiveRow(const model::Song& song, int row) noexcept;
 
     // Stop. Sounding notes get a NoteOff at frame 0 of the next advance().
     void stop() noexcept;
@@ -152,6 +168,7 @@ private:
         bool tableFresh = false;             // started this tick: play row 0, do not advance
         int previewNote = -1;                // >= 0: table preview of this note
         int previewTable = -1;               // ... with this table
+        int queued = kLiveNone;              // live mode: song row next, kLiveStop, or kLiveNone
 
         // Command state (decision 0019).
         int tickInStep = 0;
@@ -174,6 +191,8 @@ private:
     };
 
     void resetTracks(const model::Song& song) noexcept;
+    void startLive(const model::Song& song) noexcept;
+    void liveStarts(const model::Song& song) noexcept;
     void tick(const model::Song& song, std::uint32_t frame) noexcept;
     void endSong(std::uint32_t frame) noexcept;
     void advanceStep(const model::Song& song, Track& t) noexcept;

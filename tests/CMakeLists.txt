@@ -11,6 +11,7 @@ add_executable(tracker_unit_tests
     unit/test_input_log.cpp
     unit/test_instrument_project_screens.cpp
     unit/test_layout.cpp
+    unit/test_live.cpp
     unit/test_manual.cpp
     unit/test_midi_clock.cpp
     unit/test_midi_out.cpp

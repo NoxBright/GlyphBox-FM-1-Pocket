@@ -271,6 +271,16 @@ public:
         engine_.post(c);
     }
 
+    void queueLive(int track, int row) override
+    {
+        tracker::engine::Command c{tracker::engine::Command::Type::LiveQueue, static_cast<float>(row)};
+        c.track = static_cast<std::uint8_t>(track);
+        engine_.post(c);
+    }
+    void queueLiveRow(int row) override
+    {
+        engine_.post({tracker::engine::Command::Type::LiveQueueRow, static_cast<float>(row)});
+    }
     void playTable(int track, int instrument, int note, int table) override
     {
         tracker::engine::Command c{tracker::engine::Command::Type::PlayTable, static_cast<float>(note)};
@@ -487,6 +497,7 @@ int main(int argc, char** argv)
             tt.table = p.table;
             tt.chain = p.chain;
             tt.tableRow = p.tableRow;
+            tt.queued = p.queued;
         }
         telemetry.mode = engine->playMode();
         telemetry.rack.valid = true;

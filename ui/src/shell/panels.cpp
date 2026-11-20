@@ -119,6 +119,7 @@ void drawRightPanel(Framebuffer& fb, const PanelState& st)
         case engine::PlayMode::Chain: mode = "CHAIN"; break;
         case engine::PlayMode::Phrase: mode = "PHRASE"; break;
         case engine::PlayMode::Table: mode = "TABLE"; break;
+        case engine::PlayMode::Live: mode = "LIVE"; break;
         default: break;
         }
         drawText(fb, x, kRightPanel.bottom() - kGlyphH - 3, mode, Colour::Play);

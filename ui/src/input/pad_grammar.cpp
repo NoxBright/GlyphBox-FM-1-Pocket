@@ -76,7 +76,14 @@ ActionList PadGrammar::update(PadBits held) noexcept
     }
 
     if (isHeld(pressed, PadButton::Start)) {
-        out.push({sel ? ActionType::PlaySong : ActionType::PlayStop});
+        if (sel) {
+            out.push({ActionType::PlaySong});
+        } else if (b) {
+            out.push({ActionType::PlayRow});
+            bChorded_ = true;
+        } else {
+            out.push({ActionType::PlayStop});
+        }
     }
 
     // D-pad, interpreted by whichever modifier is held (SELECT > A > B).
@@ -155,6 +162,7 @@ std::string_view actionShortName(ActionType type) noexcept
     case ActionType::Undo: return "UNDO";
     case ActionType::Redo: return "REDO";
     case ActionType::PlaySong: return "SONG";
+    case ActionType::PlayRow: return "ROW";
     }
     return "?";
 }

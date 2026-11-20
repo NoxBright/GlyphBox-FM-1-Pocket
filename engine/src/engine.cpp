@@ -49,6 +49,7 @@ Engine::Engine(int sampleRate)
         trackInfo_[i].store((std::uint32_t{model::kEmpty} << 16) | (std::uint32_t{model::kEmpty} << 8) | model::kEmpty,
                             std::memory_order_relaxed);
         chainInfo_[i].store(model::kEmpty, std::memory_order_relaxed);
+        liveQueued_[i].store(kLiveNone, std::memory_order_relaxed);
     }
 }
 
@@ -524,6 +525,17 @@ void Engine::applyCommands() noexcept
             resetForPlay();
             sequencer_.playTable(*mirror_, c.track, c.instrument, static_cast<int>(c.value), c.table);
             break;
+        case Command::Type::LiveQueue:
+        case Command::Type::LiveQueueRow:
+            if (sequencer_.mode() != PlayMode::Live) {
+                resetForPlay(); // live play starts like any play: the same way every time
+            }
+            if (c.type == Command::Type::LiveQueue) {
+                sequencer_.queueLive(*mirror_, c.track, static_cast<int>(c.value));
+            } else {
+                sequencer_.queueLiveRow(*mirror_, static_cast<int>(c.value));
+            }
+            break;
         case Command::Type::PreviewNote: {
             StepEvent e;
             e.track = c.track;
@@ -626,6 +638,7 @@ void Engine::publishPositions() noexcept
     mode_.store(static_cast<std::uint8_t>(sequencer_.mode()), std::memory_order_relaxed);
     for (int i = 0; i < model::kTrackCount; ++i) {
         const TrackPosition p = sequencer_.position(i);
+        liveQueued_[static_cast<std::size_t>(i)].store(p.queued, std::memory_order_relaxed);
         const std::uint32_t packed = (p.playing ? 0x01000000u : 0u) | (std::uint32_t{p.songRow} << 16) |
                                      (std::uint32_t{p.chainStep} << 8) | std::uint32_t{p.phraseStep};
         positions_[static_cast<std::size_t>(i)].store(packed, std::memory_order_relaxed);
@@ -662,6 +675,7 @@ TrackPosition Engine::playPosition(int track) const noexcept
     p.table = static_cast<std::uint8_t>(info >> 16);
     p.tableRow = static_cast<std::uint8_t>((info >> 24) & 0x0F);
     p.chain = chainInfo_[static_cast<std::size_t>(track)].load(std::memory_order_relaxed);
+    p.queued = liveQueued_[static_cast<std::size_t>(track)].load(std::memory_order_relaxed);
     return p;
 }
 
@@ -945,14 +959,16 @@ void Engine::renderMaster(int frames) noexcept
 
 void Engine::renderSubBlock(float* out, int frames, float& peakL, float& peakR) noexcept
 {
-    const bool wasPlayingSong = sequencer_.mode() == PlayMode::Song;
+    // Live mode is song playback too: it sends clock.
+    const auto songLike = [](PlayMode m) { return m == PlayMode::Song || m == PlayMode::Live; };
+    const bool wasPlayingSong = songLike(sequencer_.mode());
     lastEventCount_ = sequencer_.advance(*mirror_, frames, events_);
     eventsTotal_.fetch_add(static_cast<std::uint64_t>(lastEventCount_), std::memory_order_relaxed);
-    const bool songTicks = wasPlayingSong || sequencer_.mode() == PlayMode::Song;
+    const bool songTicks = wasPlayingSong || songLike(sequencer_.mode());
     for (std::uint32_t at : sequencer_.tickFrames()) {
         clockTicked(framesRendered_ + at, songTicks);
     }
-    if (wasPlayingSong && sequencer_.mode() != PlayMode::Song && clockOutStarted_) {
+    if (wasPlayingSong && !songLike(sequencer_.mode()) && clockOutStarted_) {
         pushClockOut(MidiOutEvent::Kind::Stop, framesRendered_); // a play-once pass ended
         clockOutStarted_ = false;
     }

@@ -47,6 +47,7 @@ enum class ActionType : std::uint8_t {
     Undo,
     Redo,
     PlaySong,
+    PlayRow, // B + START: live mode, queue the cursor's song row on every track (M4.4)
 };
 
 struct Action {

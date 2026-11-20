@@ -23,6 +23,7 @@ struct TrackTelemetry {
     std::uint8_t chain = engine::model::kEmpty;  // chain being walked, or kEmpty
     std::uint8_t table = engine::model::kEmpty;  // table running, or kEmpty
     std::uint8_t tableRow = 0;
+    std::int16_t queued = engine::kLiveNone; // live mode: song row queued next, kLiveStop or kLiveNone
     float peak = 0.0f; // output level after the strip since the last frame, linear
 };
 
@@ -106,6 +107,10 @@ public:
     virtual void previewNote(int /*track*/, int /*instrument*/, int /*note*/) {}
     // Audition a table: one note of an instrument with the table running, until stop().
     virtual void playTable(int /*track*/, int /*instrument*/, int /*note*/, int /*table*/) {}
+    // Live mode (M4.4): queue song row `row` on `track` (kLiveStop: stop it;
+    // kLiveNone: cancel), or a whole row on every track. Starts live play if needed.
+    virtual void queueLive(int /*track*/, int /*row*/) {}
+    virtual void queueLiveRow(int /*row*/) {}
 };
 
 } // namespace tracker::ui

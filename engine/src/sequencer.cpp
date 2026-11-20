@@ -116,6 +116,63 @@ void Sequencer::play(const Song& song, int row, bool once) noexcept
     releasePending_ = release;
 }
 
+// --- Live mode (M4.4, decision 0036) ------------------------------------------------
+
+void Sequencer::startLive(const Song& song) noexcept
+{
+    resetTracks(song);
+    const bool release = releasePending_;
+    playing_ = true;
+    mode_ = PlayMode::Live;
+    releasePending_ = release;
+}
+
+void Sequencer::queueLive(const Song& song, int track, int row) noexcept
+{
+    if (track < 0 || track >= kTrackCount || row >= kSongRows || row < kLiveStop) {
+        return;
+    }
+    if (mode() != PlayMode::Live) {
+        startLive(song);
+    }
+    Track& t = tracks_[static_cast<std::size_t>(track)];
+    t.queued = (row == kLiveStop && !t.active) ? kLiveNone : row;
+}
+
+void Sequencer::queueLiveRow(const Song& song, int row) noexcept
+{
+    if (row < 0 || row >= kSongRows) {
+        return;
+    }
+    for (int i = 0; i < kTrackCount; ++i) {
+        queueLive(song, i, validChain(cellAt(song, row, i)) ? row : kLiveStop);
+    }
+}
+
+// Idle tracks with a queued chain start together, on the lead track's next
+// phrase start (the lowest-numbered track playing), or at once if none plays.
+void Sequencer::liveStarts(const Song& song) noexcept
+{
+    const Track* lead = nullptr;
+    for (const Track& t : tracks_) {
+        if (t.active) {
+            lead = &t;
+            break;
+        }
+    }
+    const bool now = lead == nullptr || (lead->ticksLeft == 0 && lead->phraseStep == 0);
+    if (!now) {
+        return;
+    }
+    for (Track& t : tracks_) {
+        if (!t.active && t.queued >= 0) {
+            const int row = t.queued;
+            t = Track{};
+            t.active = enterChainAt(song, t, row);
+        }
+    }
+}
+
 void Sequencer::stop() noexcept
 {
     if (playing_) {
@@ -141,6 +198,7 @@ TrackPosition Sequencer::position(int track) const noexcept
               : t.previewChain >= 0                                    ? static_cast<std::uint8_t>(t.previewChain)
                                                                        : chainAt_[static_cast<std::size_t>(track)];
     p.tableRow = static_cast<std::uint8_t>(t.tableRow);
+    p.queued = playing_ && mode_ == PlayMode::Live ? static_cast<std::int16_t>(t.queued) : kLiveNone;
     return p;
 }
 
@@ -227,6 +285,18 @@ void Sequencer::advanceStepInner(const Song& song, Track& t) noexcept
             t.chainStep = nextChainStep;
             return;
         }
+    }
+
+    if (mode_ == PlayMode::Live) {
+        // Live: the chain ends; the queued one follows, or a stop, or it loops.
+        const int queued = t.queued;
+        t.queued = kLiveNone;
+        if (queued == kLiveStop) {
+            t.active = false; // its note is released by tick()
+        } else if (!enterChainAt(song, t, queued >= 0 ? queued : t.songRow)) {
+            t.active = false; // the cell was emptied by an edit
+        }
+        return;
     }
 
     // Chain finished: next song row, or back to the top of this block.
@@ -523,6 +593,21 @@ void Sequencer::tick(const Song& song, std::uint32_t frame) noexcept
         if (t.active && t.previewNote < 0 && t.ticksLeft == 0 && t.started) {
             advanceStep(song, t);
         }
+    }
+    if (mode_ == PlayMode::Live) {
+        for (int i = 0; i < kTrackCount; ++i) {
+            Track& t = tracks_[static_cast<std::size_t>(i)];
+            if (!t.active && t.noteOn) { // a live track that just stopped
+                StepEvent e;
+                e.frame = frame;
+                e.track = static_cast<std::uint8_t>(i);
+                e.action = StepEvent::NoteAction::NoteOff;
+                e.instrument = t.instrument;
+                emit(e);
+                t.noteOn = false;
+            }
+        }
+        liveStarts(song);
     }
     if (once_ && mode_ == PlayMode::Song) {
         bool done = true;

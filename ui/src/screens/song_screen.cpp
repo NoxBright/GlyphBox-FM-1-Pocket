@@ -192,16 +192,39 @@ void SongScreen::handle(const Action& a, ScreenContext& ctx)
     }
     case ActionType::Cut: ctx.doc.edit(setSongCell(ctx.doc.song(), row_, track_, kEmpty)); break;
     case ActionType::Clone: clone(ctx, a.dir == Direction::Right); break;
+    case ActionType::PrevItem:
+    case ActionType::NextItem: live_ = !live_; break;
     default: break;
     }
 }
 
-void SongScreen::play(ScreenContext& ctx) { ctx.transport.playSong(row_); }
+void SongScreen::play(ScreenContext& ctx)
+{
+    if (!live_) {
+        ctx.transport.playSong(row_);
+        return;
+    }
+    // Live: the cell's chain next on its track; an empty cell or the chain
+    // already playing stops the track; asking again for what is queued cancels it.
+    const TrackTelemetry& tt = ctx.telemetry.tracks[static_cast<std::size_t>(track_)];
+    const bool livePlaying = ctx.telemetry.mode == engine::PlayMode::Live && tt.playing;
+    int target = row_;
+    if (chainAtCursor(ctx.doc.song()) == kEmpty || (livePlaying && tt.songRow == row_)) {
+        target = engine::kLiveStop;
+    }
+    if (ctx.telemetry.mode == engine::PlayMode::Live && tt.queued == target) {
+        target = engine::kLiveNone;
+    }
+    ctx.transport.queueLive(track_, target);
+}
+
+void SongScreen::queueRow(ScreenContext& ctx) { ctx.transport.queueLiveRow(row_); }
 
 void SongScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
 {
     const Song& song = ctx.doc.song();
-    drawTextAt(fb, 0, 0, "SONG", Colour::Title);
+    drawTextAt(fb, 0, 0, live_ ? "LIVE" : "SONG", live_ ? Colour::Play : Colour::Title);
+    const bool livePlay = ctx.telemetry.mode == engine::PlayMode::Live;
 
     for (int t = 0; t < kTrackCount; ++t) {
         drawTextAt(fb, chainCol(t), 2, hexDigit(t + 1), t == track_ ? Colour::Title : Colour::Label);
@@ -225,8 +248,11 @@ void SongScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         drawTextAt(fb, 0, screenRow, hex2(static_cast<std::uint8_t>(r)).view(), r % 4 == 0 ? Colour::Text : Colour::Label);
         for (int t = 0; t < kTrackCount; ++t) {
             const TrackTelemetry& tt = ctx.telemetry.tracks[static_cast<std::size_t>(t)];
-            if (tt.playing && tt.songRow == r && ctx.telemetry.mode == engine::PlayMode::Song) {
-                drawTextAt(fb, markerCol(t), screenRow, kPlayMarker, Colour::Play);
+            if (tt.playing && tt.songRow == r && (ctx.telemetry.mode == engine::PlayMode::Song || livePlay)) {
+                const bool stopping = livePlay && tt.queued == engine::kLiveStop;
+                drawTextAt(fb, markerCol(t), screenRow, kPlayMarker, stopping ? Colour::Warn : Colour::Play);
+            } else if (livePlay && tt.queued == r) {
+                drawTextAt(fb, markerCol(t), screenRow, kPlayMarker, Colour::Accent2); // queued next
             }
             const std::uint8_t c = song.rows[static_cast<std::size_t>(r)].chain[static_cast<std::size_t>(t)];
             drawTextAt(fb, chainCol(t), screenRow, c == kEmpty ? std::string_view("--") : hex2(c).view(),
@@ -242,6 +268,20 @@ void SongScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     drawTextAt(fb, 6, 20, hexDigit(track_ + 1), Colour::Value);
     drawTextAt(fb, 8, 20, "ROW", Colour::Label);
     drawTextAt(fb, 12, 20, hex2(static_cast<std::uint8_t>(row_)).view(), Colour::Value);
+    if (live_) {
+        // What the cursor's track does next.
+        const std::int16_t q = livePlay ? ctx.telemetry.tracks[static_cast<std::size_t>(track_)].queued : engine::kLiveNone;
+        drawTextAt(fb, 15, 20, "NEXT", Colour::Label);
+        if (q >= 0) {
+            drawTextAt(fb, 20, 20, "ROW", Colour::Label);
+            drawTextAt(fb, 24, 20, hex2(static_cast<std::uint8_t>(q)).view(), Colour::Accent2);
+        } else if (q == engine::kLiveStop) {
+            drawTextAt(fb, 20, 20, "STOP", Colour::Warn);
+        } else {
+            const bool playing = livePlay && ctx.telemetry.tracks[static_cast<std::size_t>(track_)].playing;
+            drawTextAt(fb, 20, 20, playing ? "LOOP" : "--", Colour::Empty);
+        }
+    }
 
     fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);
     if (drawSelectionStatus(fb, sel_, sel_.bottom(row_) - sel_.top(row_) + 1)) {

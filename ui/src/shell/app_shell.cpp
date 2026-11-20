@@ -193,12 +193,24 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
             }
             break;
         case ActionType::PlaySong:
+            if (ctx.telemetry.mode == engine::PlayMode::Live) {
+                ctx.transport.stop(); // live: SELECT + START stops everything at once
+                break;
+            }
             // From the Song screen's cursor row there; elsewhere from the row
             // the Chain screen was opened from.
             ctx.transport.playSong(current_ == Song ? song_->row() : chain_->songRow());
             break;
+        case ActionType::PlayRow:
+            if (current_ == Song && song_->live()) {
+                song_->queueRow(ctx);
+                break;
+            }
+            [[fallthrough]]; // elsewhere B + START is START
         case ActionType::PlayStop:
-            if (ctx.telemetry.anySound()) {
+            if (current_ == Song && song_->live()) {
+                song_->play(ctx); // live: queue, never stop
+            } else if (ctx.telemetry.anySound()) {
                 ctx.transport.stop(); // also ends an instrument preview that is still ringing
             } else {
                 active().play(ctx);

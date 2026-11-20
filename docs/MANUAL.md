@@ -45,7 +45,8 @@ Every screen uses the same combinations.
 | L / R | Previous / next item (phrase, chain, instrument, table, groove) |
 | SELECT + D‑pad | Move to another screen |
 | START | Play / stop what this screen shows |
-| SELECT + START | Play the whole song, from any screen |
+| SELECT + START | Play the whole song, from any screen (in live play: stop everything) |
+| B + START | Song screen in LIVE mode: queue the whole row (elsewhere: as START) |
 | SELECT + B | Start a selection (press again: select everything) |
 | SELECT + A | Paste |
 | SELECT + L / R | Clone (shallow / deep) |
@@ -73,6 +74,15 @@ Every screen has a **decode line** at the bottom that explains the field under t
 - A inserts the last chain used. A±1 / ±16 changes it, and B+A clears it.
 - **START** plays the song from the cursor row. A ▶ on each track marks the row it is playing.
 - An empty cell, or the end of the song, sends a track back to the top of its block of filled rows.
+- **L / R** switches the screen between **SONG** and **LIVE** (the title shows which).
+
+**Live mode** is for performing. Every track loops the chain it plays until you tell it otherwise:
+- **START** on a cell queues that chain on its track. START on the chain the track is already playing, or on an empty cell, queues a stop. START again on what is queued cancels it.
+- **B + START** queues the whole row: each track gets its cell's chain, and tracks with an empty cell stop.
+- **SELECT + START** stops everything at once.
+- A playing track changes at the **end of its chain**. An idle track starts at the next phrase start of the lowest‑numbered track that is playing, so it lands in time; if nothing plays, it starts at once.
+- The ▶ marks what each track plays. A ▶ in the FX‑value colour marks the row queued next. A ▶ in the warning colour means the track stops at the end of its chain. **NEXT** under the grid says what the cursor's track does next: ROW `xx`, STOP, LOOP or `--` (idle).
+- Live play starts like any play (racks, effects and voices reset) and sends MIDI clock like the song. The mode is not saved with the project.
 
 ### Chain
 16 steps, each a phrase number and a transpose.
@@ -261,14 +271,14 @@ Clones use the first chain or phrase that is empty and not used anywhere.
 
 | Where | START plays |
 |---|---|
-| Song | the song from the cursor row |
+| Song | the song from the cursor row (LIVE mode: queues the cell's chain; B + START the row) |
 | Chain | this chain, looping, on its track |
 | Phrase | this phrase, looping, on its track |
 | Instrument | one note at the instrument's root |
 | Table | one note with the table running |
 | anywhere | **SELECT + START**: the whole song |
 
-The right panel shows the tempo, the note each track is sounding, and the play mode (SONG, CHAIN, PHRASE or TABLE).
+The right panel shows the tempo, the note each track is sounding, and the play mode (SONG, LIVE, CHAIN, PHRASE or TABLE).
 
 ---
 

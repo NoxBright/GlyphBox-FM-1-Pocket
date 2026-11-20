@@ -10,6 +10,15 @@
 //   B + Up/Down    jump 16 rows;  B + Left/Right: first/last track
 //   START          play the song from the cursor row (or stop)
 //   SELECT + Right open the chain under the cursor
+//   L / R          switch between SONG and LIVE mode (M4.4, decision 0036)
+// In LIVE mode every track loops its chain and changes when told to:
+//   START          queue the cell's chain on its track (an empty cell, or the
+//                  chain already playing: stop the track); START again cancels
+//   B + START      queue the whole row (empty cells stop their tracks)
+//   SELECT + START stop everything now
+// A queued row shows a marker in the FX-value colour, a track queued to stop
+// shows its play marker in the warning colour; a playing track changes at the end of its
+// chain, an idle one at the next phrase start of the lowest playing track.
 
 #include "tracker/ui/screens/selection.hpp"
 #include "tracker/ui/shell/screen.hpp"
@@ -32,6 +41,9 @@ public:
     const Selection& selection() const noexcept { return sel_; }
     int track() const noexcept { return track_; }
     int top() const noexcept { return top_; }
+    bool live() const noexcept { return live_; }
+    // Live mode: queue the cursor's row on every track.
+    void queueRow(ScreenContext& ctx);
 
     // The chain under the cursor, or kEmpty.
     std::uint8_t chainAtCursor(const engine::model::Song& song) const noexcept;
@@ -46,6 +58,7 @@ private:
     int track_ = 0;
     int top_ = 0; // first visible row
     std::uint8_t lastChain_ = 0x00;
+    bool live_ = false;
 
     Selection sel_;
     Clipboard<engine::model::SongRow> clip_;
