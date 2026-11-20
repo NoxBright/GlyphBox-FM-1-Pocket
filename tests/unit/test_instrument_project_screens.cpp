@@ -128,6 +128,19 @@ TEST_CASE("instrument: start, end and loop start move in 1/256 and 1/16 steps")
     CHECK(r.params(0).loop == LoopMode::Off);
 }
 
+TEST_CASE("instrument: INTERP switches the resampler between CUBIC and SINC; B+A resets it")
+{
+    Rig r(AppShell::Instrument);
+    CHECK(r.params(0).resampler == tracker::engine::Resampler::Cubic);
+    r.field(InstrumentScreen::LoopStart);
+    r.move(Direction::Down); // INTERP sits under LOOP ST
+    REQUIRE(r.shell.instrumentScreen().field() == InstrumentScreen::Interp);
+    r.value(Direction::Right);
+    CHECK(r.params(0).resampler == tracker::engine::Resampler::Sinc);
+    r.act(ActionType::Cut);
+    CHECK(r.params(0).resampler == tracker::engine::Resampler::Cubic);
+}
+
 TEST_CASE("instrument: NONE becomes SAMPLE with A, and switching back keeps the settings")
 {
     Rig r(AppShell::Instrument);

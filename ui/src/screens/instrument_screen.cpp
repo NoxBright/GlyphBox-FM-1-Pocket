@@ -28,6 +28,7 @@ using namespace screen_util;
 using engine::ChipParams;
 using engine::EnvelopeParams;
 using engine::LoopMode;
+using engine::Resampler;
 using engine::SampleParams;
 using F = InstrumentScreen::Field;
 
@@ -41,14 +42,14 @@ constexpr int kWaveTopRow = 15;
 constexpr int kWaveRows = 8;
 
 // Screen row of each field (the Sample layout; chips move VOLUME up a row).
-constexpr int kFieldRow[InstrumentScreen::FieldCount] = {2, 5, 6, 7, 8, 10, 11, 12, 13, 6, 7, 10, 5, 6, 7, 8};
+constexpr int kFieldRow[InstrumentScreen::FieldCount] = {2, 5, 6, 7, 8, 10, 11, 12, 13, 6, 7, 10, 5, 6, 7, 8, 14};
 constexpr std::string_view kFieldLabel[InstrumentScreen::FieldCount] = {
     "TYPE",  "SAMPLE", "VOLUME", "ROOT", "FINE",  "START", "END", "LOOP",
-    "LOOP ST", "SHAPE", "SWEEP", "CRUSH", "ATT", "DEC", "SUS", "REL"};
+    "LOOP ST", "SHAPE", "SWEEP", "CRUSH", "ATT", "DEC", "SUS", "REL", "INTERP"};
 
 constexpr int kNoneFields[] = {F::Type};
 constexpr int kSampleFields[] = {F::Type, F::Sample,    F::Volume, F::Root,  F::Fine,    F::Start,  F::End,
-                                 F::Loop, F::LoopStart, F::Attack, F::Decay, F::Sustain, F::Release};
+                                 F::Loop, F::LoopStart, F::Interp, F::Attack, F::Decay, F::Sustain, F::Release};
 constexpr int kPulseFields[] = {F::Type,   F::Volume, F::Shape,   F::Sweep,  F::Fine,
                                 F::Crush, F::Attack, F::Decay, F::Sustain, F::Release};
 constexpr int kWaveNoiseFields[] = {F::Type,   F::Volume, F::Shape,   F::Fine,   F::Crush,
@@ -157,7 +158,7 @@ void InstrumentScreen::changeType(ScreenContext& ctx, int delta)
     made.type = kTypeOrder[static_cast<std::size_t>(next)];
     if (made.type == InstrumentType::Sample) {
         bool empty = true;
-        for (int b = 0; b <= engine::sample_param::kLoopMode; ++b) {
+        for (int b = 0; b <= engine::sample_param::kResampler; ++b) {
             empty = empty && made.params[static_cast<std::size_t>(b)] == 0;
         }
         if (empty) {
@@ -236,6 +237,10 @@ void InstrumentScreen::change(ScreenContext& ctx, int small, int big, bool isBig
     case LoopStart:
         write16(ctx, instrument_, sp::kLoopStart, static_cast<std::uint16_t>(std::clamp(p.loopStart + step, 0, 0xFFFF)));
         break;
+    case F::Interp:
+        write8(ctx, instrument_, sp::kResampler,
+               static_cast<std::uint8_t>(p.resampler == Resampler::Cubic ? Resampler::Sinc : Resampler::Cubic));
+        break;
     default: break;
     }
 }
@@ -280,6 +285,7 @@ void InstrumentScreen::reset(ScreenContext& ctx)
     case End: write16(ctx, instrument_, sp::kEnd, d.end); break;
     case Loop: write8(ctx, instrument_, sp::kLoopMode, 0); break;
     case LoopStart: write16(ctx, instrument_, sp::kLoopStart, d.loopStart); break;
+    case F::Interp: write8(ctx, instrument_, sp::kResampler, 0); break;
     default: break;
     }
 }
@@ -544,6 +550,10 @@ void drawDecode(Framebuffer& fb, int field, const Instrument& inst, const engine
         drawTextAt(fb, 0, r, p.loop == LoopMode::Forward ? "REPEATS LOOP ST..END UNTIL RELEASED" : "PLAYS ONCE, START TO END",
                    Colour::Label);
         break;
+    case InstrumentScreen::Interp:
+        drawTextAt(fb, 0, r, p.resampler == Resampler::Sinc ? "SINC: CLEANEST, NO ALIASING UP HIGH" : "CUBIC: LIGHT, A LITTLE GRIT UP HIGH",
+                   Colour::Label);
+        break;
     default: break;
     }
 }
@@ -620,6 +630,8 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         point(End, p.end);
         drawTextAt(fb, kValueCol, kFieldRow[Loop], p.loop == LoopMode::Forward ? "FORWARD" : "OFF", Colour::Name);
         point(LoopStart, p.loopStart);
+        const std::string_view resampler = p.resampler == Resampler::Sinc ? "SINC" : "CUBIC";
+        drawTextAt(fb, kValueCol, kFieldRow[F::Interp], resampler, p.resampler == Resampler::Sinc ? Colour::Name : Colour::Empty);
         if (p.loop == LoopMode::Off) {
             drawTextAt(fb, kValueCol, kFieldRow[LoopStart], hex4(p.loopStart, buf), Colour::Empty);
         }
@@ -633,6 +645,7 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         case End: put(hex4(p.end, buf)); break;
         case Loop: put(p.loop == LoopMode::Forward ? "FORWARD" : "OFF"); break;
         case LoopStart: put(hex4(p.loopStart, buf)); break;
+        case F::Interp: put(resampler); break;
         default: break;
         }
     } else if (engine::isChip(type)) {

@@ -5,6 +5,7 @@
 #include "tracker/engine/synth/wave_tables.hpp"
 
 #include "tracker/engine/sample/sample_params.hpp"
+#include "tracker/engine/sample/sinc_tables.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -27,6 +28,7 @@ Engine::Engine(int sampleRate)
 {
     gainStep_ = kToneAmplitude / (kFadeSeconds * static_cast<float>(sampleRate_));
     WaveTables::instance(); // built here, on the UI thread, never on the audio thread
+    SincTables::instance();
     live_ = mirror_->racks;
     liveMixer_ = mirror_->mixer;
     busDelay_ = std::make_unique<BusDelay>();

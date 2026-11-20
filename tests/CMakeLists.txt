@@ -23,6 +23,7 @@ add_executable(tracker_unit_tests
     unit/test_rack_screen.cpp
     unit/test_render.cpp
     unit/test_save_load.cpp
+    unit/test_resampler.cpp
     unit/test_sample.cpp
     unit/test_selection.cpp
     unit/test_sequencer.cpp

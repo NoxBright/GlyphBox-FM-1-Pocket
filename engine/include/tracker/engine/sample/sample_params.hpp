@@ -11,7 +11,8 @@
 //   6-7    end        0000-FFFF    (FFFF = the very end)
 //   8-9    loop start 0000-FFFF
 //   10     loop mode               (0 off, 1 forward)
-//   11-47  reserved, 0
+//   11     resampler               (0 cubic, 1 windowed sinc; decision 0031)
+//   12-47  other types' settings and the envelope (chip_params.hpp)
 
 #include "tracker/engine/model/song.hpp"
 
@@ -22,6 +23,7 @@
 namespace tracker::engine {
 
 enum class LoopMode : std::uint8_t { Off = 0, Forward = 1 };
+enum class Resampler : std::uint8_t { Cubic = 0, Sinc = 1 };
 
 struct SampleParams {
     std::uint8_t sampleSlot = 0;
@@ -32,6 +34,7 @@ struct SampleParams {
     std::uint16_t end = 0xFFFF;
     std::uint16_t loopStart = 0x0000;
     LoopMode loop = LoopMode::Off;
+    Resampler resampler = Resampler::Cubic;
 
     bool operator==(const SampleParams&) const = default;
 };
@@ -45,6 +48,7 @@ inline constexpr int kStart = 4;     // 2 bytes
 inline constexpr int kEnd = 6;       // 2 bytes
 inline constexpr int kLoopStart = 8; // 2 bytes
 inline constexpr int kLoopMode = 10;
+inline constexpr int kResampler = 11;
 } // namespace sample_param
 
 SampleParams readSampleParams(const model::Instrument& inst) noexcept;

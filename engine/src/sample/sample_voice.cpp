@@ -1,5 +1,7 @@
 #include "tracker/engine/sample/sample_voice.hpp"
 
+#include "tracker/engine/sample/sinc_tables.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -20,6 +22,7 @@ void SampleVoice::start(const SampleData* data, const SampleParams& p, std::uint
     }
     loopStart_ = std::clamp(pointToFrame(p.loopStart, data->frames), start_, end_ - 1);
     looping_ = p.loop == LoopMode::Forward;
+    sinc_ = p.resampler == Resampler::Sinc;
 
     rootSemitones_ = static_cast<double>(p.rootNote) - static_cast<double>(p.fineTune) / 128.0;
     noteSemitones_ = static_cast<double>(note) - static_cast<double>(p.rootNote) +
@@ -43,6 +46,7 @@ void SampleVoice::updateIncrement() noexcept
     const double semitones = pitchOffset_ == 0.0 ? noteSemitones_ : noteSemitones_ + pitchOffset_;
     increment_ = std::exp2(semitones / 12.0) * static_cast<double>(data_->sampleRate) / static_cast<double>(outputRate_);
     increment_ = std::clamp(increment_, 1.0e-4, kMaxIncrement);
+    sincLevel_ = SincTables::levelFor(increment_);
 }
 
 void SampleVoice::setPitch(double semitones) noexcept
@@ -98,6 +102,40 @@ float SampleVoice::frame(std::int64_t index, int channel) const noexcept
     return data_->at(static_cast<std::uint32_t>(index), channel);
 }
 
+// The windowed sinc around position i0 + t: the two nearest kernel rows blended.
+void SampleVoice::interpolateSinc(std::int64_t i0, double t, float (&lr)[2]) const noexcept
+{
+    using K = SincTables;
+    const K& tables = K::instance();
+    const double pos = t * K::kPhases;
+    const int phase = std::min(static_cast<int>(pos), K::kPhases - 1);
+    const float blend = static_cast<float>(pos - static_cast<double>(phase));
+    const float* a = tables.row(sincLevel_, phase);
+    const float* b = tables.row(sincLevel_, phase + 1);
+    float coeff[K::kTaps];
+    for (int j = 0; j < K::kTaps; ++j) {
+        coeff[j] = a[j] + (b[j] - a[j]) * blend; // blend 0: exactly row a
+    }
+    const std::int64_t first = i0 - (K::kHalf - 1);
+    const int channels = data_->channels;
+    const bool inside = first >= static_cast<std::int64_t>(start_) && first + K::kTaps <= static_cast<std::int64_t>(end_);
+    for (int c = 0; c < channels; ++c) {
+        float acc = 0.0f;
+        if (inside) {
+            const float* src = data_->pcm.data() + static_cast<std::size_t>(first) * static_cast<std::size_t>(channels) +
+                               static_cast<std::size_t>(c);
+            for (int j = 0; j < K::kTaps; ++j) {
+                acc += coeff[j] * src[static_cast<std::size_t>(j) * static_cast<std::size_t>(channels)];
+            }
+        } else {
+            for (int j = 0; j < K::kTaps; ++j) {
+                acc += coeff[j] * frame(first + j, c);
+            }
+        }
+        lr[c] = acc;
+    }
+}
+
 void SampleVoice::render(float* out, int frames) noexcept
 {
     if (!active_) {
@@ -121,7 +159,10 @@ void SampleVoice::render(float* out, int frames) noexcept
         const float t = static_cast<float>(position_ - whole);
 
         float lr[2] = {0.0f, 0.0f};
-        for (int c = 0; c < channels; ++c) {
+        if (sinc_) {
+            interpolateSinc(i0, position_ - whole, lr);
+        }
+        for (int c = 0; c < channels && !sinc_; ++c) {
             // Catmull-Rom through the four frames around the position.
             const float xm1 = frame(i0 - 1, c);
             const float x0 = frame(i0, c);

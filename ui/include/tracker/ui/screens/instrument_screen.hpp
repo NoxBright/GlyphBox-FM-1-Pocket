@@ -44,6 +44,7 @@ public:
         Decay,
         Sustain,
         Release,
+        Interp, // Sample: the resampler, CUBIC or SINC
         FieldCount
     };
 

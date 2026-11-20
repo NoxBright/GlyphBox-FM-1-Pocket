@@ -12,6 +12,7 @@ add_library(tracker_engine STATIC
     src/sample/sample_library.cpp
     src/sample/sample_params.cpp
     src/sample/sample_voice.cpp
+    src/sample/sinc_tables.cpp
     src/sample/starter_kit.cpp
     src/rack/bus_effects.cpp
     src/rack/drive.cpp

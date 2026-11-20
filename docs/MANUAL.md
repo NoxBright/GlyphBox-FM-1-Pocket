@@ -91,7 +91,7 @@ Every screen has a **decode line** at the bottom that explains the field under t
 
 ### Instrument
 **TYPE** (A+Left/Right) is NONE, SAMPLE, PULSE, WAVE or NOISE. A on `NONE` makes a Sample instrument. Each type keeps its own settings, so switching back and forth loses nothing.
-- **Sample:** SAMPLE slot, VOLUME, ROOT, FINE, START, END, LOOP, LOOP ST, with a waveform of the sample. The waveform marks start (green), end (red) and loop start (amber).
+- **Sample:** SAMPLE slot, VOLUME, ROOT, FINE, START, END, LOOP, LOOP ST, INTERP, with a waveform of the sample. INTERP picks how the sample is pitched: CUBIC (the default, light, a little grit on high notes) or SINC (the cleanest: no aliasing when played high, fewer artefacts when played low). The waveform marks start (green), end (red) and loop start (amber).
 - **Pulse:** VOLUME, DUTY (`40` = 25 %, `80` = 50 %, `C0` = 75 %), SWEEP (a pitch glide from the start of each note), FINE and CRUSH.
 - **Wave:** VOLUME, WAVE (sine, triangle, saw, square, pulse 25, pulse 12, organ or hollow), FINE and CRUSH.
 - **Noise:** VOLUME, MODE (LONG = hiss, SHORT = metallic buzz, WHITE = soft noise filtered by the note), FINE and CRUSH.
@@ -274,7 +274,7 @@ A project is a folder: `slot-NN/project.trk` plus `samples/`. Projects live in y
 ## Not yet
 
 These are planned but not built yet:
-- the Wave and Sample screens (M3.7) and a windowed‑sinc resampler option (M3.6);
+- the Wave and Sample screens (M3.7);
 - drawn waves for the Wave instrument (M3.7) and MIDI out (M4);
 - an instrument table that every note starts;
 - auditioning a file before importing it;
