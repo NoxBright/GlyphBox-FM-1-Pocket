@@ -102,8 +102,11 @@ set_tests_properties(golden_audio_rack PROPERTIES FIXTURES_REQUIRED rack_wav)
 add_test(NAME golden_audio_mix_fixture COMMAND tracker_golden_audio --write-mix-demo ${TRACKER_AUDIO_OUT}/mix_demo.trk)
 add_test(NAME golden_audio_mix_render
          COMMAND tracker_render ${TRACKER_AUDIO_OUT}/mix_demo.trk ${TRACKER_AUDIO_OUT}/mix_demo.wav --seconds 4)
+# Every processor at once (reverb, limiter, EQ, compressors): rounding differences between
+# compilers' maths libraries reach a few LSB, so this one allows 16 LSB (about -66 dB) per
+# sample; the RMS difference must still stay under 4 LSB. Bit-exact on one platform.
 add_test(NAME golden_audio_mix
-         COMMAND tracker_golden_audio --compare ${CMAKE_CURRENT_SOURCE_DIR}/audio/mix_demo.wav ${TRACKER_AUDIO_OUT}/mix_demo.wav)
+         COMMAND tracker_golden_audio --compare ${CMAKE_CURRENT_SOURCE_DIR}/audio/mix_demo.wav ${TRACKER_AUDIO_OUT}/mix_demo.wav 16)
 set_tests_properties(golden_audio_mix_fixture PROPERTIES FIXTURES_SETUP mix_trk)
 set_tests_properties(golden_audio_mix_render PROPERTIES FIXTURES_REQUIRED mix_trk FIXTURES_SETUP mix_wav)
 set_tests_properties(golden_audio_mix PROPERTIES FIXTURES_REQUIRED mix_wav)

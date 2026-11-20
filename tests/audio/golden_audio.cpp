@@ -5,7 +5,7 @@
 //   tracker_golden_audio --write-chip-demo OUT.trk writes the M3.1 fixture (Pulse, Wave, Noise)
 //   tracker_golden_audio --write-rack-demo OUT.trk writes the M3.3 fixture (rack effects, FX sweep)
 //   tracker_golden_audio --write-mix-demo OUT.trk  writes the M3 exit fixture (chip + samples, sends, master)
-//   tracker_golden_audio --compare REF.wav ACTUAL.wav
+//   tracker_golden_audio --compare REF.wav ACTUAL.wav [TOLERANCE_LSB]
 //   tracker_golden_audio --write-sample-project DIR   project.trk + samples/tone.wav
 //   tracker_golden_audio --expect-sound FILE.wav      fails if FILE.wav is silent
 //
@@ -35,7 +35,10 @@
 
 namespace {
 
-constexpr int kToleranceLsb = 2;
+constexpr int kDefaultToleranceLsb = 2;
+// Whatever the tolerance, the difference as a whole must stay tiny: an RMS
+// difference above this (16-bit units) means the sound changed, not rounding.
+constexpr double kMaxRmsDiffLsb = 4.0; // about -78 dB
 
 bool updating()
 {
@@ -134,7 +137,7 @@ int expectSound(const char* path)
     return peak > 0.1f ? 0 : 1;
 }
 
-int compare(const char* refPath, const char* actualPath)
+int compare(const char* refPath, const char* actualPath, int toleranceLsb)
 {
     std::vector<std::uint8_t> actualBytes;
     std::shared_ptr<const tracker::engine::SampleData> actual;
@@ -162,6 +165,7 @@ int compare(const char* refPath, const char* actualPath)
         return 1;
     }
     int maxDiff = 0;
+    double sumSq = 0.0;
     std::size_t differing = 0;
     std::size_t first = 0;
     float peak = 0.0f;
@@ -169,14 +173,17 @@ int compare(const char* refPath, const char* actualPath)
         const int a = static_cast<int>(std::lround(ref->pcm[i] * 32768.0f));
         const int b = static_cast<int>(std::lround(actual->pcm[i] * 32768.0f));
         const int d = std::abs(a - b);
+        sumSq += static_cast<double>(d) * d;
         if (d != 0 && differing++ == 0) {
             first = i;
         }
         maxDiff = std::max(maxDiff, d);
         peak = std::max(peak, std::fabs(ref->pcm[i]));
     }
-    std::printf("golden audio: %u frames, reference peak %.3f, %zu sample(s) differ, max %d LSB (tolerance %d)%s\n",
-                ref->frames, static_cast<double>(peak), differing, maxDiff, kToleranceLsb,
+    const double rmsDiff = std::sqrt(sumSq / static_cast<double>(std::max<std::size_t>(1, ref->pcm.size())));
+    std::printf("golden audio: %u frames, reference peak %.3f, %zu sample(s) differ, max %d LSB (tolerance %d), "
+                "RMS difference %.3f LSB%s\n",
+                ref->frames, static_cast<double>(peak), differing, maxDiff, toleranceLsb, rmsDiff,
                 differing == 0 ? ", bit-exact" : "");
     if (differing != 0) {
         std::printf("  first difference at frame %zu\n", first / static_cast<std::size_t>(ref->channels));
@@ -185,7 +192,7 @@ int compare(const char* refPath, const char* actualPath)
         std::fprintf(stderr, "the reference is (nearly) silent: the fixture is broken\n");
         return 1;
     }
-    return maxDiff <= kToleranceLsb ? 0 : 1;
+    return maxDiff <= toleranceLsb && rmsDiff <= kMaxRmsDiffLsb ? 0 : 1;
 }
 
 } // namespace
@@ -207,8 +214,8 @@ int main(int argc, char** argv)
     if (argc == 3 && std::strcmp(argv[1], "--write-mix-demo") == 0) {
         return writeDemo(argv[2], 4);
     }
-    if (argc == 4 && std::strcmp(argv[1], "--compare") == 0) {
-        return compare(argv[2], argv[3]);
+    if ((argc == 4 || argc == 5) && std::strcmp(argv[1], "--compare") == 0) {
+        return compare(argv[2], argv[3], argc == 5 ? std::atoi(argv[4]) : kDefaultToleranceLsb);
     }
     if (argc == 3 && std::strcmp(argv[1], "--write-sample-project") == 0) {
         return writeSampleProject(argv[2]);
