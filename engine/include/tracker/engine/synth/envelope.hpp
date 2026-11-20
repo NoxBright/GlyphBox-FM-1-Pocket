@@ -1,0 +1,99 @@
+#pragma once
+
+// The envelope every instrument type shares (decision 0026): attack from 0 to
+// full, decay to the sustain level, sustain until released, release to
+// silence; all segments linear in gain, computed per sample.
+//
+// With the default settings (instant attack and decay, sustain FF, release 00)
+// next() returns exactly 1.0f until release, and release is left to the
+// voice's own 5 ms de-click: a voice multiplying by it sounds bit-for-bit as
+// it did without an envelope.
+//
+// Real-time safe: no allocation.
+
+#include "tracker/engine/synth/chip_params.hpp"
+
+#include <algorithm>
+
+namespace tracker::engine {
+
+class Envelope {
+public:
+    void start(const EnvelopeParams& p, int rate) noexcept
+    {
+        const float r = static_cast<float>(std::max(1, rate));
+        sustain_ = p.sustain == 0xFF ? 1.0f : static_cast<float>(p.sustain) / 255.0f;
+        attackStep_ = p.attack == 0 ? 0.0f : 1.0f / std::max(1.0f, static_cast<float>(envelopeSeconds(p.attack)) * r);
+        // Decay covers the distance from full to the sustain level in its time.
+        decayStep_ = p.decay == 0 || sustain_ >= 1.0f
+                         ? 0.0f
+                         : (1.0f - sustain_) / std::max(1.0f, static_cast<float>(envelopeSeconds(p.decay)) * r);
+        releaseStep_ = p.release == 0 ? 0.0f : 1.0f / std::max(1.0f, static_cast<float>(envelopeSeconds(p.release)) * r);
+        stage_ = p.attack != 0 ? Stage::Attack : decayStep_ > 0.0f ? Stage::Decay : Stage::Sustain;
+        level_ = p.attack == 0 ? 1.0f : 0.0f;
+        if (stage_ == Stage::Sustain) {
+            level_ = sustain_;
+        }
+    }
+
+    // True if this envelope has its own release time (otherwise the voice de-clicks).
+    bool ownsRelease() const noexcept { return releaseStep_ > 0.0f; }
+
+    void release() noexcept
+    {
+        if (stage_ != Stage::Done) {
+            stage_ = Stage::Release;
+        }
+    }
+
+    bool releasing() const noexcept { return stage_ == Stage::Release; }
+    bool finished() const noexcept { return stage_ == Stage::Done; }
+
+    // The gain for this sample; then advances one sample.
+    float next() noexcept
+    {
+        const float out = level_;
+        switch (stage_) {
+        case Stage::Attack:
+            level_ += attackStep_;
+            if (level_ >= 1.0f) {
+                level_ = 1.0f;
+                stage_ = decayStep_ > 0.0f ? Stage::Decay : Stage::Sustain;
+                if (stage_ == Stage::Sustain) {
+                    level_ = sustain_;
+                }
+            }
+            break;
+        case Stage::Decay:
+            level_ -= decayStep_;
+            if (level_ <= sustain_) {
+                level_ = sustain_;
+                stage_ = Stage::Sustain;
+            }
+            break;
+        case Stage::Sustain: break;
+        case Stage::Release:
+            if (releaseStep_ > 0.0f) {
+                level_ -= releaseStep_;
+                if (level_ <= 0.0f) {
+                    level_ = 0.0f;
+                    stage_ = Stage::Done;
+                }
+            }
+            break;
+        case Stage::Done: break;
+        }
+        return out;
+    }
+
+private:
+    enum class Stage : std::uint8_t { Attack, Decay, Sustain, Release, Done };
+    Stage stage_ = Stage::Sustain;
+    float level_ = 1.0f;
+    float sustain_ = 1.0f;
+    float attackStep_ = 0.0f;
+    float decayStep_ = 0.0f;
+    float releaseStep_ = 0.0f;
+};
+
+} // namespace tracker::engine

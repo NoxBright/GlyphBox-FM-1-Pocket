@@ -29,3 +29,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0023](0023-undo.md) | Undo and redo | accepted |
 | [0024](0024-play-modes.md) | Play modes | accepted |
 | [0025](0025-file-screen-and-sample-import.md) | File screen and sample import | accepted |
+| [0026](0026-chip-instruments-and-envelope.md) | Chip instruments and the shared envelope | accepted |

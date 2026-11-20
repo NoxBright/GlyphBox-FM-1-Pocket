@@ -9,6 +9,7 @@
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/model/song.hpp"
 #include "tracker/engine/sample/starter_kit.hpp"
+#include "tracker/engine/synth/chip_params.hpp"
 
 #include <memory>
 
@@ -131,6 +132,67 @@ inline std::unique_ptr<engine::model::Song> m2DemoSong()
     }
     put(setChainStep(*s, 3, 1, ChainStep{3, 5}));
     put(setTempo(*s, 120));
+    return s;
+}
+
+// The M3.1 fixture: chip instruments only (no samples). Reference:
+// tests/audio/chip_demo.wav.
+inline std::unique_ptr<engine::model::Song> chipDemoSong()
+{
+    using namespace engine::model;
+    using engine::ChipParams;
+    using engine::EnvelopeParams;
+    auto s = std::make_unique<Song>();
+    auto put = [&](const EditOp& op) { apply(*s, op); };
+    auto instrument = [&](int id, InstrumentType type, std::uint8_t shape, EnvelopeParams env, std::int8_t sweep = 0,
+                          std::uint8_t crush = 0) {
+        Instrument inst = engine::makeChipInstrument(type, "CHIP");
+        ChipParams c = engine::readChipParams(inst);
+        c.shape = shape;
+        c.sweep = sweep;
+        c.crush = crush;
+        engine::writeChipParams(inst, c);
+        engine::writeEnvelope(inst, env);
+        for (const EditOp& op : setInstrument(*s, id, inst)) {
+            put(op);
+        }
+    };
+    instrument(0, InstrumentType::Pulse, 0x40, EnvelopeParams{0x04, 0x30, 0x90, 0x18}, 6); // lead: 25 %, slight sweep
+    instrument(1, InstrumentType::Wave, 2, EnvelopeParams{0, 0x28, 0x60, 0x10});            // bass: saw
+    instrument(2, InstrumentType::Noise, 0, EnvelopeParams{0, 0x0C, 0x00, 0});              // hat: long LFSR
+    instrument(3, InstrumentType::Noise, 1, EnvelopeParams{0, 0x18, 0x00, 0});              // snare-ish: short LFSR
+    instrument(4, InstrumentType::Wave, 1, EnvelopeParams{0x10, 0, 0xFF, 0x20}, 0, 12);     // pad: crushed triangle
+
+    auto step = [](int n, int inst, int cmd = kCmdNone, int value = 0) {
+        PhraseStep p;
+        p.note = static_cast<std::uint8_t>(n);
+        p.instrument = static_cast<std::uint8_t>(inst);
+        p.cmd = static_cast<std::uint8_t>(cmd);
+        p.cmdValue = static_cast<std::uint8_t>(value);
+        return p;
+    };
+    const int lead[16] = {72, -1, 75, -1, 79, -1, 77, 75, -1, 72, -1, 70, 72, -1, -1, -1};
+    for (int i = 0; i < 16; ++i) {
+        if (lead[i] >= 0) {
+            put(setPhraseStep(*s, 0, i, step(lead[i], 0, i == 4 ? kCmdVibrato : kCmdNone, 0x53)));
+        }
+    }
+    const int bass[8] = {36, 36, 43, 36, 41, 36, 39, 34};
+    for (int i = 0; i < 8; ++i) {
+        put(setPhraseStep(*s, 1, i * 2, step(bass[i], 1)));
+    }
+    for (int i = 0; i < 16; i += 2) {
+        put(setPhraseStep(*s, 2, i, step(84, 2)));
+    }
+    put(setPhraseStep(*s, 3, 4, step(60, 3)));
+    put(setPhraseStep(*s, 3, 12, step(60, 3)));
+    put(setPhraseStep(*s, 4, 0, step(60, 4)));
+    put(setPhraseStep(*s, 4, 8, step(63, 4)));
+    for (int c = 0; c < 5; ++c) {
+        put(setChainStep(*s, c, 0, ChainStep{static_cast<std::uint8_t>(c), 0}));
+        put(setSongCell(*s, 0, c, static_cast<std::uint8_t>(c)));
+    }
+    put(setTempo(*s, 140));
     return s;
 }
 

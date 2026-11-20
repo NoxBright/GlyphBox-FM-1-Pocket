@@ -1,6 +1,7 @@
 # --- Unit tests (doctest) ---------------------------------------------------
 add_executable(tracker_unit_tests
     unit/main.cpp
+    unit/test_chip.cpp
     unit/test_commands.cpp
     unit/test_edit.cpp
     unit/test_engine.cpp
@@ -75,6 +76,15 @@ add_test(NAME golden_audio_m2
 set_tests_properties(golden_audio_m2_fixture PROPERTIES FIXTURES_SETUP m2_trk)
 set_tests_properties(golden_audio_m2_render PROPERTIES FIXTURES_REQUIRED m2_trk FIXTURES_SETUP m2_wav)
 set_tests_properties(golden_audio_m2 PROPERTIES FIXTURES_REQUIRED m2_wav)
+# The M3.1 fixture: Pulse, Wave and Noise instruments with envelopes, sweep and crush.
+add_test(NAME golden_audio_chip_fixture COMMAND tracker_golden_audio --write-chip-demo ${TRACKER_AUDIO_OUT}/chip_demo.trk)
+add_test(NAME golden_audio_chip_render
+         COMMAND tracker_render ${TRACKER_AUDIO_OUT}/chip_demo.trk ${TRACKER_AUDIO_OUT}/chip_demo.wav --seconds 3)
+add_test(NAME golden_audio_chip
+         COMMAND tracker_golden_audio --compare ${CMAKE_CURRENT_SOURCE_DIR}/audio/chip_demo.wav ${TRACKER_AUDIO_OUT}/chip_demo.wav)
+set_tests_properties(golden_audio_chip_fixture PROPERTIES FIXTURES_SETUP chip_trk)
+set_tests_properties(golden_audio_chip_render PROPERTIES FIXTURES_REQUIRED chip_trk FIXTURES_SETUP chip_wav)
+set_tests_properties(golden_audio_chip PROPERTIES FIXTURES_REQUIRED chip_wav)
 # tracker-render reads imported samples from the project's samples/ folder (M2.7).
 add_test(NAME render_samples_fixture
          COMMAND tracker_golden_audio --write-sample-project ${TRACKER_AUDIO_OUT}/sample_project)

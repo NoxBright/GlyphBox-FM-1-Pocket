@@ -451,6 +451,8 @@ Any of the 8 tracks can use any instrument type. Instrument types, in build orde
 - **Decoding** (dr_wav) happens in memory: the engine turns bytes into samples and never opens files; any bit depth or float; more than two channels keep the first two.
 - **Lifetime:** samples are immutable and shared. The UI's `SampleLibrary` owns them; the engine's bank holds plain pointers, applies slot changes at block start and hands each replaced sample back; the UI frees it in `collect()`. The audio thread never frees, and a playing sample cannot disappear (DESIGN §5.3).
 
+**Chip instruments and envelope — as built (M3.1, decision 0026):** Pulse (PolyBLEP, duty, sweep), Wave (8 built‑in shapes, one band‑limited table per octave; drawn waves arrive with M3.7) and Noise (15/7‑bit LFSR with PolyBLEP steps, or filtered white). Each type has its own bytes in the instrument block, so switching type keeps settings. Every type, Sample included, has a linear ADSR (time byte v → (v/FF)² × 10 s) stored so that all zeros means "no envelope" — existing songs render bit‑identically. CRUSH 1–F quantises chip oscillators on purpose. The engine plays every type through one `Voice` wrapper.
+
 Constraints that follow from this choice:
 - All chip‑style oscillators are **band‑limited** (PolyBLEP or minBLEP) so they sound clean at 48–96 kHz. A per‑instrument "lo‑fi" control adds aliasing/crush deliberately, never by accident.
 - Every type shares the same envelope, table, command and FX path. Only the sound source differs, so commands like volume, pitch, arpeggio and retrigger mean the same thing everywhere.

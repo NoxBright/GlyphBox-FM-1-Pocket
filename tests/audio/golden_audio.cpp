@@ -2,6 +2,7 @@
 //
 //   tracker_golden_audio --write-demo OUT.trk     writes the fixture song
 //   tracker_golden_audio --write-m2-demo OUT.trk  writes the M2 fixture (commands, table, swing)
+//   tracker_golden_audio --write-chip-demo OUT.trk writes the M3.1 fixture (Pulse, Wave, Noise)
 //   tracker_golden_audio --compare REF.wav ACTUAL.wav
 //   tracker_golden_audio --write-sample-project DIR   project.trk + samples/tone.wav
 //   tracker_golden_audio --expect-sound FILE.wav      fails if FILE.wav is silent
@@ -64,10 +65,10 @@ bool load(const char* path, std::vector<std::uint8_t>& bytes, std::shared_ptr<co
     return true;
 }
 
-int writeDemo(const char* path, bool m2)
+int writeDemo(const char* path, int which)
 {
-    const std::vector<std::uint8_t> file =
-        tracker::engine::io::encodeProject(m2 ? *tracker::test::m2DemoSong() : *tracker::test::demoSong());
+    const std::vector<std::uint8_t> file = tracker::engine::io::encodeProject(
+        which == 2 ? *tracker::test::chipDemoSong() : which == 1 ? *tracker::test::m2DemoSong() : *tracker::test::demoSong());
     std::string error;
     if (!tracker::platform::writeFileAtomic(path, file, error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
@@ -186,10 +187,13 @@ int compare(const char* refPath, const char* actualPath)
 int main(int argc, char** argv)
 {
     if (argc == 3 && std::strcmp(argv[1], "--write-demo") == 0) {
-        return writeDemo(argv[2], false);
+        return writeDemo(argv[2], 0);
     }
     if (argc == 3 && std::strcmp(argv[1], "--write-m2-demo") == 0) {
-        return writeDemo(argv[2], true);
+        return writeDemo(argv[2], 1);
+    }
+    if (argc == 3 && std::strcmp(argv[1], "--write-chip-demo") == 0) {
+        return writeDemo(argv[2], 2);
     }
     if (argc == 4 && std::strcmp(argv[1], "--compare") == 0) {
         return compare(argv[2], argv[3]);

@@ -89,9 +89,15 @@ Every screen has a **decode line** at the bottom that explains the field under t
 - **START** previews this phrase on its track.
 
 ### Instrument
-TYPE, NAME, SAMPLE slot, VOLUME, ROOT, FINE, START, END, LOOP, LOOP ST, with a waveform of the sample. The waveform marks start (green), end (red) and loop start (amber).
-- A on `TYPE NONE` makes a Sample instrument.
-- **START** plays the instrument at its root note.
+**TYPE** (A+Left/Right) is NONE, SAMPLE, PULSE, WAVE or NOISE. A on `NONE` makes a Sample instrument. Each type keeps its own settings, so switching back and forth loses nothing.
+- **Sample:** SAMPLE slot, VOLUME, ROOT, FINE, START, END, LOOP, LOOP ST, with a waveform of the sample. The waveform marks start (green), end (red) and loop start (amber).
+- **Pulse:** VOLUME, DUTY (`40` = 25 %, `80` = 50 %, `C0` = 75 %), SWEEP (a pitch glide from the start of each note), FINE and CRUSH.
+- **Wave:** VOLUME, WAVE (sine, triangle, saw, square, pulse 25, pulse 12, organ or hollow), FINE and CRUSH.
+- **Noise:** VOLUME, MODE (LONG = hiss, SHORT = metallic buzz, WHITE = soft noise filtered by the note), FINE and CRUSH.
+- **CRUSH** `1`–`F` makes a chip sound rougher on purpose; `C` is the classic 4‑bit sound.
+- **Envelope (every type, right column):** ATT (attack), DEC (decay), SUS (sustain level) and REL (release). Times go from `00` (instant) to `FF` (10 s); the decode line shows each one in seconds.
+- **START** plays the instrument: a sample at its root note, a chip at C‑4.
+- Chip types draw two cycles of their wave.
 
 ### Table
 16 rows, played **one per tick** while a table runs: `VL TSP FX CMD`.
@@ -227,7 +233,7 @@ A project is a folder: `slot-NN/project.trk` plus `samples/`. Projects live in y
 
 These are planned but not built yet:
 - rack effects for the FX column, and the Rack and Mixer screens (M3);
-- other instrument types (M3/M4);
+- drawn waves for the Wave instrument (M3.7) and MIDI out (M4);
 - an instrument table that every note starts;
 - auditioning a file before importing it;
 - typing names.

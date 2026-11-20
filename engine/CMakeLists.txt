@@ -14,6 +14,9 @@ add_library(tracker_engine STATIC
     src/sample/sample_voice.cpp
     src/sample/starter_kit.cpp
     src/sequencer.cpp
+    src/synth/chip_params.cpp
+    src/synth/chip_voice.cpp
+    src/synth/wave_tables.cpp
     src/version.cpp)
 target_include_directories(tracker_engine PUBLIC include)
 target_link_libraries(tracker_engine

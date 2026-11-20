@@ -3,14 +3,20 @@
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/model/note.hpp"
 #include "tracker/engine/sample/sample_params.hpp"
+#include "tracker/engine/synth/chip_params.hpp"
+#include "tracker/engine/synth/chip_voice.hpp"
+#include "tracker/engine/synth/wave_tables.hpp"
 #include "tracker/ui/layout.hpp"
 #include "tracker/ui/screens/screen_util.hpp"
 #include "tracker/ui/text.hpp"
 #include "tracker/ui/widgets.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <vector>
 
 namespace tracker::ui {
 
@@ -19,20 +25,79 @@ namespace {
 using namespace layout;
 using namespace engine::model;
 using namespace screen_util;
+using engine::ChipParams;
+using engine::EnvelopeParams;
 using engine::LoopMode;
 using engine::SampleParams;
+using F = InstrumentScreen::Field;
 
 constexpr int kDecodeRow = kRows - 1;
 constexpr int kLabelCol = 0;
 constexpr int kValueCol = 8;
+constexpr int kEnvLabelCol = 26;
+constexpr int kEnvValueCol = 30;
 constexpr int kBarCells = 12;
 constexpr int kWaveTopRow = 15;
 constexpr int kWaveRows = 8;
 
-// Screen row of each field.
-constexpr int kFieldRow[InstrumentScreen::FieldCount] = {2, 5, 6, 7, 8, 10, 11, 12, 13};
-constexpr std::string_view kFieldLabel[InstrumentScreen::FieldCount] = {"TYPE",  "SAMPLE", "VOLUME", "ROOT",   "FINE",
-                                                                       "START", "END",    "LOOP",   "LOOP ST"};
+// Screen row of each field (the Sample layout; chips move VOLUME up a row).
+constexpr int kFieldRow[InstrumentScreen::FieldCount] = {2, 5, 6, 7, 8, 10, 11, 12, 13, 6, 7, 10, 5, 6, 7, 8};
+constexpr std::string_view kFieldLabel[InstrumentScreen::FieldCount] = {
+    "TYPE",  "SAMPLE", "VOLUME", "ROOT", "FINE",  "START", "END", "LOOP",
+    "LOOP ST", "SHAPE", "SWEEP", "CRUSH", "ATT", "DEC", "SUS", "REL"};
+
+constexpr int kNoneFields[] = {F::Type};
+constexpr int kSampleFields[] = {F::Type, F::Sample,    F::Volume, F::Root,  F::Fine,    F::Start,  F::End,
+                                 F::Loop, F::LoopStart, F::Attack, F::Decay, F::Sustain, F::Release};
+constexpr int kPulseFields[] = {F::Type,   F::Volume, F::Shape,   F::Sweep,  F::Fine,
+                                F::Crush, F::Attack, F::Decay, F::Sustain, F::Release};
+constexpr int kWaveNoiseFields[] = {F::Type,   F::Volume, F::Shape,   F::Fine,   F::Crush,
+                                    F::Attack, F::Decay,  F::Sustain, F::Release};
+
+constexpr std::array<InstrumentType, 5> kTypeOrder = {InstrumentType::None, InstrumentType::Sample,
+                                                      InstrumentType::Pulse, InstrumentType::Wave,
+                                                      InstrumentType::Noise};
+
+bool isEnvelope(int f) noexcept { return f >= F::Attack && f <= F::Release; }
+
+int rowOf(int f, InstrumentType t) noexcept
+{
+    if (engine::isChip(t) && f == F::Volume) {
+        return 5;
+    }
+    return kFieldRow[f];
+}
+
+int valueColOf(int f) noexcept { return isEnvelope(f) ? kEnvValueCol : kValueCol; }
+
+std::string_view typeName(InstrumentType t) noexcept
+{
+    switch (t) {
+    case InstrumentType::Sample: return "SAMPLE";
+    case InstrumentType::Pulse: return "PULSE";
+    case InstrumentType::Wave: return "WAVE";
+    case InstrumentType::Noise: return "NOISE";
+    case InstrumentType::MidiOut: return "MIDI";
+    default: return "NONE";
+    }
+}
+
+std::string_view shapeLabel(InstrumentType t) noexcept
+{
+    return t == InstrumentType::Pulse ? "DUTY" : t == InstrumentType::Wave ? "WAVE" : "MODE";
+}
+
+std::string_view shapeName(InstrumentType t, std::uint8_t shape, char (&buf)[8]) noexcept
+{
+    if (t == InstrumentType::Wave) {
+        return engine::kWaveShapeNames[std::min<std::size_t>(shape, engine::kWaveShapeNames.size() - 1)];
+    }
+    if (t == InstrumentType::Noise) {
+        return engine::kNoiseModeNames[std::min<std::size_t>(shape, engine::kNoiseModeNames.size() - 1)];
+    }
+    std::snprintf(buf, sizeof(buf), "%02X", static_cast<unsigned>(shape));
+    return {buf, 2};
+}
 
 const Instrument& current(const ScreenContext& ctx, int id) noexcept
 {
@@ -60,29 +125,94 @@ std::string_view hex4(std::uint16_t v, char (&buf)[5]) noexcept
 
 } // namespace
 
+std::span<const int> InstrumentScreen::fieldsFor(InstrumentType type) noexcept
+{
+    switch (type) {
+    case InstrumentType::Sample: return kSampleFields;
+    case InstrumentType::Pulse: return kPulseFields;
+    case InstrumentType::Wave:
+    case InstrumentType::Noise: return kWaveNoiseFields;
+    default: return kNoneFields;
+    }
+}
+
 void InstrumentScreen::open(int instrument, int track) noexcept
 {
     instrument_ = std::clamp(instrument, 0, kInstrumentCount - 1);
     track_ = std::clamp(track, 0, kTrackCount - 1);
 }
 
+// NONE -> SAMPLE -> PULSE -> WAVE -> NOISE. Each type keeps its own bytes; a
+// type used for the first time starts from its defaults.
+void InstrumentScreen::changeType(ScreenContext& ctx, int delta)
+{
+    const Instrument& inst = current(ctx, instrument_);
+    const auto at = std::find(kTypeOrder.begin(), kTypeOrder.end(), inst.type);
+    const int index = at == kTypeOrder.end() ? 0 : static_cast<int>(at - kTypeOrder.begin());
+    const int next = std::clamp(index + delta, 0, static_cast<int>(kTypeOrder.size()) - 1);
+    if (next == index) {
+        return;
+    }
+    Instrument made = inst;
+    made.type = kTypeOrder[static_cast<std::size_t>(next)];
+    if (made.type == InstrumentType::Sample) {
+        bool empty = true;
+        for (int b = 0; b <= engine::sample_param::kLoopMode; ++b) {
+            empty = empty && made.params[static_cast<std::size_t>(b)] == 0;
+        }
+        if (empty) {
+            engine::writeSampleParams(made, SampleParams{});
+        }
+    } else if (engine::isChip(made.type) && engine::chipRegionEmpty(made, made.type)) {
+        ChipParams d;
+        d.shape = made.type == InstrumentType::Pulse ? std::uint8_t{0x80} : std::uint8_t{0};
+        d.crush = engine::readChipParams(made).crush;
+        engine::writeChipParams(made, d);
+    }
+    ctx.doc.edit(setInstrument(ctx.doc.song(), instrument_, made));
+}
+
 void InstrumentScreen::change(ScreenContext& ctx, int small, int big, bool isBig)
 {
     const Instrument& inst = current(ctx, instrument_);
     const int step = isBig ? big : small;
-    using namespace engine::sample_param;
+    namespace sp = engine::sample_param;
+    namespace ip = engine::instrument_param;
 
     if (field_ == Type) {
-        // NONE <-> SAMPLE for now; the other types arrive with their instruments (M3, M4).
-        if (inst.type == InstrumentType::None) {
-            Instrument made = engine::makeSampleInstrument(0x00, "");
-            made.name = inst.name;
-            if (inst.params != Instrument{}.params) {
-                made.params = inst.params; // switching back: keep the old settings
+        changeType(ctx, step > 0 ? 1 : -1);
+        return;
+    }
+    if (isEnvelope(field_)) {
+        const int offset = field_ == Attack ? ip::kAttack : field_ == Decay ? ip::kDecay : field_ == Sustain ? ip::kSustainDrop : ip::kRelease;
+        // Sustain is stored as FF - sustain: a step up in sustain is a step down in the byte.
+        const int now = inst.params[static_cast<std::size_t>(offset)];
+        const int v = field_ == Sustain ? now - step : now + step;
+        write8(ctx, instrument_, offset, static_cast<std::uint8_t>(std::clamp(v, 0, 0xFF)));
+        return;
+    }
+    if (engine::isChip(inst.type)) {
+        const ChipParams p = engine::readChipParams(inst);
+        auto put = [&](int fieldIndex, int v) {
+            const int o = engine::chipParamOffset(inst.type, fieldIndex);
+            if (o >= 0) {
+                write8(ctx, instrument_, o, static_cast<std::uint8_t>(v));
             }
-            ctx.doc.edit(setInstrument(ctx.doc.song(), instrument_, made));
-        } else {
-            ctx.doc.edit(setInstrumentType(ctx.doc.song(), instrument_, InstrumentType::None));
+        };
+        switch (field_) {
+        case Volume: put(0, std::clamp(p.volume + step, 0, 0xFF)); break;
+        case Shape:
+            if (inst.type == InstrumentType::Pulse) {
+                put(1, std::clamp(p.shape + step, 1, 0xFF));
+            } else {
+                const int count = inst.type == InstrumentType::Wave ? engine::kWaveShapeCount : static_cast<int>(engine::NoiseMode::Count);
+                put(1, std::clamp(p.shape + (step > 0 ? 1 : -1), 0, count - 1));
+            }
+            break;
+        case Sweep: put(2, static_cast<std::uint8_t>(static_cast<std::int8_t>(std::clamp(p.sweep + step, -128, 127)))); break;
+        case Fine: put(3, static_cast<std::uint8_t>(static_cast<std::int8_t>(std::clamp(p.fineTune + step, -128, 127)))); break;
+        case Crush: write8(ctx, instrument_, ip::kCrush, static_cast<std::uint8_t>(std::clamp(p.crush + (step > 0 ? 1 : -1), 0, 15))); break;
+        default: break;
         }
         return;
     }
@@ -91,20 +221,20 @@ void InstrumentScreen::change(ScreenContext& ctx, int small, int big, bool isBig
     }
     const SampleParams p = engine::readSampleParams(inst);
     switch (field_) {
-    case Sample: write8(ctx, instrument_, kSlot, static_cast<std::uint8_t>(std::clamp(p.sampleSlot + step, 0, kSampleSlots - 1))); break;
-    case Volume: write8(ctx, instrument_, kVolume, static_cast<std::uint8_t>(std::clamp(p.volume + step, 0, 0xFF))); break;
-    case Root: write8(ctx, instrument_, kRootNote, static_cast<std::uint8_t>(std::clamp(p.rootNote + step, 0, kNoteCount - 1))); break;
+    case Sample: write8(ctx, instrument_, sp::kSlot, static_cast<std::uint8_t>(std::clamp(p.sampleSlot + step, 0, kSampleSlots - 1))); break;
+    case Volume: write8(ctx, instrument_, sp::kVolume, static_cast<std::uint8_t>(std::clamp(p.volume + step, 0, 0xFF))); break;
+    case Root: write8(ctx, instrument_, sp::kRootNote, static_cast<std::uint8_t>(std::clamp(p.rootNote + step, 0, kNoteCount - 1))); break;
     case Fine:
-        write8(ctx, instrument_, kFineTune,
+        write8(ctx, instrument_, sp::kFineTune,
                static_cast<std::uint8_t>(static_cast<std::int8_t>(std::clamp(p.fineTune + step, -128, 127))));
         break;
-    case Start: write16(ctx, instrument_, kStart, static_cast<std::uint16_t>(std::clamp(p.start + step, 0, 0xFFFF))); break;
-    case End: write16(ctx, instrument_, kEnd, static_cast<std::uint16_t>(std::clamp(p.end + step, 0, 0xFFFF))); break;
+    case Start: write16(ctx, instrument_, sp::kStart, static_cast<std::uint16_t>(std::clamp(p.start + step, 0, 0xFFFF))); break;
+    case End: write16(ctx, instrument_, sp::kEnd, static_cast<std::uint16_t>(std::clamp(p.end + step, 0, 0xFFFF))); break;
     case Loop:
-        write8(ctx, instrument_, kLoopMode, static_cast<std::uint8_t>(p.loop == LoopMode::Off ? LoopMode::Forward : LoopMode::Off));
+        write8(ctx, instrument_, sp::kLoopMode, static_cast<std::uint8_t>(p.loop == LoopMode::Off ? LoopMode::Forward : LoopMode::Off));
         break;
     case LoopStart:
-        write16(ctx, instrument_, kLoopStart, static_cast<std::uint16_t>(std::clamp(p.loopStart + step, 0, 0xFFFF)));
+        write16(ctx, instrument_, sp::kLoopStart, static_cast<std::uint16_t>(std::clamp(p.loopStart + step, 0, 0xFFFF)));
         break;
     default: break;
     }
@@ -113,50 +243,92 @@ void InstrumentScreen::change(ScreenContext& ctx, int small, int big, bool isBig
 void InstrumentScreen::reset(ScreenContext& ctx)
 {
     const Instrument& inst = current(ctx, instrument_);
+    namespace sp = engine::sample_param;
+    namespace ip = engine::instrument_param;
+    if (isEnvelope(field_)) {
+        const int offset = field_ == Attack ? ip::kAttack : field_ == Decay ? ip::kDecay : field_ == Sustain ? ip::kSustainDrop : ip::kRelease;
+        write8(ctx, instrument_, offset, 0); // the default: no envelope
+        return;
+    }
+    if (engine::isChip(inst.type)) {
+        const ChipParams d;
+        auto put = [&](int fieldIndex, std::uint8_t v) {
+            const int o = engine::chipParamOffset(inst.type, fieldIndex);
+            if (o >= 0) {
+                write8(ctx, instrument_, o, v);
+            }
+        };
+        switch (field_) {
+        case Volume: put(0, d.volume); break;
+        case Shape: put(1, inst.type == InstrumentType::Pulse ? std::uint8_t{0x80} : std::uint8_t{0}); break;
+        case Sweep: put(2, 0); break;
+        case Fine: put(3, 0); break;
+        case Crush: write8(ctx, instrument_, ip::kCrush, 0); break;
+        default: break;
+        }
+        return;
+    }
     if (!isSample(inst)) {
         return;
     }
-    using namespace engine::sample_param;
     const SampleParams d; // defaults
     switch (field_) {
-    case Volume: write8(ctx, instrument_, kVolume, d.volume); break;
-    case Root: write8(ctx, instrument_, kRootNote, d.rootNote); break;
-    case Fine: write8(ctx, instrument_, kFineTune, 0); break;
-    case Start: write16(ctx, instrument_, kStart, d.start); break;
-    case End: write16(ctx, instrument_, kEnd, d.end); break;
-    case Loop: write8(ctx, instrument_, kLoopMode, 0); break;
-    case LoopStart: write16(ctx, instrument_, kLoopStart, d.loopStart); break;
+    case Volume: write8(ctx, instrument_, sp::kVolume, d.volume); break;
+    case Root: write8(ctx, instrument_, sp::kRootNote, d.rootNote); break;
+    case Fine: write8(ctx, instrument_, sp::kFineTune, 0); break;
+    case Start: write16(ctx, instrument_, sp::kStart, d.start); break;
+    case End: write16(ctx, instrument_, sp::kEnd, d.end); break;
+    case Loop: write8(ctx, instrument_, sp::kLoopMode, 0); break;
+    case LoopStart: write16(ctx, instrument_, sp::kLoopStart, d.loopStart); break;
     default: break;
     }
 }
 
 void InstrumentScreen::handle(const Action& a, ScreenContext& ctx)
 {
-    const bool sample = isSample(current(ctx, instrument_));
+    const InstrumentType type = current(ctx, instrument_).type;
+    const std::span<const int> fields = fieldsFor(type);
+    const auto at = std::find(fields.begin(), fields.end(), field_);
+    const int index = at == fields.end() ? 0 : static_cast<int>(at - fields.begin());
     switch (a.type) {
     case ActionType::Move:
         if (a.dir == Direction::Up) {
-            field_ = std::max(0, field_ - 1);
+            field_ = fields[static_cast<std::size_t>(std::max(0, index - 1))];
         } else if (a.dir == Direction::Down) {
-            field_ = sample ? std::min(FieldCount - 1, field_ + 1) : Type;
+            field_ = fields[static_cast<std::size_t>(std::min(static_cast<int>(fields.size()) - 1, index + 1))];
+        } else if (fields.size() > 1) {
+            // Left/Right: the other column, at the nearest row.
+            const bool toEnvelope = a.dir == Direction::Right && !isEnvelope(field_);
+            const bool toLeft = a.dir == Direction::Left && isEnvelope(field_);
+            if (toEnvelope || toLeft) {
+                const int row = rowOf(field_, type);
+                int best = field_;
+                int bestDistance = 1000;
+                for (int f : fields) {
+                    if (isEnvelope(f) == toEnvelope && f != Type) {
+                        const int d = std::abs(rowOf(f, type) - row);
+                        if (d < bestDistance) {
+                            bestDistance = d;
+                            best = f;
+                        }
+                    }
+                }
+                field_ = best;
+            }
         }
         break;
     case ActionType::PageJump:
         if (a.dir == Direction::Up) {
             field_ = Type;
         } else if (a.dir == Direction::Down) {
-            field_ = sample ? FieldCount - 1 : Type;
+            field_ = fields.back();
         }
         break;
-    case ActionType::PrevItem:
-        instrument_ = std::max(0, instrument_ - 1);
-        break;
-    case ActionType::NextItem:
-        instrument_ = std::min(kInstrumentCount - 1, instrument_ + 1);
-        break;
+    case ActionType::PrevItem: instrument_ = std::max(0, instrument_ - 1); break;
+    case ActionType::NextItem: instrument_ = std::min(kInstrumentCount - 1, instrument_ + 1); break;
     case ActionType::Confirm:
-        if (field_ == Type && !sample) {
-            change(ctx, 1, 1, false); // A on TYPE NONE: make it a Sample instrument
+        if (field_ == Type && type == InstrumentType::None) {
+            changeType(ctx, 1); // A on TYPE NONE: make it a Sample instrument
         }
         break;
     case ActionType::ValueChange: {
@@ -171,8 +343,10 @@ void InstrumentScreen::handle(const Action& a, ScreenContext& ctx)
     case ActionType::Cut: reset(ctx); break;
     default: break;
     }
-    if (!isSample(current(ctx, instrument_))) {
-        field_ = Type; // the other settings exist only for Sample instruments
+    // A type change can leave the cursor on a setting the new type does not have.
+    const std::span<const int> now = fieldsFor(current(ctx, instrument_).type);
+    if (std::find(now.begin(), now.end(), field_) == now.end()) {
+        field_ = Type;
     }
 }
 
@@ -187,14 +361,23 @@ void InstrumentScreen::play(ScreenContext& ctx)
 
 namespace {
 
+void waveformBox(Framebuffer& fb, int& x0, int& w, int& top, int& h)
+{
+    x0 = kCentre.x + 1;
+    w = kCentre.w - 2;
+    top = cellY(kWaveTopRow);
+    h = kWaveRows * kCellH - 2;
+    fb.rectOutline({x0 - 1, top - 1, w + 2, h + 2}, Colour::Grid);
+}
+
 void drawWaveform(Framebuffer& fb, const engine::SampleData* data, const SampleParams& p)
 {
-    const int x0 = kCentre.x + 1;
-    const int w = kCentre.w - 2;
-    const int top = cellY(kWaveTopRow);
-    const int h = kWaveRows * kCellH - 2;
+    int x0 = 0;
+    int w = 0;
+    int top = 0;
+    int h = 0;
+    waveformBox(fb, x0, w, top, h);
     const int mid = top + h / 2;
-    fb.rectOutline({x0 - 1, top - 1, w + 2, h + 2}, Colour::Grid);
     if (data == nullptr || data->frames == 0) {
         return;
     }
@@ -228,13 +411,92 @@ void drawWaveform(Framebuffer& fb, const engine::SampleData* data, const SampleP
     }
 }
 
+// Two cycles of a pulse or wave, or a stretch of noise, as the voice makes them.
+void drawChipWave(Framebuffer& fb, InstrumentType type, const ChipParams& p)
+{
+    int x0 = 0;
+    int w = 0;
+    int top = 0;
+    int h = 0;
+    waveformBox(fb, x0, w, top, h);
+    const int mid = top + h / 2;
+    fb.hline(x0, mid, w, Colour::Grid);
+    // Rendered at a rate that puts two cycles of C-4 across the box.
+    const int rate = std::max(64, static_cast<int>(std::lround(261.6256 * w / 2.0)));
+    engine::ChipVoice v;
+    ChipParams q = p;
+    q.volume = 0xFF;
+    v.start(type, q, EnvelopeParams{}, 48, 1.0f, rate);
+    std::vector<float> buf(static_cast<std::size_t>(w) * 2, 0.0f);
+    v.render(buf.data(), w);
+    int prevY = mid;
+    for (int x = 0; x < w; ++x) {
+        const float s = std::clamp(buf[static_cast<std::size_t>(2 * x)] / engine::ChipVoice::kLevel, -1.2f, 1.2f);
+        const int y = mid - static_cast<int>(s * static_cast<float>(h / 2 - 1) / 1.2f);
+        const int a = std::min(prevY, y);
+        const int b = std::max(prevY, y);
+        fb.vline(x0 + x, x == 0 ? y : a, x == 0 ? 1 : b - a + 1, Colour::Text);
+        prevY = y;
+    }
+}
+
 void drawDecode(Framebuffer& fb, int field, const Instrument& inst, const engine::SampleData* data)
 {
     const int r = kDecodeRow;
     char text[40];
     if (field == InstrumentScreen::Type) {
-        drawTextAt(fb, 0, r, isSample(inst) ? "SAMPLE: PLAYS A SAMPLE SLOT" : "NONE: SILENT. A MAKES IT A SAMPLE",
-                   Colour::Label);
+        switch (inst.type) {
+        case InstrumentType::Sample: drawTextAt(fb, 0, r, "SAMPLE: PLAYS A SAMPLE SLOT", Colour::Label); break;
+        case InstrumentType::Pulse: drawTextAt(fb, 0, r, "PULSE: SQUARE WAVE WITH A DUTY", Colour::Label); break;
+        case InstrumentType::Wave: drawTextAt(fb, 0, r, "WAVE: ONE OF 8 BUILT-IN WAVES", Colour::Label); break;
+        case InstrumentType::Noise: drawTextAt(fb, 0, r, "NOISE: LFSR OR FILTERED WHITE", Colour::Label); break;
+        default: drawTextAt(fb, 0, r, "NONE: SILENT. A MAKES IT A SAMPLE", Colour::Label); break;
+        }
+        return;
+    }
+    if (isEnvelope(field)) {
+        const EnvelopeParams e = engine::readEnvelope(inst);
+        if (field == InstrumentScreen::Sustain) {
+            std::snprintf(text, sizeof(text), "SUSTAIN LEVEL %d%%", e.sustain * 100 / 255);
+        } else {
+            const std::uint8_t v = field == InstrumentScreen::Attack ? e.attack : field == InstrumentScreen::Decay ? e.decay : e.release;
+            const char* name = field == InstrumentScreen::Attack ? "ATTACK" : field == InstrumentScreen::Decay ? "DECAY" : "RELEASE";
+            if (v == 0) {
+                std::snprintf(text, sizeof(text), "%s %s", name, field == InstrumentScreen::Release ? "5 MS (DE-CLICK)" : "INSTANT");
+            } else {
+                std::snprintf(text, sizeof(text), "%s %.3f S", name, engine::envelopeSeconds(v));
+            }
+        }
+        drawTextAt(fb, 0, r, text, Colour::Text);
+        return;
+    }
+    if (engine::isChip(inst.type)) {
+        const ChipParams p = engine::readChipParams(inst);
+        switch (field) {
+        case InstrumentScreen::Volume: {
+            const float g = engine::volumeGain(p.volume);
+            std::snprintf(text, sizeof(text), g <= 0.0f ? "SILENT" : "%+.1f DB", 20.0 * std::log10(std::max(1e-9, static_cast<double>(g))));
+            break;
+        }
+        case InstrumentScreen::Shape:
+            if (inst.type == InstrumentType::Pulse) {
+                std::snprintf(text, sizeof(text), "DUTY %.1f%%   40=25%% 80=50%% C0=75%%", p.shape * 100.0 / 256.0);
+            } else {
+                std::snprintf(text, sizeof(text), "%s", inst.type == InstrumentType::Wave ? "BAND-LIMITED: CLEAN AT EVERY PITCH" : "LONG: HISS  SHORT: BUZZ  WHITE: SOFT");
+            }
+            break;
+        case InstrumentScreen::Sweep: std::snprintf(text, sizeof(text), "%+.2f SEMITONES PER SECOND", p.sweep / 4.0); break;
+        case InstrumentScreen::Fine: std::snprintf(text, sizeof(text), "%+d CENTS", p.fineTune * 100 / 128); break;
+        case InstrumentScreen::Crush:
+            if (p.crush == 0) {
+                std::snprintf(text, sizeof(text), "OFF: CLEAN");
+            } else {
+                std::snprintf(text, sizeof(text), "%d LEVELS (LO-FI ON PURPOSE)", 1 << std::max(1, 16 - p.crush));
+            }
+            break;
+        default: text[0] = '\0'; break;
+        }
+        drawTextAt(fb, 0, r, std::string_view(text).substr(0, static_cast<std::size_t>(kCols)), Colour::Text);
         return;
     }
     const SampleParams p = engine::readSampleParams(inst);
@@ -292,29 +554,58 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
 {
     const Song& song = ctx.doc.song();
     const Instrument& inst = current(ctx, instrument_);
+    const InstrumentType type = inst.type;
     drawTextAt(fb, 0, 0, "INSTRUMENT", Colour::Title);
     drawTextAt(fb, 11, 0, hex2(static_cast<std::uint8_t>(instrument_)).view(), Colour::Value);
 
-    auto label = [&](int f) {
-        drawTextAt(fb, kLabelCol, kFieldRow[f], kFieldLabel[f], f == field_ ? Colour::Text : Colour::Label);
+    auto label = [&](int f, std::string_view text) {
+        drawTextAt(fb, isEnvelope(f) ? kEnvLabelCol : kLabelCol, rowOf(f, type), text,
+                   f == field_ ? Colour::Text : Colour::Label);
     };
-    label(Type);
-    const std::string_view typeName = isSample(inst) ? "SAMPLE" : "NONE";
-    drawTextAt(fb, kValueCol, kFieldRow[Type], typeName, Colour::Name);
+    label(Type, "TYPE");
+    drawTextAt(fb, kValueCol, kFieldRow[Type], typeName(type), Colour::Name);
     drawTextAt(fb, 0, 3, "NAME", Colour::Label);
     drawTextAt(fb, kValueCol, 3, fixedText(inst.name), Colour::Value);
 
+    // Cursor text: copied into `stable` within each statement (hex2() returns by value).
+    char stable[12] = {};
+    std::string_view cursorText;
+    auto put = [&](std::string_view s) {
+        const std::size_t n = std::min(s.size(), sizeof(stable));
+        std::copy_n(s.data(), n, stable);
+        cursorText = std::string_view(stable, n);
+    };
+    if (field_ == Type) {
+        put(typeName(type));
+    }
+
     const engine::SampleData* data = nullptr;
-    SampleParams p;
+    if (type != InstrumentType::None && type != InstrumentType::MidiOut) {
+        // The envelope, every type.
+        const EnvelopeParams e = engine::readEnvelope(inst);
+        const std::uint8_t env[4] = {e.attack, e.decay, e.sustain, e.release};
+        for (int i = 0; i < 4; ++i) {
+            const int f = Attack + i;
+            label(f, kFieldLabel[f]);
+            const bool neutral = (f == Sustain) ? env[i] == 0xFF : env[i] == 0;
+            drawTextAt(fb, kEnvValueCol, rowOf(f, type), hex2(env[i]).view(), neutral ? Colour::Empty : Colour::Value);
+            if (f == field_) {
+                put(hex2(env[i]).view());
+            }
+        }
+    }
+
     if (isSample(inst)) {
-        p = engine::readSampleParams(inst);
+        const SampleParams p = engine::readSampleParams(inst);
         data = ctx.samples ? ctx.samples->get(p.sampleSlot) : nullptr;
         char buf[5];
-        for (int f = Sample; f < FieldCount; ++f) {
-            label(f);
+        for (int f : kSampleFields) {
+            if (f != Type && !isEnvelope(f)) {
+                label(f, kFieldLabel[f]);
+            }
         }
         drawTextAt(fb, kValueCol, kFieldRow[Sample], hex2(p.sampleSlot).view(), Colour::Value);
-        drawTextAt(fb, kValueCol + 3, kFieldRow[Sample], fixedText(song.samples[p.sampleSlot].file).substr(0, 24),
+        drawTextAt(fb, kValueCol + 3, kFieldRow[Sample], fixedText(song.samples[p.sampleSlot].file).substr(0, 14),
                    data ? Colour::Text : Colour::Warn);
         drawParam(fb, kValueCol, kFieldRow[Volume], "", 0, p.volume, kBarCells);
         drawTextAt(fb, kValueCol, kFieldRow[Root], noteText(p.rootNote).view(), Colour::Value);
@@ -333,31 +624,48 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
             drawTextAt(fb, kValueCol, kFieldRow[LoopStart], hex4(p.loopStart, buf), Colour::Empty);
         }
         drawWaveform(fb, data, p);
+        switch (field_) {
+        case Sample: put(hex2(p.sampleSlot).view()); break;
+        case Volume: put(hex2(p.volume).view()); break;
+        case Root: put(noteText(p.rootNote).view()); break;
+        case Fine: put(hex2(static_cast<std::uint8_t>(p.fineTune)).view()); break;
+        case Start: put(hex4(p.start, buf)); break;
+        case End: put(hex4(p.end, buf)); break;
+        case Loop: put(p.loop == LoopMode::Forward ? "FORWARD" : "OFF"); break;
+        case LoopStart: put(hex4(p.loopStart, buf)); break;
+        default: break;
+        }
+    } else if (engine::isChip(type)) {
+        const ChipParams p = engine::readChipParams(inst);
+        char sbuf[8];
+        label(Volume, "VOLUME");
+        drawParam(fb, kValueCol, rowOf(Volume, type), "", 0, p.volume, kBarCells);
+        label(Shape, shapeLabel(type));
+        const std::string_view shape = shapeName(type, p.shape, sbuf);
+        drawTextAt(fb, kValueCol, rowOf(Shape, type), shape, type == InstrumentType::Pulse ? Colour::Value : Colour::Name);
+        if (type == InstrumentType::Pulse) {
+            drawValueBar(fb, cellX(kValueCol + 3), cellY(rowOf(Shape, type)), p.shape, kBarCells * kCellW, Colour::Scope);
+            label(Sweep, "SWEEP");
+            drawTextAt(fb, kValueCol, rowOf(Sweep, type), hex2(static_cast<std::uint8_t>(p.sweep)).view(),
+                       p.sweep == 0 ? Colour::Empty : Colour::Value);
+        }
+        label(Fine, "FINE");
+        drawTextAt(fb, kValueCol, rowOf(Fine, type), hex2(static_cast<std::uint8_t>(p.fineTune)).view(),
+                   p.fineTune == 0 ? Colour::Empty : Colour::Value);
+        label(Crush, "CRUSH");
+        drawTextAt(fb, kValueCol, rowOf(Crush, type), hexDigit(p.crush), p.crush == 0 ? Colour::Empty : Colour::Value);
+        drawChipWave(fb, type, p);
+        switch (field_) {
+        case Volume: put(hex2(p.volume).view()); break;
+        case Shape: put(shape); break;
+        case Sweep: put(hex2(static_cast<std::uint8_t>(p.sweep)).view()); break;
+        case Fine: put(hex2(static_cast<std::uint8_t>(p.fineTune)).view()); break;
+        case Crush: put(hexDigit(p.crush)); break;
+        default: break;
+        }
     }
 
-    // Cursor on the value of the current field. hex2()/noteText() return by
-    // value, so each text is copied into `stable` within the same statement.
-    char stable[12] = {};
-    std::string_view cursorText;
-    auto put = [&](std::string_view s) {
-        const std::size_t n = std::min(s.size(), sizeof(stable));
-        std::copy_n(s.data(), n, stable);
-        cursorText = std::string_view(stable, n);
-    };
-    char buf[5];
-    switch (field_) {
-    case Type: put(typeName); break;
-    case Sample: put(hex2(p.sampleSlot).view()); break;
-    case Volume: put(hex2(p.volume).view()); break;
-    case Root: put(noteText(p.rootNote).view()); break;
-    case Fine: put(hex2(static_cast<std::uint8_t>(p.fineTune)).view()); break;
-    case Start: put(hex4(p.start, buf)); break;
-    case End: put(hex4(p.end, buf)); break;
-    case Loop: put(p.loop == LoopMode::Forward ? "FORWARD" : "OFF"); break;
-    case LoopStart: put(hex4(p.loopStart, buf)); break;
-    default: break;
-    }
-    drawCursor(fb, kValueCol, kFieldRow[field_], cursorText);
+    drawCursor(fb, valueColOf(field_), rowOf(field_, type), cursorText);
 
     fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);
     drawDecode(fb, field_, inst, data);

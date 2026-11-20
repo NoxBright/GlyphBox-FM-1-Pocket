@@ -6,7 +6,7 @@
 namespace tracker::engine {
 
 void SampleVoice::start(const SampleData* data, const SampleParams& p, std::uint8_t note, float gain,
-                        int outputRate, std::uint8_t offset) noexcept
+                        int outputRate, std::uint8_t offset, const EnvelopeParams& env) noexcept
 {
     active_ = false;
     data_ = data;
@@ -34,6 +34,7 @@ void SampleVoice::start(const SampleData* data, const SampleParams& p, std::uint
     gainStep_ = 0.0f;
     fade_ = 1.0f;
     fadeStep_ = 0.0f;
+    env_.start(env, outputRate);
     active_ = true;
 }
 
@@ -62,8 +63,12 @@ void SampleVoice::setNote(std::uint8_t note) noexcept
 
 void SampleVoice::release(float seconds) noexcept
 {
-    if (active_ && fadeStep_ == 0.0f) {
-        fadeStep_ = 1.0f / std::max(1.0f, seconds * static_cast<float>(outputRate_));
+    if (!active_ || releasing()) {
+        return;
+    }
+    env_.release();
+    if (!env_.ownsRelease()) {
+        fadeStep_ = 1.0f / std::max(1.0f, seconds * static_cast<float>(outputRate_)); // the 5 ms de-click
     }
 }
 
@@ -135,10 +140,14 @@ void SampleVoice::render(float* out, int frames) noexcept
             gain_ = gain_ < gainTarget_ ? std::min(gain_ + gainStep_, gainTarget_)
                                         : std::max(gain_ - gainStep_, gainTarget_);
         }
-        const float g = gain_ * fade_;
+        const float g = gain_ * fade_ * env_.next(); // the default envelope is exactly 1
         out[2 * i] += lr[0] * g;
         out[2 * i + 1] += lr[1] * g;
 
+        if (env_.finished()) {
+            active_ = false;
+            return;
+        }
         position_ += increment_;
         if (!looping_ && position_ >= end) {
             active_ = false; // finished: report it now, not on the next render

@@ -1,5 +1,8 @@
 #include "tracker/engine/engine.hpp"
 
+#include "tracker/engine/synth/chip_params.hpp"
+#include "tracker/engine/synth/wave_tables.hpp"
+
 #include "tracker/engine/sample/sample_params.hpp"
 
 #include <algorithm>
@@ -20,6 +23,7 @@ Engine::Engine(int sampleRate)
       sequencer_(sampleRate_)
 {
     gainStep_ = kToneAmplitude / (kFadeSeconds * static_cast<float>(sampleRate_));
+    WaveTables::instance(); // built here, on the UI thread, never on the audio thread
     // Nothing is sounding until the audio thread says otherwise (0 would read as note C-0).
     for (std::size_t i = 0; i < trackInfo_.size(); ++i) {
         trackInfo_[i].store((std::uint32_t{model::kEmpty} << 16) | (std::uint32_t{model::kEmpty} << 8) | model::kEmpty,
@@ -241,16 +245,22 @@ void Engine::handleEvent(const StepEvent& e) noexcept
             break; // no instrument chosen yet: silence
         }
         const model::Instrument& inst = mirror_->instruments[e.instrument];
-        if (inst.type != model::InstrumentType::Sample) {
-            break; // other instrument types arrive in M3/M4
-        }
-        const SampleParams p = readSampleParams(inst);
-        const SampleData* data = p.sampleSlot < model::kSampleSlots ? samples_[p.sampleSlot] : nullptr;
-        tv.instrumentGain = volumeGain(p.volume);
         tv.columnGain = e.hasVolume ? volumeGain(e.volume) : 1.0f;
         tv.level = e.level;
-        tv.main.start(data, p, e.note, tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_,
-                      e.sampleOffset);
+        if (inst.type == model::InstrumentType::Sample) {
+            const SampleParams p = readSampleParams(inst);
+            const SampleData* data = p.sampleSlot < model::kSampleSlots ? samples_[p.sampleSlot] : nullptr;
+            tv.instrumentGain = volumeGain(p.volume);
+            tv.main.startSample(data, p, e.note, tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_,
+                                e.sampleOffset, readEnvelope(inst));
+        } else if (isChip(inst.type)) {
+            const ChipParams p = readChipParams(inst);
+            tv.instrumentGain = volumeGain(p.volume);
+            tv.main.startChip(inst.type, p, readEnvelope(inst), e.note,
+                              tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_);
+        } else {
+            break; // NONE (and MIDI, M4): silence
+        }
         tv.note = e.note;
         break;
     }

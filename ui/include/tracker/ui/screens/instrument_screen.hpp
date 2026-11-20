@@ -1,27 +1,51 @@
 #pragma once
 
-// The Instrument screen (DESIGN.md §6), sample basics (M1.6c):
-//   TYPE, NAME, SAMPLE slot, VOLUME, ROOT, FINE, START, END, LOOP, LOOP ST
-// plus a waveform of the sample with its start (green), end (red) and loop
-// start (amber) marked.
-//   Up/Down        choose a setting
+// The Instrument screen (DESIGN.md §6, decisions 0014 and 0026).
+//   TYPE  NONE, SAMPLE, PULSE, WAVE or NOISE (A + Left/Right; A on NONE: SAMPLE)
+//   Sample: SAMPLE slot, VOLUME, ROOT, FINE, START, END, LOOP, LOOP ST, with a
+//           waveform of the sample (start green, end red, loop start amber)
+//   Pulse:  VOLUME, DUTY, SWEEP, FINE, CRUSH, with one cycle drawn
+//   Wave:   VOLUME, WAVE shape, FINE, CRUSH, with one cycle drawn
+//   Noise:  VOLUME, MODE (long, short, white), FINE, CRUSH
+//   every type: the envelope ATTACK, DECAY, SUSTAIN, RELEASE (right column)
+// Controls:
+//   Up/Down        choose a setting (Left/Right: the other column)
 //   A + Left/Right change by 1 (points: 1/256 of the sample)
 //   A + Up/Down    change by 16 (root: an octave; points: 1/16 of the sample)
-//   A on TYPE NONE make it a Sample instrument
 //   B + A          reset the setting to its default
 //   L / R          previous / next instrument
-//   START          audition the instrument at its root note (START again stops)
-// The name is shown but not editable yet (text entry arrives with the File screen, M2.7).
+//   START          audition the instrument (Sample: at its root; chips: C-4)
+// Switching type keeps every type's settings (each has its own bytes); a type
+// used for the first time starts from its defaults.
 
 #include "tracker/ui/shell/screen.hpp"
 
 #include <cstdint>
+#include <span>
 
 namespace tracker::ui {
 
 class InstrumentScreen : public Screen {
 public:
-    enum Field : int { Type = 0, Sample, Volume, Root, Fine, Start, End, Loop, LoopStart, FieldCount };
+    enum Field : int {
+        Type = 0,
+        Sample,
+        Volume,
+        Root,
+        Fine,
+        Start,
+        End,
+        Loop,
+        LoopStart,
+        Shape, // Pulse duty, Wave shape, Noise mode
+        Sweep,
+        Crush,
+        Attack,
+        Decay,
+        Sustain,
+        Release,
+        FieldCount
+    };
 
     void handle(const Action& action, ScreenContext& ctx) override;
     void draw(Framebuffer& fb, const ScreenContext& ctx) const override;
@@ -34,9 +58,13 @@ public:
     // Context: which instrument, and the track previews play on.
     void open(int instrument, int track) noexcept;
 
+    // The settings the instrument's type shows, in Up/Down order.
+    static std::span<const int> fieldsFor(engine::model::InstrumentType type) noexcept;
+
 private:
     void change(ScreenContext& ctx, int small, int big, bool isBig);
     void reset(ScreenContext& ctx);
+    void changeType(ScreenContext& ctx, int delta);
 
     int instrument_ = 0;
     int field_ = Type;

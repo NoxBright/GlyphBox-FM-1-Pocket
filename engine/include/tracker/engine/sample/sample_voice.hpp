@@ -21,6 +21,7 @@
 
 #include "tracker/engine/sample/sample_data.hpp"
 #include "tracker/engine/sample/sample_params.hpp"
+#include "tracker/engine/synth/envelope.hpp"
 
 #include <cstdint>
 
@@ -35,15 +36,16 @@ public:
     // Starts `note` (0-119). `gain` is the linear amplitude (see volumeGain()).
     // A null or empty sample, or an empty region, leaves the voice silent.
     // `offset` 0-255 starts that many 256ths into the region (command 0S).
+    // `env` is the instrument's envelope (the default changes nothing).
     void start(const SampleData* data, const SampleParams& params, std::uint8_t note, float gain,
-               int outputRate, std::uint8_t offset = 0) noexcept;
+               int outputRate, std::uint8_t offset = 0, const EnvelopeParams& env = {}) noexcept;
 
     void setPitch(double semitones) noexcept;
     void setNote(std::uint8_t note) noexcept;
 
     void release(float seconds = kReleaseSeconds) noexcept;
     void setGain(float gain) noexcept;
-    bool releasing() const noexcept { return fadeStep_ > 0.0f; }
+    bool releasing() const noexcept { return fadeStep_ > 0.0f || env_.releasing(); }
     void stop() noexcept { active_ = false; }
     bool active() const noexcept { return active_; }
 
@@ -74,6 +76,7 @@ private:
     double noteSemitones_ = 0.0; // note - root + fine
     double rootSemitones_ = 0.0; // root - fine, to retune with setNote()
     double pitchOffset_ = 0.0;
+    Envelope env_;
 };
 
 } // namespace tracker::engine

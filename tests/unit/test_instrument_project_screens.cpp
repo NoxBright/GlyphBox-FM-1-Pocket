@@ -7,6 +7,7 @@
 #include "tracker/engine/sample/sample_library.hpp"
 #include "tracker/engine/sample/sample_params.hpp"
 #include "tracker/engine/sample/starter_kit.hpp"
+#include "tracker/engine/synth/chip_params.hpp"
 #include "tracker/ui/framebuffer.hpp"
 #include "tracker/ui/shell/app_shell.hpp"
 
@@ -142,10 +143,42 @@ TEST_CASE("instrument: NONE becomes SAMPLE with A, and switching back keeps the 
     r.field(InstrumentScreen::Volume);
     r.value(Direction::Down);
     r.field(InstrumentScreen::Type);
-    r.value(Direction::Right); // back to NONE
+    r.value(Direction::Left); // back to NONE
     CHECK(r.doc.song().instruments[5].type == InstrumentType::None);
     r.value(Direction::Right); // and SAMPLE again: the volume edit survived
     CHECK(r.params(5).volume == 0xB0);
+
+    // On to PULSE (M3.1): its own defaults; its settings and the sample's survive switching.
+    r.value(Direction::Right);
+    CHECK(r.doc.song().instruments[5].type == InstrumentType::Pulse);
+    CHECK(engine::readChipParams(r.doc.song().instruments[5]).shape == 0x80);
+    r.field(2); // TYPE, VOLUME, DUTY
+    CHECK(r.shell.instrumentScreen().field() == InstrumentScreen::Shape);
+    r.value(Direction::Down); // duty 80 -> 70
+    r.field(InstrumentScreen::Type);
+    r.value(Direction::Right); // WAVE
+    r.value(Direction::Right); // NOISE
+    r.value(Direction::Right); // stays NOISE (last)
+    CHECK(r.doc.song().instruments[5].type == InstrumentType::Noise);
+    r.value(Direction::Left);
+    r.value(Direction::Left);
+    CHECK(engine::readChipParams(r.doc.song().instruments[5]).shape == 0x70);
+    r.value(Direction::Left);
+    CHECK(r.params(5).volume == 0xB0);
+
+    // The envelope column: Right from VOLUME reaches it; values step; B+A resets.
+    r.field(InstrumentScreen::Volume);
+    r.move(Direction::Right);
+    CHECK(r.shell.instrumentScreen().field() == InstrumentScreen::Decay); // VOLUME row 6 = DEC row
+    r.value(Direction::Up);
+    CHECK(engine::readEnvelope(r.doc.song().instruments[5]).decay == 0x10);
+    r.move(Direction::Down); // SUS
+    r.value(Direction::Down);
+    CHECK(engine::readEnvelope(r.doc.song().instruments[5]).sustain == 0xEF);
+    r.act(ActionType::Cut);
+    CHECK(engine::readEnvelope(r.doc.song().instruments[5]).sustain == 0xFF);
+    r.move(Direction::Left);
+    CHECK(r.shell.instrumentScreen().field() == InstrumentScreen::Root);
 }
 
 TEST_CASE("instrument: START auditions at the root note; START again stops a ringing preview")

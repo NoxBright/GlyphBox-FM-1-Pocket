@@ -21,6 +21,7 @@
 #include "tracker/engine/model/song.hpp"
 #include "tracker/engine/sample/sample_data.hpp"
 #include "tracker/engine/sample/sample_voice.hpp"
+#include "tracker/engine/voice.hpp"
 #include "tracker/engine/sequencer.hpp"
 #include "tracker/engine/spsc_queue.hpp"
 
@@ -159,8 +160,8 @@ private:
 
     // One playing voice and one fading tail per track (DESIGN.md §5.4).
     struct TrackVoices {
-        SampleVoice main;
-        SampleVoice tail;
+        Voice main;
+        Voice tail;
         float instrumentGain = 1.0f; // volume of the instrument that started `main`
         float columnGain = 1.0f;     // Volume column of the step that started `main` (or changed it)
         std::uint8_t level = 0xFF;   // command level (fades, tremolo, cut, retrigger)
