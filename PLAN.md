@@ -386,6 +386,57 @@ All of M1.1–M1.8 is merged and CI is green on both platforms. Two exit criteri
 2. Listen to `tests/audio/demo.wav` and `tests/audio/m2_demo.wav`.
 3. The M1 open items above still stand.
 
+### M3 — Sound · 2026-11-20 · **built; 2 of 3 exit criteria met, the third measured and awaiting a listen**
+
+**Exit criteria, with evidence**
+
+| Criterion | Status | Evidence |
+|---|---|---|
+| A demo song mixing chip and sample tracks, each with rack effects and sends, automated from the FX column | ✅ (made in code) | `mixDemoSong()` (`tests/audio/demo_song.hpp`): five chip tracks and three starter-kit sample tracks, rack effects on every track, both sends fed, a touched master, and FX-column automation of a filter cutoff, a send level and the delay bus feedback. It is written as a `.trk`, rendered by `tracker-render` and compared with `tests/audio/mix_demo.wav` (bit-exact on Windows; 16 LSB tolerance plus an RMS guard across compilers, decision 0030). **Not listened to**, and not made by hand with a controller |
+| Benchmark: stress song (8 tracks, all 8 slots busy) stays under the CPU budget | ✅ | `tracker_bench` (`tests/bench/bench_main.cpp`, CTest `benchmark`): the mix demo with **all 64 rack slots** busy (chorus and delay twice per rack), every track feeding both sends, master EQ, drive and limiter on, samples on the sinc resampler. It times `Engine::process` per 256-frame block at 48 kHz. A 60 s Release run on the development PC: **mean 6.5 %** of the block (budget 25 %), p99 10.2 %, worst block 23.7 %, no audio-thread allocations. Debug only reports (28.7 % mean). Enforced in optimised builds. Not yet measured on a "mid laptop" or on macOS |
+| No zipper noise on a full-range filter sweep (listening test + measured) | ⏳ measured; listening open | Measured: `test_effects.cpp` sweeps the cutoff 00 → FF in 16 jumps; the largest second difference is 0.0017 smoothed against 0.0093 stepped. In a whole song, `filterSweepSong()` (`tests/audio/filter_sweep.wav`) holds a saw through a resonant low-pass while the FX column moves the cutoff up and back over 64 steps. At the steps the second difference is no larger than mid-step (median 0.0017 both), so there are no clicks at the changes. **The listening half needs a person** |
+
+**Shipped:**
+- **M3.1:** Pulse, Wave and Noise instruments, band-limited, and an ADSR envelope shared by every type (decision 0026).
+- **M3.2:** the rack framework: 8 slots per track, parameter metadata, 5 ms smoothing, effects built off the audio thread (0027).
+- **M3.3:** filter, drive, bit-crush, EQ, compressor, chorus and delay (0028).
+- **M3.4:** the FX column acting on racks, FX decode, and the Rack screen (0029).
+- **M3.5:** delay and reverb sends, master EQ, limiter and volume, and the Mixer screen (0030).
+- **M3.6:** a windowed-sinc resampler option for samples (0031).
+- **M3.7:** drawn waves with morphing and the Wave screen; reverse, normalise and slices with the Sample screen (0032).
+- **Benchmark:** `tracker_bench` and the stress song.
+- **Listening fixture:** the filter-sweep golden audio.
+- **Counts:** 216 → 272 unit test cases, 17 → 22 golden screens, 3 → 7 golden-audio and render pipelines, 34 CTest tests.
+
+**Scope swaps and additions**
+- **Sample editing is non-destructive.** Trim is START/END; reverse, normalise and slices are instrument settings. No audio file is ever rewritten, so everything undoes and shared files stay safe. Destructive editing stays in the backlog (decision 0032).
+- **Slices are equal divisions.** Free slice points need more bytes than an instrument has.
+- **MORPH runs once,** from the first frame to the last.
+- **Added, not planned:**
+  - per-instrument choice of resampler (CUBIC stays the default, so old songs are unchanged);
+  - track WIDTH on the channel strip;
+  - live wave edits heard on held notes;
+  - a CPU benchmark that also checks for audio-thread allocations.
+- **CI changed in M3.7.** At the user's request, tasks are now verified locally (MSVC Debug and Release) and not pushed to GitHub one by one. The macOS/Clang build runs only when we push.
+
+**What surprised us**
+- **Defaults that do exactly nothing kept every earlier recording bit for bit**, through eight engine changes: envelopes at 1.0, effects off, mixer at unity, cubic resampling. The golden audio became a free regression net.
+- **Two failures were found only on macOS:** a raw carriage-return byte that Clang rejects, and the mix demo differing by 8 LSB. Each needed one fix. Now that CI runs only on push, such problems will arrive later.
+- **A latent bug since M1.4:** replacing a sample could leave a voice reading freed audio. It turned up while designing the wave swap, which has the same hazard, and both are now handled the same way.
+- **The benchmark had lots of headroom:** 64 effects, two busses and the master use about a sixteenth of the block.
+- **Twice a failing test was the test's own fault:** a vector growing inside a real-time scope, and a half-sample phase in a discrete square. Neither was the engine. The guard rails work, but their messages need reading carefully.
+
+**Backlog review**
+- **Kept parked:** more rack effects (v1's list is complete and cheap to run); the instrument table (still wanted, now *M4*).
+- **Nothing promoted.**
+- **Added:** looping and ping-pong morphs; a held-A pen for drawing waves; free slice points; destructive sample tools (crop, fade) under the advanced sample editor; a local Clang build to stand in for macOS CI.
+
+**Open items (for the user)**
+1. Listen to `tests/audio/filter_sweep.wav` (the zipper test: any click or buzz at each step?) and `tests/audio/mix_demo.wav` (the M3 demo). Also `chip_demo.wav` and `rack_demo.wav`.
+2. Play with the M3 screens on a controller: chip instruments, Rack, Mixer, Sample and Wave. Draw a wave, morph it, slice a loop.
+3. If possible, run `tracker_bench --seconds 60` (Release) on a mid-range laptop. The budget is set for one, and so far it has only been measured on the development PC.
+4. The M1 and M2 open items still stand: a song made by hand with the controller, and a soak on the real audio device.
+
 ---
 
 ## 9. Questions settled before M0

@@ -5,6 +5,7 @@
 //   tracker_golden_audio --write-chip-demo OUT.trk writes the M3.1 fixture (Pulse, Wave, Noise)
 //   tracker_golden_audio --write-rack-demo OUT.trk writes the M3.3 fixture (rack effects, FX sweep)
 //   tracker_golden_audio --write-mix-demo OUT.trk  writes the M3 exit fixture (chip + samples, sends, master)
+//   tracker_golden_audio --write-sweep-demo OUT.trk writes the M3 zipper listening test (FX-column filter sweep)
 //   tracker_golden_audio --compare REF.wav ACTUAL.wav [TOLERANCE_LSB]
 //   tracker_golden_audio --write-sample-project DIR   project.trk + samples/tone.wav
 //   tracker_golden_audio --expect-sound FILE.wav      fails if FILE.wav is silent
@@ -73,7 +74,8 @@ bool load(const char* path, std::vector<std::uint8_t>& bytes, std::shared_ptr<co
 int writeDemo(const char* path, int which)
 {
     const std::vector<std::uint8_t> file = tracker::engine::io::encodeProject(
-        which == 4   ? *tracker::test::mixDemoSong()
+        which == 5   ? *tracker::test::filterSweepSong()
+        : which == 4 ? *tracker::test::mixDemoSong()
         : which == 3 ? *tracker::test::rackDemoSong()
         : which == 2 ? *tracker::test::chipDemoSong()
         : which == 1 ? *tracker::test::m2DemoSong()
@@ -213,6 +215,9 @@ int main(int argc, char** argv)
     }
     if (argc == 3 && std::strcmp(argv[1], "--write-mix-demo") == 0) {
         return writeDemo(argv[2], 4);
+    }
+    if (argc == 3 && std::strcmp(argv[1], "--write-sweep-demo") == 0) {
+        return writeDemo(argv[2], 5);
     }
     if ((argc == 4 || argc == 5) && std::strcmp(argv[1], "--compare") == 0) {
         return compare(argv[2], argv[3], argc == 5 ? std::atoi(argv[4]) : kDefaultToleranceLsb);

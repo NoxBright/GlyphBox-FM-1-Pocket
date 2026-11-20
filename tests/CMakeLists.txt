@@ -112,6 +112,15 @@ add_test(NAME golden_audio_mix
 set_tests_properties(golden_audio_mix_fixture PROPERTIES FIXTURES_SETUP mix_trk)
 set_tests_properties(golden_audio_mix_render PROPERTIES FIXTURES_REQUIRED mix_trk FIXTURES_SETUP mix_wav)
 set_tests_properties(golden_audio_mix PROPERTIES FIXTURES_REQUIRED mix_wav)
+# The M3 zipper listening test: a resonant filter swept by the FX column, step by step.
+add_test(NAME golden_audio_sweep_fixture COMMAND tracker_golden_audio --write-sweep-demo ${TRACKER_AUDIO_OUT}/filter_sweep.trk)
+add_test(NAME golden_audio_sweep_render
+         COMMAND tracker_render ${TRACKER_AUDIO_OUT}/filter_sweep.trk ${TRACKER_AUDIO_OUT}/filter_sweep.wav --seconds 8)
+add_test(NAME golden_audio_sweep
+         COMMAND tracker_golden_audio --compare ${CMAKE_CURRENT_SOURCE_DIR}/audio/filter_sweep.wav ${TRACKER_AUDIO_OUT}/filter_sweep.wav)
+set_tests_properties(golden_audio_sweep_fixture PROPERTIES FIXTURES_SETUP sweep_trk)
+set_tests_properties(golden_audio_sweep_render PROPERTIES FIXTURES_REQUIRED sweep_trk FIXTURES_SETUP sweep_wav)
+set_tests_properties(golden_audio_sweep PROPERTIES FIXTURES_REQUIRED sweep_wav)
 # tracker-render reads imported samples from the project's samples/ folder (M2.7).
 add_test(NAME render_samples_fixture
          COMMAND tracker_golden_audio --write-sample-project ${TRACKER_AUDIO_OUT}/sample_project)
@@ -165,3 +174,11 @@ set_tests_properties(app_save PROPERTIES FIXTURES_SETUP app_saved)
 set_tests_properties(app_save_render PROPERTIES FIXTURES_REQUIRED app_saved)
 set_tests_properties(app_smoke app_smoke_layout app_smoke_song app_screenshot app_replay app_record app_tone app_save
                      PROPERTIES ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_AUDIO_DRIVER=dummy")
+
+# Engine benchmark (PLAN.md §5.3, M3 exit criterion): the stress song must use under
+# 25 % of each 256-frame block at 48 kHz on average. Enforced in optimised builds;
+# Debug only reports. Run `tracker_bench --seconds 60` for a longer measurement.
+add_executable(tracker_bench bench/bench_main.cpp ${PROJECT_SOURCE_DIR}/cmake/realtime_alloc_guard.cpp)
+target_link_libraries(tracker_bench PRIVATE tracker_engine)
+tracker_set_warnings(tracker_bench)
+add_test(NAME benchmark COMMAND tracker_bench --seconds 10)

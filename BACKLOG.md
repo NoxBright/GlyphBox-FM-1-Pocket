@@ -11,12 +11,13 @@ Format: **Idea** — why it's parked · *earliest sensible point*
 - **Polyphony within a track** — breaks the one‑voice‑per‑track model and the voice budget · *post‑v1, needs a decision record*
 - **VST/CLAP hosting** — real‑time risk and large scope · *post‑v1*
 - **Audio input recording / resampling a track to a new sample** · *post‑v1*
-- **More rack effects** (reverb as an insert, phaser, ring mod, granular) — v1 effect list is fixed · *after M3 review*
+- **More rack effects** (reverb as an insert, phaser, ring mod, granular) — v1 effect list is fixed; kept parked at the M3 review · *post‑v1*
+- **Looping and ping‑pong MORPH** for drawn waves — v1 morphs once, first frame to last (decision 0032) · *after M4*
 
 ## Sequencing
 - **Chasing FX/CMD state when starting mid‑song** — v1 resets racks on play for determinism · *post‑v1*
 - **More than 16 steps per phrase** · *needs a decision record*
-- **Instrument table** (every note of an instrument starts its table, LSDJ‑style) — tables start with `0Z` for now (decision 0020) · *M3, with envelopes*
+- **Instrument table** (every note of an instrument starts its table, LSDJ‑style) — tables start with `0Z` for now (decision 0020) · *M4*
 - **Groove‑paced tables** (one row per step instead of per tick) · *after M2 review*
 
 ## Workflow
@@ -27,9 +28,12 @@ Format: **Idea** — why it's parked · *earliest sensible point*
 - **Browse projects by folder** instead of numbered slots · *after M2 review*
 - **Import from Renoise** · *post‑v1*
 - **Mouse support** — controller‑first is a pillar; mouse would be an extra · *post‑v1*
-- **Advanced sample editor** (draw, pitch‑shift, time‑stretch) — v1 is trim/loop/slice/reverse/normalise · *post‑v1*
+- **Advanced sample editor** (draw, pitch‑shift, time‑stretch, destructive crop and fades) — v1 is non‑destructive trim/loop/slice/reverse/normalise (decision 0032) · *post‑v1*
+- **Free slice points** instead of equal slices — needs more bytes than an instrument has · *post‑v1*
+- **A pen for drawing waves** (hold A and move to draw across points) · *after M4*
 
 ## Platforms
+- **Local Clang build** on the Windows machine, standing in for macOS CI now that tasks are not pushed one by one · *when wanted*
 - **Linux build** — architecture allows it; not tested in v1 · *after M5*
 - **Handheld / Steam Deck tuning** · *after M5*
 - **Mobile** · *post‑v1*

@@ -419,7 +419,7 @@ This avoids the data races LGPT and many trackers live with, gives undo/redo for
   - **Safety clipper** on the master: unity below 0.9 of full scale, a smooth curve above that never exceeds 1.0. A safety net only; the master EQ and limiter arrive in M3.5.
   - **Sub‑blocks are aligned to absolute time** (multiples of 256 frames since start), so the output is bit‑identical for any device buffer size (tested with blocks of 37, 64, 256, 1000 and 4096 frames).
   - The scope and meters show the real output level of the mix.
-- Performance budget: engine uses < 25 % of block time at 48 kHz / 256 frames on a mid laptop. Measured in a benchmark test.
+- Performance budget: engine uses < 25 % of block time at 48 kHz / 256 frames on a mid laptop. Measured in a benchmark test. **As built (M3):** `tracker_bench` (CTest `benchmark`) plays the stress song (64 busy rack slots, both sends, master on, sinc resampling) and fails an optimised build whose mean is over budget or whose audio thread allocates; on the development PC it averages 6.5 % (worst block 23.7 %).
 - Randomness (noise, random commands) uses a seeded PRNG stored in the project — required by pillar 4.
 - Offline render (WAV export, per‑track stems) runs the *same* engine faster than real time.
 

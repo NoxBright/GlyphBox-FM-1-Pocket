@@ -308,4 +308,45 @@ inline std::unique_ptr<engine::model::Song> mixDemoSong()
     return s;
 }
 
+// The M3 zipper listening test: one held saw (C-3) through a resonant
+// low-pass whose cutoff the FX column sweeps 00 -> F8 over 32 steps and back
+// over the next 32, as a user would automate it. Every jump is smoothed over
+// 5 ms; listen for clicks or buzz at each step. Reference: tests/audio/filter_sweep.wav.
+inline std::unique_ptr<engine::model::Song> filterSweepSong()
+{
+    using namespace engine::model;
+    auto s = std::make_unique<Song>();
+    auto put = [&](const EditOp& op) { apply(*s, op); };
+    Instrument inst = engine::makeChipInstrument(InstrumentType::Wave, "SAW");
+    engine::ChipParams c = engine::readChipParams(inst);
+    c.shape = 2; // saw
+    engine::writeChipParams(inst, c);
+    for (const EditOp& op : setInstrument(*s, 0, inst)) {
+        put(op);
+    }
+    RackSlot filter = engine::defaultSlot(EffectType::Filter);
+    filter.params[2] = 0xA0; // resonance: makes every step easy to hear
+    put(setRackEffect(*s, 0, 1, EffectType::Filter));
+    for (int i = 0; i < kRackParams; ++i) {
+        put(setRackParam(*s, 0, 1, i, filter.params[static_cast<std::size_t>(i)]));
+    }
+    for (int ph = 0; ph < 4; ++ph) {
+        for (int i = 0; i < 16; ++i) {
+            const int n = ph * 16 + i;                 // 0..63
+            const int v = n < 32 ? n * 8 : (63 - n) * 8; // up, then down
+            PhraseStep step;
+            if (n == 0) {
+                step.note = 36;
+                step.instrument = 0;
+            }
+            step.fxAddress = fxAddress(1, 1);
+            step.fxValue = static_cast<std::uint8_t>(v);
+            put(setPhraseStep(*s, ph, i, step));
+        }
+        put(setChainStep(*s, 0, ph, ChainStep{static_cast<std::uint8_t>(ph), 0}));
+    }
+    put(setSongCell(*s, 0, 0, 0));
+    return s;
+}
+
 } // namespace tracker::test
