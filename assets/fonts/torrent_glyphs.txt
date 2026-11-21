@@ -1,4 +1,4 @@
-## Torrent Glyphs: every glyph in "Torrent Glyphs.ttf" (version 1.2, 2026-11-21; restructured in 1.1).
+## Torrent Glyphs: every glyph in "Torrent Glyphs.ttf" (version 1.3, 2026-11-21; restructured in 1.1).
 ## The TTF is the source; the app never loads it. Glyphs sit in Unicode's Private Use Area,
 ## in rows of 16 by group; each glyph carries its NAME in the font too.
 ## Format: <codepoint> <NAME> <was> <note>. <was> is the keyboard character it sat on in
@@ -10,6 +10,7 @@
 ## lowercase c (a copy of l).
 ## Added in 1.2 (<was> "1.2"): pause, file, clock, metronome, mobile signal, theme, box select,
 ## Windows, sine wave, MIDI; rewind and fast forward redrawn (they replace skip back/forward).
+## Added in 1.3: skip forward (arrow to a bar); mobile signal redrawn.
 
 ## Dither ramp, densest to sparsest (pixels lit: 35 19 17 15 13 12 12 10 8 6 5 2 1; 5 and 6 have the same ink)
 E000  DITHER_0               "
@@ -34,6 +35,7 @@ E013  RECORD                 E
 E014  REWIND                 1.2  redrawn in 1.2 (was SKIP_BACK, I)
 E015  FAST_FORWARD           1.2  redrawn in 1.2 (was SKIP_FORWARD, H)
 E016  PAUSE                  1.2
+E017  SKIP_FORWARD           1.3  arrow to a bar: skip to the end / next
 E018  ARROW_UP               A
 E019  ARROW_DOWN             B
 E01A  ARROW_LEFT             C
@@ -64,7 +66,7 @@ E03A  WIFI                   V
 E03B  FILE                   1.2  pairs with FOLDER on the File screen
 E03C  CLOCK                  1.2
 E03D  METRONOME              1.2
-E03E  MOBILE_SIGNAL          1.2
+E03E  MOBILE_SIGNAL          1.2  bars rising left to right (redrawn in 1.3)
 E03F  THEME                  1.2  a glint: themes / palette
 
 ## States
