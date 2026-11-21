@@ -10,6 +10,9 @@
 //              with unsaved changes. Any other action cancels the question.
 //   EXPORT     A: the song once, as a mix and stems, in the background (M4.1);
 //              A again while it runs stops it.
+//   RECOVER    only when an earlier run left unsaved work (M4.5): A opens it
+//              (asking again if the open project has unsaved changes); B + A
+//              twice throws it away. The app starts here when there is some.
 
 #include "tracker/ui/shell/screen.hpp"
 
@@ -19,7 +22,8 @@ namespace tracker::ui {
 
 class ProjectScreen : public Screen {
 public:
-    enum Field : int { Tempo = 0, Transpose, Slot, Save, Load, New, Export, FieldCount };
+    enum Field : int { Tempo = 0, Transpose, Slot, Save, Load, New, Export, Recover, FieldCount };
+    static constexpr int kDiscard = 100; // pending_: B + A on RECOVER waits for a second B + A
 
     void handle(const Action& action, ScreenContext& ctx) override;
     void draw(Framebuffer& fb, const ScreenContext& ctx) const override;
@@ -30,6 +34,8 @@ public:
     // The action waiting for its second press, or -1.
     int pending() const noexcept { return pending_; }
     const std::string& message() const noexcept { return message_; }
+    // Puts the cursor on RECOVER (the app does this at start when there is unsaved work).
+    void focusRecovery() noexcept { field_ = Recover; }
 
 private:
     void run(int action, ScreenContext& ctx);

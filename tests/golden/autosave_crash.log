@@ -1,0 +1,23 @@
+# tracker input log v1
+# M4.5 crash test: Phrase -> Chain -> Project; TEMPO A+Up twice (128 -> 148) early, autosaved;
+# A+Up again at frame 692 (158), less than an autosave interval before the crash at frame 700.
+0 0000
+4 0040
+6 0044
+8 0040
+10 0000
+12 0040
+14 0041
+16 0040
+18 0000
+20 0010
+22 0011
+24 0010
+26 0011
+28 0010
+30 0000
+690 0010
+692 0011
+694 0010
+696 0000
+end 800

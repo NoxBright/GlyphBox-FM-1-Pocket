@@ -6,10 +6,15 @@
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/sample/starter_kit.hpp"
 #include "tracker/platform/files.hpp"
+#include "tracker/platform/platform.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <fstream>
+#include <sstream>
 #include <memory>
 #include <string_view>
 #include <system_error>
@@ -85,6 +90,50 @@ std::string fitName(const std::string& name)
     return name.substr(0, kMax - ext.size() - 1) + "~" + ext;
 }
 
+constexpr int kBackups = 5;
+
+// Local time formatted with strftime's `format`.
+std::string localTime(std::time_t t, const char* format)
+{
+    std::tm tm{};
+#ifdef _WIN32
+    localtime_s(&tm, &t);
+#else
+    localtime_r(&t, &tm);
+#endif
+    char text[32];
+    std::strftime(text, sizeof(text), format, &tm);
+    return text;
+}
+
+struct AutosaveInfo {
+    int slot = -1;
+    std::string when;
+    std::map<std::string, fs::path> sources;
+};
+
+bool readInfo(const fs::path& file, AutosaveInfo& out)
+{
+    std::ifstream in(file, std::ios::binary);
+    std::string line;
+    if (!in || !std::getline(in, line) || line != "tracker autosave 1") {
+        return false;
+    }
+    while (std::getline(in, line)) {
+        if (line.starts_with("slot ")) {
+            out.slot = std::atoi(line.c_str() + 5);
+        } else if (line.starts_with("time ")) {
+            out.when = line.substr(5);
+        } else if (line.starts_with("sample ")) {
+            const std::size_t tab = line.find('\t');
+            if (tab != std::string::npos) {
+                out.sources[line.substr(7, tab - 7)] = fromUtf8(line.substr(tab + 1));
+            }
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 ProjectSession::ProjectSession(engine::Document& doc, engine::SampleLibrary& library, fs::path root, int sampleRate,
@@ -93,6 +142,12 @@ ProjectSession::ProjectSession(engine::Document& doc, engine::SampleLibrary& lib
       samplesFolder_(std::move(samplesFolder))
 {
     markClean();
+    autosavedEdits_ = cleanEdits_;
+    // This run's autosave folder: named by start time (sortable) and a few clock bits (two runs in one second).
+    char stamp[24];
+    std::snprintf(stamp, sizeof(stamp), "-%04x", static_cast<unsigned>(platform::nowNs() & 0xFFFF));
+    autosaveDir_ = root_ / "autosave" / ("run-" + localTime(std::time(nullptr), "%Y%m%d-%H%M%S") + stamp);
+    scanRecovery();
 }
 
 ProjectSession::~ProjectSession() { waitForExport(); }
@@ -195,6 +250,7 @@ ui::StoreResult ProjectSession::save(int slot)
         return {false, "NO SUCH SLOT"};
     }
     const std::vector<std::uint8_t> bytes = engine::io::encodeProject(doc_.song());
+    backup(slot, bytes);
     std::string error;
     if (!platform::writeFileAtomic(file(slot), bytes, error)) {
         std::fprintf(stderr, "save %s: %s\n", file(slot).string().c_str(), error.c_str());
@@ -229,6 +285,7 @@ ui::StoreResult ProjectSession::save(int slot)
     }
     slot_ = slot;
     markClean();
+    removeOwnAutosave();
     if (missing > 0) {
         return {true, "SAVED, " + std::to_string(missing) + (missing == 1 ? " SAMPLE MISSING" : " SAMPLES MISSING")};
     }
@@ -255,27 +312,12 @@ ui::StoreResult ProjectSession::load(int slot)
     warnings_ = std::move(r.warnings);
     // A loaded project starts a fresh sample cache from its own samples/ folder.
     cache_.clear();
-    const fs::path samples = folder(slot) / "samples";
-    for (const auto& s : r.song->samples) {
-        const std::string name(slotName(s));
-        if (name.empty() || name.starts_with(engine::kKitPrefix) || cache_.count(name) != 0) {
-            continue;
-        }
-        std::error_code ec;
-        const fs::path f = samples / fromUtf8(name);
-        if (!fs::exists(f, ec)) {
-            warnings_.push_back(name + ": missing from samples/");
-            continue;
-        }
-        std::string why;
-        if (!decodeInto(name, f, why)) {
-            warnings_.push_back(name + ": " + why);
-        }
-    }
+    loadSamples(*r.song, {}, folder(slot) / "samples");
     doc_.replaceSong(*r.song);
     slot_ = slot;
     sync();
     markClean();
+    removeOwnAutosave();
     for (const std::string& w : warnings_) {
         std::fprintf(stderr, "load %s: warning: %s\n", file(slot).string().c_str(), w.c_str());
     }
@@ -298,7 +340,195 @@ ui::StoreResult ProjectSession::newProject()
     slot_ = -1;
     sync();
     markClean();
+    removeOwnAutosave();
     return {true, "NEW PROJECT"};
+}
+
+void ProjectSession::loadSamples(const Song& song, const std::map<std::string, fs::path>& sources, const fs::path& samplesDir)
+{
+    for (const auto& s : song.samples) {
+        const std::string name(slotName(s));
+        if (name.empty() || name.starts_with(engine::kKitPrefix) || cache_.count(name) != 0) {
+            continue;
+        }
+        std::error_code ec;
+        fs::path f;
+        if (const auto it = sources.find(name); it != sources.end() && fs::exists(it->second, ec)) {
+            f = it->second;
+        } else if (!samplesDir.empty() && fs::exists(samplesDir / fromUtf8(name), ec)) {
+            f = samplesDir / fromUtf8(name);
+        } else {
+            warnings_.push_back(name + ": missing from samples/");
+            continue;
+        }
+        std::string why;
+        if (!decodeInto(name, f, why)) {
+            warnings_.push_back(name + ": " + why);
+        }
+    }
+}
+
+// --- Backups and autosave (M4.5, decision 0037) ---------------------------------------
+
+// Before a save replaces a slot's file: the old file becomes backups/project-1.trk
+// and older backups move down, five kept. Saving the same song again changes nothing.
+void ProjectSession::backup(int slot, const std::vector<std::uint8_t>& bytes)
+{
+    std::vector<std::uint8_t> old;
+    std::string error;
+    if (!exists(slot) || !platform::readFile(file(slot), old, error) || old == bytes) {
+        return;
+    }
+    std::error_code ec;
+    const fs::path dir = folder(slot) / "backups";
+    fs::create_directories(dir, ec);
+    const auto name = [&](int i) { return dir / ("project-" + std::to_string(i) + ".trk"); };
+    fs::remove(name(kBackups), ec);
+    for (int i = kBackups - 1; i >= 1; --i) {
+        if (fs::exists(name(i), ec)) {
+            fs::rename(name(i), name(i + 1), ec);
+        }
+    }
+    if (!platform::writeFileAtomic(name(1), old, error)) {
+        std::fprintf(stderr, "backup %s: %s\n", name(1).string().c_str(), error.c_str());
+    }
+}
+
+void ProjectSession::setAutosaveInterval(double seconds) noexcept
+{
+    intervalNs_ = seconds <= 0.0 ? 0 : static_cast<std::uint64_t>(seconds * 1.0e9);
+}
+
+bool ProjectSession::autosave(std::uint64_t nowNs)
+{
+    if (intervalNs_ == 0 || !modified() || doc_.editsMade() == autosavedEdits_) {
+        return false;
+    }
+    if (lastAutosaveNs_ != 0 && nowNs - lastAutosaveNs_ < intervalNs_) {
+        return false;
+    }
+    lastAutosaveNs_ = nowNs;
+    return autosaveNow();
+}
+
+bool ProjectSession::autosaveNow()
+{
+    if (!modified()) {
+        return false;
+    }
+    std::error_code ec;
+    fs::create_directories(autosaveDir_, ec);
+    std::ostringstream info;
+    info << "tracker autosave 1\n";
+    info << "slot " << slot_ << "\n";
+    info << "time " << localTime(std::time(nullptr), "%Y-%m-%d %H:%M") << "\n";
+    for (const auto& [name, cached] : cache_) {
+        if (!cached.source.empty()) {
+            info << "sample " << name << "\t" << toUtf8(cached.source) << "\n";
+        }
+    }
+    const std::string text = info.str();
+    std::string error;
+    const std::vector<std::uint8_t> bytes = engine::io::encodeProject(doc_.song());
+    const std::span<const std::uint8_t> infoBytes(reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
+    if (!platform::writeFileAtomic(autosaveDir_ / "project.trk", bytes, error) ||
+        !platform::writeFileAtomic(autosaveDir_ / "info.txt", infoBytes, error)) {
+        std::fprintf(stderr, "autosave %s: %s\n", autosaveDir_.string().c_str(), error.c_str());
+        return false;
+    }
+    autosavedEdits_ = doc_.editsMade();
+    return true;
+}
+
+void ProjectSession::removeOwnAutosave()
+{
+    std::error_code ec;
+    fs::remove_all(autosaveDir_, ec);
+    autosavedEdits_ = doc_.editsMade();
+}
+
+void ProjectSession::finish()
+{
+    if (modified()) {
+        autosaveNow(); // kept: the next run offers it
+    } else {
+        removeOwnAutosave();
+    }
+}
+
+// The newest autosave folder of another run that holds a song.
+void ProjectSession::scanRecovery()
+{
+    recovery_ = {};
+    recoveryDir_.clear();
+    std::error_code ec;
+    std::vector<fs::path> runs;
+    for (fs::directory_iterator it(root_ / "autosave", ec), end; !ec && it != end; it.increment(ec)) {
+        if (it->is_directory(ec) && it->path() != autosaveDir_ && fs::is_regular_file(it->path() / "project.trk", ec)) {
+            runs.push_back(it->path());
+        }
+    }
+    std::sort(runs.begin(), runs.end());
+    for (auto it = runs.rbegin(); it != runs.rend(); ++it) {
+        AutosaveInfo info;
+        if (readInfo(*it / "info.txt", info)) {
+            recoveryDir_ = *it;
+            recovery_.available = true;
+            recovery_.slot = info.slot;
+            recovery_.when = info.when;
+            return;
+        }
+    }
+}
+
+ui::StoreResult ProjectSession::recover()
+{
+    if (!recovery_.available) {
+        return {false, "NOTHING TO RECOVER"};
+    }
+    warnings_.clear();
+    AutosaveInfo info;
+    std::vector<std::uint8_t> bytes;
+    std::string error;
+    if (!readInfo(recoveryDir_ / "info.txt", info) || !platform::readFile(recoveryDir_ / "project.trk", bytes, error)) {
+        return {false, screenText("RECOVERY FAILED: " + (error.empty() ? std::string("NO INFO") : error))};
+    }
+    engine::io::DecodeResult r = engine::io::decodeProject(bytes);
+    if (!r.song) {
+        return {false, screenText("RECOVERY FAILED: " + r.error)};
+    }
+    warnings_ = std::move(r.warnings);
+    cache_.clear();
+    loadSamples(*r.song, info.sources, validSlot(info.slot) ? folder(info.slot) / "samples" : fs::path());
+    doc_.replaceSong(*r.song);
+    slot_ = validSlot(info.slot) ? info.slot : -1;
+    sync();
+    // Still unsaved, and it stays in its folder, which this run now autosaves into.
+    cleanEdits_ = doc_.editsMade() - 1;
+    std::error_code ec;
+    fs::remove_all(autosaveDir_, ec);
+    autosaveDir_ = recoveryDir_;
+    autosavedEdits_ = doc_.editsMade();
+    scanRecovery();
+    for (const std::string& w : warnings_) {
+        std::fprintf(stderr, "recover: warning: %s\n", w.c_str());
+    }
+    return {true, warnings_.empty() ? std::string("RECOVERED: SAVE IT TO KEEP IT")
+                                    : "RECOVERED (" + std::to_string(warnings_.size()) + " WARNINGS)"};
+}
+
+ui::StoreResult ProjectSession::discardRecovery()
+{
+    if (!recovery_.available) {
+        return {false, "NOTHING TO DISCARD"};
+    }
+    std::error_code ec;
+    fs::remove_all(recoveryDir_, ec);
+    if (ec) {
+        return {false, screenText("DISCARD FAILED: " + ec.message())};
+    }
+    scanRecovery();
+    return {true, "UNSAVED WORK DISCARDED"};
 }
 
 bool ProjectSession::decodeInto(const std::string& name, const fs::path& file, std::string& error)

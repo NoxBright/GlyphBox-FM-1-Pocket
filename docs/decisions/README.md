@@ -40,3 +40,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0034](0034-midi-clock.md) | MIDI clock in and out | accepted |
 | [0035](0035-midi-out-instrument.md) | The MIDI out instrument | accepted |
 | [0036](0036-live-mode.md) | Live mode: per-track chain queueing | accepted |
+| [0037](0037-autosave-and-recovery.md) | Autosave, backups and crash recovery | accepted |

@@ -144,6 +144,7 @@ Draws the 16 waves a Wave instrument can play as DRAWN 0–F. A wave has up to 1
   - `mix.wav`: the song as you hear it.
   - `track-1.wav` … `track-8.wav`: each track after its channel strip (volume, pan, width), and `send-a.wav`, `send-b.wav`: the delay and reverb returns. Together these stems are the mix before the master section; tracks that never sound are left out.
   - All are 32‑bit float WAVs at 48 kHz, which any audio editor or DAW opens. An export sounds exactly like playing the song from the top.
+- **RECOVER** appears only when an earlier run ended with unsaved work (a crash, or quitting without saving). The line above it says when that work was last autosaved, and from which slot. A opens it as the current project, still unsaved, so save it to keep it. If the open project has unsaved changes, A is asked for twice. B+A twice throws the work away. When there is such work, the app starts on this screen with the cursor on RECOVER.
 
 ### Groove (below Chain)
 Up to 16 step lengths in ticks (24 ticks = one beat; 6 = a sixteenth note).
@@ -288,6 +289,8 @@ A project is a folder: `slot-NN/project.trk` plus `samples/`. Projects live in y
 - **Saving** copies every sample the song uses into `samples/`, so the folder can be moved to another computer.
 - The starter kit's sounds (`KIT:` names) are made by the program and never stored.
 - If a sample is missing when you load, its slot stays silent and a warning tells you which file is missing.
+- **Autosave:** while you have unsaved changes, the song is written every 10 seconds to an `autosave` folder next to your slots, never over your own saves. If the app crashes or is closed without saving, the next start offers the work back (RECOVER on the Project screen). At most the last 10 seconds of edits are lost. Saving, loading or starting a new project clears it.
+- **Backups:** each save keeps the file it replaces in `slot-NN/backups/`: `project-1.trk` is the previous save, up to `project-5.trk`. Saving the same song again adds none. To go back, copy a backup over `project.trk` (in‑app browsing of backups comes later).
 
 ---
 
@@ -298,6 +301,7 @@ A project is a folder: `slot-NN/project.trk` plus `samples/`. Projects live in y
 | `--projects DIR` | where project slots are saved |
 | `--samples DIR` | where the File screen opens |
 | `--open-slot N` | open project slot N at start |
+| `--autosave-seconds S` | autosave every S seconds instead of 10 (`0`: off) |
 | `--list-midi` | show the MIDI ports and quit |
 | `--midi-out PORT` | send MIDI clock and the MIDI instruments' notes to PORT (its number, or part of its name) |
 | `--no-midi-clock` | with `--midi-out`: send only the notes |

@@ -1,6 +1,7 @@
 # --- Unit tests (doctest) ---------------------------------------------------
 add_executable(tracker_unit_tests
     unit/main.cpp
+    unit/test_autosave.cpp
     unit/test_chip.cpp
     unit/test_commands.cpp
     unit/test_edit.cpp
@@ -159,10 +160,14 @@ add_test(NAME app_screenshot
 # Replay a recorded input log end to end and save the final frame.
 add_test(NAME app_replay
          COMMAND tracker --no-vsync --no-audio --replay ${CMAKE_CURRENT_SOURCE_DIR}/golden/nav_demo.log
-                 --final-shot ${CMAKE_CURRENT_BINARY_DIR}/nav_demo_final.png)
+                 --final-shot ${CMAKE_CURRENT_BINARY_DIR}/nav_demo_final.png
+                 --projects ${CMAKE_CURRENT_BINARY_DIR}/replay_projects)
 # Recording must write a valid log.
 add_test(NAME app_record
-         COMMAND tracker --no-vsync --frames 10 --record ${CMAKE_CURRENT_BINARY_DIR}/app_record.log)
+         COMMAND tracker --no-vsync --frames 10 --record ${CMAKE_CURRENT_BINARY_DIR}/app_record.log
+                 --projects ${CMAKE_CURRENT_BINARY_DIR}/replay_projects)
+# Tests that replay input use projects folders in the build tree: unsaved work
+# left at exit is kept for recovery (M4.5) and must never reach the user's own.
 # The tone must play through a (dummy) audio device without real-time allocations
 # (the app exits non-zero if any happen).
 add_test(NAME app_tone COMMAND tracker --no-vsync --tone --frames 120)
@@ -219,3 +224,21 @@ set_tests_properties(export_capture PROPERTIES FIXTURES_REQUIRED capture_wav)
 add_test(NAME app_midi_list COMMAND tracker --list-midi)
 add_test(NAME app_midi_ports COMMAND tracker --no-vsync --frames 10 --midi-out 0 --midi-in 0)
 set_tests_properties(app_midi_ports PROPERTIES ENVIRONMENT "SDL_AUDIO_DRIVER=dummy")
+
+# --- Autosave and crash recovery (M4.5) ------------------------------------------
+# The M4 exit criterion: killing the app mid-edit loses at most the last autosave
+# interval. Run 1 edits the tempo (128 -> 148, autosaved), edits it again (158)
+# less than an interval before it ends abruptly (no clean-up, like a kill). Run 2
+# finds the unsaved work and recovers it: 148, only the last few seconds lost.
+set(TRACKER_AUTOSAVE_DIR ${CMAKE_CURRENT_BINARY_DIR}/autosave_projects)
+add_test(NAME autosave_clean COMMAND ${CMAKE_COMMAND} -E rm -rf ${TRACKER_AUTOSAVE_DIR})
+add_test(NAME autosave_crash
+         COMMAND tracker --no-vsync --no-audio --projects ${TRACKER_AUTOSAVE_DIR}
+                 --replay ${CMAKE_CURRENT_SOURCE_DIR}/golden/autosave_crash.log --crash-at-frame 700)
+add_test(NAME autosave_recover
+         COMMAND tracker --no-vsync --no-audio --projects ${TRACKER_AUTOSAVE_DIR} --recover --frames 2)
+set_tests_properties(autosave_clean PROPERTIES FIXTURES_SETUP autosave_dir)
+set_tests_properties(autosave_crash PROPERTIES FIXTURES_REQUIRED autosave_dir FIXTURES_SETUP autosave_left
+                     PASS_REGULAR_EXPRESSION "crashing on purpose at frame 700")
+set_tests_properties(autosave_recover PROPERTIES FIXTURES_REQUIRED autosave_left
+                     PASS_REGULAR_EXPRESSION "recover: RECOVERED: SAVE IT TO KEEP IT, tempo 148")

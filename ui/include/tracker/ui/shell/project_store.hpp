@@ -30,6 +30,13 @@ struct ExportStatus {
     bool ok = true;
 };
 
+// Unsaved work from an earlier run that ended without saving it (M4.5).
+struct Recovery {
+    bool available = false;
+    int slot = -1;     // the slot it was loaded from or saved to, -1 if none
+    std::string when;  // local time of its last autosave, "2026-11-21 14:02"
+};
+
 class ProjectStore {
 public:
     static constexpr int kSlotCount = 100; // 00-99
@@ -66,6 +73,12 @@ public:
     virtual ExportStatus exportStatus() const { return {}; }
     // Where exports of the open project go, for the screen (upper case).
     virtual std::string exportFolder() const { return {}; }
+
+    // Autosave (M4.5): the newest unsaved work left by an earlier run.
+    virtual Recovery recovery() const { return {}; }
+    // Opens it as the current project (still unsaved), or throws it away.
+    virtual StoreResult recover() { return {false, "NO STORAGE"}; }
+    virtual StoreResult discardRecovery() { return {false, "NO STORAGE"}; }
 };
 
 } // namespace tracker::ui

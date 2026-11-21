@@ -17,8 +17,10 @@ using namespace engine::model;
 
 constexpr int kDecodeRow = kRows - 1;
 constexpr int kValueCol = 11;
-constexpr int kFieldRow[ProjectScreen::FieldCount] = {2, 3, 7, 9, 10, 11, 13};
-constexpr const char* kActionName[ProjectScreen::FieldCount] = {"", "", "", "SAVE", "LOAD", "NEW", "MIX+STEMS"};
+constexpr int kFieldRow[ProjectScreen::FieldCount] = {2, 3, 7, 9, 10, 11, 13, 18};
+constexpr const char* kActionName[ProjectScreen::FieldCount] = {"", "", "", "SAVE", "LOAD", "NEW", "MIX+STEMS", "RECOVER"};
+
+bool recoverable(const ProjectStore* store) { return store != nullptr && store->recovery().available; }
 
 bool isAction(int f) noexcept { return f >= ProjectScreen::Save; }
 
@@ -29,7 +31,7 @@ bool ProjectScreen::needsConfirm(int action, const ProjectStore& store) const
     if (action == Save) {
         return store.exists(slot_) && store.currentSlot() != slot_;
     }
-    return store.modified(); // Load, New
+    return store.modified(); // Load, New, Recover
 }
 
 void ProjectScreen::run(int action, ScreenContext& ctx)
@@ -56,16 +58,23 @@ void ProjectScreen::run(int action, ScreenContext& ctx)
     if (action != Save) {
         ctx.transport.stop(); // the song under the player is about to change
     }
-    const StoreResult r = action == Save ? store.save(slot_) : action == Load ? store.load(slot_) : store.newProject();
+    const StoreResult r = action == Save     ? store.save(slot_)
+                          : action == Load     ? store.load(slot_)
+                          : action == Recover  ? store.recover()
+                                               : store.newProject();
     message_ = r.message;
     messageOk_ = r.ok;
 }
 
 void ProjectScreen::handle(const Action& a, ScreenContext& ctx)
 {
-    const bool confirming = a.type == ActionType::Confirm && isAction(field_) && pending_ == field_;
+    const bool confirming = (a.type == ActionType::Confirm && isAction(field_) && pending_ == field_) ||
+                            (a.type == ActionType::Cut && field_ == Recover && pending_ == kDiscard);
     if (!confirming) {
         pending_ = -1; // anything else cancels the question
+    }
+    if (field_ == Recover && !recoverable(ctx.store)) {
+        field_ = Export; // recovered or discarded meanwhile
     }
 
     const ProjectSettings& p = ctx.doc.song().project;
@@ -75,7 +84,7 @@ void ProjectScreen::handle(const Action& a, ScreenContext& ctx)
         if (a.dir == Direction::Up) {
             field_ = std::max(0, field_ - 1);
         } else if (a.dir == Direction::Down) {
-            field_ = std::min(FieldCount - 1, field_ + 1);
+            field_ = std::min<int>(recoverable(ctx.store) ? Recover : Export, field_ + 1);
         }
         message_.clear();
         break;
@@ -95,7 +104,20 @@ void ProjectScreen::handle(const Action& a, ScreenContext& ctx)
         break;
     }
     case ActionType::Cut: // reset to the default
-        if (field_ == Tempo) {
+        if (field_ == Recover) {
+            if (pending_ == kDiscard) {
+                pending_ = -1;
+                const StoreResult r = ctx.store->discardRecovery();
+                message_ = r.message;
+                messageOk_ = r.ok;
+                if (!recoverable(ctx.store)) {
+                    field_ = Export;
+                }
+            } else {
+                pending_ = kDiscard;
+                message_.clear();
+            }
+        } else if (field_ == Tempo) {
             ctx.doc.edit(setTempo(ctx.doc.song(), kDefaultTempo));
         } else if (field_ == Transpose) {
             ctx.doc.edit(setProjectTranspose(ctx.doc.song(), 0));
@@ -163,6 +185,22 @@ void ProjectScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     drawTextAt(fb, kValueCol, kFieldRow[Export], exportText,
                store == nullptr ? Colour::Empty : exporting.running ? Colour::Play : Colour::Name);
 
+    // Unsaved work from an earlier run (M4.5).
+    const Recovery recovery = store != nullptr ? store->recovery() : Recovery{};
+    if (recovery.available) {
+        drawTextAt(fb, 0, 17, "UNSAVED WORK FROM", Colour::Warn);
+        drawTextAt(fb, 18, 17, recovery.when, Colour::Value);
+        label(Recover, "LAST RUN");
+        drawTextAt(fb, kValueCol, kFieldRow[Recover], kActionName[Recover], Colour::Name);
+        if (recovery.slot >= 0) {
+            char from[16];
+            std::snprintf(from, sizeof(from), "SLOT %02d", recovery.slot);
+            drawTextAt(fb, kValueCol + 8, kFieldRow[Recover], from, Colour::Label);
+        } else {
+            drawTextAt(fb, kValueCol + 8, kFieldRow[Recover], "NEVER SAVED", Colour::Label);
+        }
+    }
+
     if (field_ == Tempo) {
         drawCursor(fb, kValueCol, kFieldRow[field_], tempo);
     } else if (field_ == Transpose) {
@@ -201,6 +239,10 @@ void ProjectScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     } else if (pending_ == Load || pending_ == New) {
         drawTextAt(fb, 0, kDecodeRow, pending_ == Load ? "A AGAIN: LOAD, LOSING CHANGES" : "A AGAIN: NEW, LOSING CHANGES",
                    Colour::Warn);
+    } else if (pending_ == Recover) {
+        drawTextAt(fb, 0, kDecodeRow, "A AGAIN: RECOVER, LOSING CHANGES", Colour::Warn);
+    } else if (pending_ == kDiscard) {
+        drawTextAt(fb, 0, kDecodeRow, "B+A AGAIN: THROW THE WORK AWAY", Colour::Warn);
     } else if (!message_.empty()) {
         drawTextAt(fb, 0, kDecodeRow, message_, messageOk_ ? Colour::Text : Colour::Warn);
     } else if (field_ == Export && exporting.running) {
@@ -226,6 +268,8 @@ void ProjectScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     } else if (field_ == Load) {
         std::snprintf(text, sizeof(text), "A: LOAD SLOT %02d", slot_);
         drawTextAt(fb, 0, kDecodeRow, text, Colour::Text);
+    } else if (field_ == Recover) {
+        drawTextAt(fb, 0, kDecodeRow, "A: OPEN IT  B+A: THROW IT AWAY", Colour::Text);
     } else {
         drawTextAt(fb, 0, kDecodeRow, "A: NEW PROJECT WITH THE STARTER KIT", Colour::Text);
     }

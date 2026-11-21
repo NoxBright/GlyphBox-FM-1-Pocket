@@ -25,6 +25,10 @@
 //   --no-midi-clock     with --midi-out: send the notes only
 //   --midi-in PORT      follow MIDI clock from PORT (start, stop and tempo)
 //   --midi-offset MS    send clock MS milliseconds later (negative: earlier) than the audio it marks
+//   --autosave-seconds S  autosave unsaved work every S seconds (default 10; 0 = off; replays
+//                       count 60 frames as a second)
+//   --recover           open the unsaved work an earlier run left, if any (tests)
+//   --crash-at-frame N  end abruptly after frame N, as a crash would (tests)
 //   --capture FILE S    record the first S seconds of live output from the first
 //                       play start to a 32-bit float WAV (compared with exports, M4.1)
 // Keys: F12 saves screenshot-NNN.png (4x). Default pad keys: arrows, X = A, Z = B,
@@ -92,6 +96,9 @@ struct Options {
     double midiOffsetMs = 0.0;
     std::string capturePath;
     double captureSeconds = 0.0;
+    double autosaveSeconds = 10.0;
+    bool recover = false;
+    long crashAtFrame = -1;
 };
 
 bool parseOptions(int argc, char** argv, Options& out)
@@ -103,6 +110,12 @@ bool parseOptions(int argc, char** argv, Options& out)
             out.window.scale = std::atoi(argv[++i]);
         } else if (std::strcmp(a, "--frames") == 0 && hasValue) {
             out.maxFrames = std::atol(argv[++i]);
+        } else if (std::strcmp(a, "--autosave-seconds") == 0 && hasValue) {
+            out.autosaveSeconds = std::atof(argv[++i]);
+        } else if (std::strcmp(a, "--recover") == 0) {
+            out.recover = true;
+        } else if (std::strcmp(a, "--crash-at-frame") == 0 && hasValue) {
+            out.crashAtFrame = std::atol(argv[++i]);
         } else if (std::strcmp(a, "--screenshot") == 0 && hasValue) {
             out.screenshotPath = argv[++i];
         } else if (std::strcmp(a, "--final-shot") == 0 && hasValue) {
@@ -384,7 +397,17 @@ int main(int argc, char** argv)
     const std::filesystem::path samplesDir = opts.samplesDir.empty() ? platform::homeDir() : std::filesystem::path(opts.samplesDir);
     app::ProjectSession session(doc, library, projectsDir, kSampleRate, samplesDir);
     session.newProject();
+    session.setAutosaveInterval(opts.autosaveSeconds);
     std::printf("  projects: %s\n", projectsDir.string().c_str());
+    const ui::Recovery recovery = session.recovery();
+    if (recovery.available) {
+        std::printf("  recovery: unsaved work from %s (%s)\n", recovery.when.c_str(),
+                    recovery.slot >= 0 ? ("slot " + std::to_string(recovery.slot)).c_str() : "never saved");
+        if (opts.recover) {
+            const ui::StoreResult r = session.recover();
+            std::printf("  recover: %s, tempo %u\n", r.message.c_str(), static_cast<unsigned>(doc.song().project.tempo));
+        }
+    }
     if (opts.openSlot >= 0) {
         const ui::StoreResult loaded = session.load(opts.openSlot);
         std::printf("  open slot %d: %s\n", opts.openSlot, loaded.message.c_str());
@@ -446,6 +469,10 @@ int main(int argc, char** argv)
     ui::PadGrammar grammar;
     ui::AppShell shell;
     shell.setScreen(opts.screen == StartScreen::Song ? ui::AppShell::Song : ui::AppShell::Phrase);
+    if (session.recovery().available) {
+        shell.setScreen(ui::AppShell::Project); // the recovery prompt: RECOVER, or B+A to throw it away
+        shell.projectScreen().focusRecovery();
+    }
     EngineTransport transport(*engine);
     ui::Telemetry telemetry;
     ui::ScreenContext ctx{doc, transport, telemetry, &library, &session};
@@ -564,6 +591,14 @@ int main(int argc, char** argv)
             saveScreenshot(nextScreenshotName(), fb, palette, 4);
         }
 
+        // Autosave (M4.5): fast replays keep time in frames, so tests do not depend on the machine.
+        session.autosave(replaying && !opts.realtime ? static_cast<std::uint64_t>(frames + 1) * kFrameNs : platform::nowNs());
+        if (opts.crashAtFrame >= 0 && frames >= opts.crashAtFrame) {
+            std::printf("  crashing on purpose at frame %ld\n", frames);
+            std::fflush(stdout);
+            std::_Exit(3); // no destructors, no clean-up: what a crash or a kill leaves behind
+        }
+
         ++frames;
         if (opts.maxFrames >= 0 && frames >= opts.maxFrames) {
             break;
@@ -616,6 +651,7 @@ int main(int argc, char** argv)
         std::printf("  waiting for the export to finish\n");
     }
     session.waitForExport();
+    session.finish(); // unsaved work stays for the next run; otherwise this run's autosave goes
     if (notesOut || clockIn) {
         std::printf("  midi: %llu message(s) sent, %llu clock message(s) received\n", static_cast<unsigned long long>(midi.sent()),
                     static_cast<unsigned long long>(midi.received()));

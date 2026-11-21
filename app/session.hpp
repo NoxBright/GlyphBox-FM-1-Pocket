@@ -7,6 +7,16 @@
 //   <root>/slot-NN/samples/      sample files, by the names in the song's slots
 //   <root>/exports/slot-NN/      exports (M4.1): mix.wav and stems; exports/new/
 //                                for a project not saved to a slot yet
+//   <root>/slot-NN/backups/      project-1.trk (the previous save) .. project-5.trk (M4.5)
+//   <root>/autosave/run-*/       unsaved work of one run (M4.5, decision 0037):
+//                                project.trk and info.txt (its slot, time, and
+//                                where each imported sample came from)
+//
+// Autosave: while there are unsaved edits, the song is written to this run's
+// autosave folder at most every interval (default 10 s). Saving, loading or
+// starting a new project removes it; so does quitting with nothing unsaved.
+// Quitting with unsaved work keeps it, and a crash leaves it: the next run
+// offers it through recovery().
 //
 // Sample audio follows the song's sample slot names (decision 0025): sync()
 // gives every slot the audio its name calls for, from a cache of decoded
@@ -71,6 +81,21 @@ public:
     std::filesystem::path folder(int slot) const;
     std::filesystem::path file(int slot) const { return folder(slot) / "project.trk"; }
 
+    // Autosave (M4.5). Interval in seconds, 0 = off.
+    void setAutosaveInterval(double seconds) noexcept;
+    // Call every UI frame: writes the song if there are new unsaved edits and
+    // the last autosave is at least an interval old. True if it wrote.
+    bool autosave(std::uint64_t nowNs);
+    // Writes now if there is anything unsaved (tests; and quitting).
+    bool autosaveNow();
+    // A clean exit: keeps unsaved work for the next run, or removes this run's autosave.
+    void finish();
+    const std::filesystem::path& autosaveFolder() const noexcept { return autosaveDir_; }
+
+    ui::Recovery recovery() const override { return recovery_; }
+    ui::StoreResult recover() override;
+    ui::StoreResult discardRecovery() override;
+
     // Warnings from the last load (format and samples), for the log.
     const std::vector<std::string>& warnings() const noexcept { return warnings_; }
 
@@ -82,6 +107,12 @@ private:
     std::shared_ptr<const engine::SampleData> resolve(const std::string& name);
     bool decodeInto(const std::string& name, const std::filesystem::path& file, std::string& error);
     void markClean() noexcept { cleanEdits_ = doc_.editsMade(); }
+    void scanRecovery();
+    void removeOwnAutosave();
+    void backup(int slot, const std::vector<std::uint8_t>& bytes);
+    // Decodes the song's imported samples: `sources` first, then `samplesDir`.
+    void loadSamples(const engine::model::Song& song, const std::map<std::string, std::filesystem::path>& sources,
+                     const std::filesystem::path& samplesDir);
 
     engine::Document& doc_;
     engine::SampleLibrary& library_;
@@ -93,6 +124,14 @@ private:
     std::filesystem::path samplesFolder_;
     std::map<std::string, Cached> cache_;
     std::array<std::string, engine::model::kSampleSlots> synced_{}; // the name each library slot holds
+
+    // Autosave.
+    std::filesystem::path autosaveDir_;      // this run's folder (created on first write)
+    std::filesystem::path recoveryDir_;      // the earlier run's folder offered by recovery_
+    ui::Recovery recovery_;
+    std::uint64_t autosavedEdits_ = 0;       // editsMade() at the last autosave (or clean point)
+    std::uint64_t lastAutosaveNs_ = 0;
+    std::uint64_t intervalNs_ = 10'000'000'000ull;
 
     // The export worker and what it reports.
     std::thread worker_;
