@@ -1,0 +1,347 @@
+#include "tracker/ui/screens/settings_screen.hpp"
+
+#include "tracker/ui/layout.hpp"
+#include "tracker/ui/palette.hpp"
+#include "tracker/ui/text.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <vector>
+
+namespace tracker::ui {
+
+namespace {
+
+using namespace layout;
+using F = SettingsScreen::Field;
+
+constexpr int kDecodeRow = kRows - 1;
+constexpr int kGroupCol = 0;
+constexpr int kLabelCol = 7;
+constexpr int kValueCol = 16;
+constexpr int kValueWidth = kCols - kValueCol;
+constexpr int kInUseRow = 4;
+
+constexpr int kFieldRow[SettingsScreen::FieldCount] = {2, 3, 6, 7, 8, 9, 11, 12, 13, 15, 16, 17, 19};
+constexpr const char* kFieldLabel[SettingsScreen::FieldCount] = {"OUTPUT", "BUFFER", "OUT",    "CLOCK",   "IN",
+                                                                 "OFFSET", "FACE",   "STICK",  "KEYS",    "SCALE",
+                                                                 "SCREEN", "COLOURS", "AUTOSAVE"};
+struct Group {
+    int row;
+    const char* name;
+};
+constexpr Group kGroups[] = {{2, "AUDIO"}, {6, "MIDI"}, {11, "PAD"}, {15, "VIEW"}, {19, "SAVE"}};
+
+bool isDeviceField(int f) noexcept { return f == F::Output || f == F::Buffer || f == F::MidiOut || f == F::MidiIn; }
+
+// System device names, shown in the font's upper case; anything outside ASCII as '?'.
+std::string screenName(const std::string& name)
+{
+    std::string out;
+    for (unsigned char c : name) {
+        out += c >= 0x20 && c < 0x7F ? static_cast<char>(std::toupper(c)) : '?';
+    }
+    return out.substr(0, static_cast<std::size_t>(kValueWidth));
+}
+
+// Steps through a list of names with "" (none / default) first.
+std::string stepName(const std::vector<std::string>& names, const std::string& now, int direction, bool toEnd)
+{
+    std::vector<std::string> choices{""};
+    choices.insert(choices.end(), names.begin(), names.end());
+    if (toEnd) {
+        return direction > 0 ? choices.back() : choices.front();
+    }
+    const auto it = std::find(choices.begin(), choices.end(), now);
+    const int at = it == choices.end() ? 0 : static_cast<int>(it - choices.begin());
+    return choices[static_cast<std::size_t>(std::clamp(at + direction, 0, static_cast<int>(choices.size()) - 1))];
+}
+
+template <std::size_t N>
+int stepChoice(const std::array<int, N>& choices, int now, int direction, bool toEnd)
+{
+    if (toEnd) {
+        return direction > 0 ? choices.back() : choices.front();
+    }
+    int at = 0;
+    for (std::size_t i = 0; i < N; ++i) {
+        if (choices[i] <= now) {
+            at = static_cast<int>(i);
+        }
+    }
+    return choices[static_cast<std::size_t>(std::clamp(at + direction, 0, static_cast<int>(N) - 1))];
+}
+
+std::string deviceText(const std::string& name, const std::vector<std::string>& known, const char* empty)
+{
+    if (name.empty()) {
+        return empty;
+    }
+    const bool present = std::find(known.begin(), known.end(), name) != known.end();
+    return present ? screenName(name) : screenName(name + " (MISSING)");
+}
+
+} // namespace
+
+void SettingsScreen::apply(ScreenContext& ctx, const Settings& next)
+{
+    const StoreResult r = ctx.settings->apply(next);
+    message_ = r.message;
+    messageOk_ = r.ok;
+}
+
+void SettingsScreen::change(ScreenContext& ctx, int direction, bool toEnd)
+{
+    SettingsHost& host = *ctx.settings;
+    Settings next = drafting_ == field_ ? draft_ : host.settings();
+    switch (field_) {
+    case Output: next.audioDevice = stepName(host.audioOutputs(), next.audioDevice, direction, toEnd); break;
+    case Buffer: next.bufferFrames = stepChoice(kBufferChoices, next.bufferFrames, direction, toEnd); break;
+    case MidiOut: next.midiOut = stepName(host.midiOutputs(), next.midiOut, direction, toEnd); break;
+    case MidiIn: next.midiIn = stepName(host.midiInputs(), next.midiIn, direction, toEnd); break;
+    case Clock: next.clockOut = direction > 0; break;
+    case Offset:
+        next.midiOffsetMs = toEnd ? direction * kMaxMidiOffsetMs
+                                  : std::clamp(next.midiOffsetMs + direction, -kMaxMidiOffsetMs, kMaxMidiOffsetMs);
+        break;
+    case Face: {
+        const int count = static_cast<int>(FaceSetting::Count);
+        const int v = toEnd ? (direction > 0 ? count - 1 : 0) : std::clamp(static_cast<int>(next.face) + direction, 0, count - 1);
+        next.face = static_cast<FaceSetting>(v);
+        break;
+    }
+    case Stick: next.leftStick = direction > 0; break;
+    case Keys: return; // edited in the settings file
+    case Scale:
+        next.scale = toEnd ? (direction > 0 ? host.maxScale() : 0) : std::clamp(next.scale + direction, 0, host.maxScale());
+        break;
+    case Display: next.fullscreen = direction > 0; break;
+    case Colours:
+        next.palette = toEnd ? (direction > 0 ? kPaletteCount - 1 : 0) : std::clamp(next.palette + direction, 0, kPaletteCount - 1);
+        break;
+    case Autosave: next.autosaveSeconds = stepChoice(kAutosaveChoices, next.autosaveSeconds, direction, toEnd); break;
+    default: return;
+    }
+    if (isDeviceField(field_)) {
+        // Reopening a device on every step would stutter: wait for A.
+        draft_ = next;
+        drafting_ = next == host.settings() ? -1 : field_;
+        message_.clear();
+        return;
+    }
+    if (!(next == host.settings())) {
+        apply(ctx, next);
+    }
+}
+
+void SettingsScreen::reset(ScreenContext& ctx)
+{
+    const Settings defaults;
+    Settings next = ctx.settings->settings();
+    switch (field_) {
+    case Output: next.audioDevice = defaults.audioDevice; break;
+    case Buffer: next.bufferFrames = defaults.bufferFrames; break;
+    case MidiOut: next.midiOut = defaults.midiOut; break;
+    case Clock: next.clockOut = defaults.clockOut; break;
+    case MidiIn: next.midiIn = defaults.midiIn; break;
+    case Offset: next.midiOffsetMs = defaults.midiOffsetMs; break;
+    case Face: next.face = defaults.face; break;
+    case Stick: next.leftStick = defaults.leftStick; break;
+    case Keys: next.keys = defaults.keys; break;
+    case Scale: next.scale = defaults.scale; break;
+    case Display: next.fullscreen = defaults.fullscreen; break;
+    case Colours: next.palette = defaults.palette; break;
+    case Autosave: next.autosaveSeconds = defaults.autosaveSeconds; break;
+    default: break;
+    }
+    drafting_ = -1;
+    if (!(next == ctx.settings->settings())) {
+        apply(ctx, next);
+    }
+}
+
+void SettingsScreen::handle(const Action& a, ScreenContext& ctx)
+{
+    if (ctx.settings == nullptr) {
+        return;
+    }
+    switch (a.type) {
+    case ActionType::Move:
+    case ActionType::PageJump: {
+        const int before = field_;
+        if (a.dir == Direction::Up) {
+            field_ = a.type == ActionType::PageJump ? 0 : std::max(0, field_ - 1);
+        } else if (a.dir == Direction::Down) {
+            field_ = a.type == ActionType::PageJump ? FieldCount - 1 : std::min(FieldCount - 1, field_ + 1);
+        }
+        if (field_ != before) {
+            drafting_ = -1; // moving away forgets a change that waited for A
+            message_.clear();
+            if (isDeviceField(field_)) {
+                ctx.settings->refreshDevices();
+            }
+        }
+        break;
+    }
+    case ActionType::ValueChange: {
+        const bool big = a.dir == Direction::Up || a.dir == Direction::Down;
+        const int sign = (a.dir == Direction::Right || a.dir == Direction::Up) ? 1 : -1;
+        if (field_ == Offset && big) {
+            change(ctx, sign * 10, false); // 10 ms steps
+        } else {
+            change(ctx, sign, big);
+        }
+        break;
+    }
+    case ActionType::Confirm:
+        if (drafting_ == field_) {
+            drafting_ = -1;
+            apply(ctx, draft_);
+        }
+        break;
+    case ActionType::Cut: reset(ctx); break;
+    default: break;
+    }
+}
+
+void SettingsScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
+{
+    drawTextAt(fb, 0, 0, "SETTINGS", Colour::Title);
+    const SettingsHost* host = ctx.settings;
+    if (host == nullptr) {
+        drawTextAt(fb, 0, 2, "NO SETTINGS IN THIS BUILD", Colour::Warn);
+        return;
+    }
+    const Settings& now = host->settings();
+    const Settings& shown = drafting_ >= 0 ? draft_ : now;
+
+    for (const Group& g : kGroups) {
+        drawTextAt(fb, kGroupCol, g.row, g.name, Colour::Title);
+    }
+    char text[64];
+    std::string cursorText;
+    for (int f = 0; f < FieldCount; ++f) {
+        drawTextAt(fb, kLabelCol, kFieldRow[f], kFieldLabel[f], f == field_ ? Colour::Text : Colour::Label);
+        std::string value;
+        Colour colour = Colour::Value;
+        switch (f) {
+        case Output:
+            value = deviceText(shown.audioDevice, host->audioOutputs(), "SYSTEM DEFAULT");
+            colour = shown.audioDevice.empty() ? Colour::Name : Colour::Value;
+            break;
+        case Buffer:
+            std::snprintf(text, sizeof(text), "%d (%.1f MS)", shown.bufferFrames, shown.bufferFrames * 1000.0 / 48000.0);
+            value = text;
+            break;
+        case MidiOut:
+            value = deviceText(shown.midiOut, host->midiOutputs(), "NONE");
+            colour = shown.midiOut.empty() ? Colour::Empty : Colour::Value;
+            break;
+        case Clock:
+            value = shown.clockOut ? "ON" : "OFF";
+            colour = shown.clockOut ? Colour::Name : Colour::Empty;
+            break;
+        case MidiIn:
+            value = deviceText(shown.midiIn, host->midiInputs(), "NONE");
+            colour = shown.midiIn.empty() ? Colour::Empty : Colour::Value;
+            break;
+        case Offset:
+            std::snprintf(text, sizeof(text), "%+d MS", shown.midiOffsetMs);
+            value = text;
+            colour = shown.midiOffsetMs == 0 ? Colour::Empty : Colour::Value;
+            break;
+        case Face: value = std::string(faceName(shown.face)); colour = Colour::Name; break;
+        case Stick:
+            value = shown.leftStick ? "ON" : "OFF";
+            colour = shown.leftStick ? Colour::Name : Colour::Empty;
+            break;
+        case Keys: {
+            bool custom = false;
+            for (const std::string& k : shown.keys) {
+                custom = custom || !k.empty();
+            }
+            value = custom ? "CUSTOM" : "DEFAULT";
+            colour = Colour::Name;
+            break;
+        }
+        case Scale:
+            if (shown.scale == 0) {
+                std::snprintf(text, sizeof(text), "AUTO (%dX)", host->currentScale());
+            } else {
+                std::snprintf(text, sizeof(text), "%dX", shown.scale);
+            }
+            value = text;
+            break;
+        case Display: value = shown.fullscreen ? "FULL" : "WINDOW"; colour = Colour::Name; break;
+        case Colours: value = paletteName(shown.palette); colour = Colour::Name; break;
+        case Autosave:
+            if (shown.autosaveSeconds == 0) {
+                value = "OFF";
+                colour = Colour::Warn;
+            } else {
+                std::snprintf(text, sizeof(text), "EVERY %d S", shown.autosaveSeconds);
+                value = text;
+            }
+            break;
+        default: break;
+        }
+        if (f == drafting_) {
+            colour = Colour::Accent2; // waiting for A
+        }
+        drawTextAt(fb, kValueCol, kFieldRow[f], value, colour);
+        if (f == field_) {
+            cursorText = value;
+        }
+    }
+
+    // What the audio device really uses.
+    const AudioInUse use = host->audioInUse();
+    if (use.open) {
+        std::snprintf(text, sizeof(text), "IN USE %d FRAMES, %d HZ", use.bufferFrames, use.sampleRate);
+        drawTextAt(fb, kLabelCol, kInUseRow, text, Colour::Label);
+    } else {
+        drawTextAt(fb, kLabelCol, kInUseRow, "NO AUDIO: PLAYING SILENTLY", Colour::Warn);
+    }
+
+    drawCursor(fb, kValueCol, kFieldRow[field_], cursorText);
+
+    fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);
+    std::string decode;
+    Colour decodeColour = Colour::Text;
+    if (drafting_ == field_) {
+        decode = field_ == Output || field_ == Buffer ? "A: RESTART AUDIO WITH THIS" : "A: OPEN THIS PORT";
+        decodeColour = Colour::Accent2;
+    } else if (!message_.empty()) {
+        decode = message_;
+        decodeColour = messageOk_ ? Colour::Text : Colour::Warn;
+    } else {
+        switch (field_) {
+        case Output: decode = use.open ? screenName("PLAYING ON " + use.device) : "NO AUDIO DEVICE OPEN"; break;
+        case Buffer: decode = "SMALLER: SNAPPIER. LARGER: SAFER"; break;
+        case MidiOut:
+            decode = now.midiOut.empty() ? "MIDI NOTES AND CLOCK GO NOWHERE"
+                     : host->midiOutOpen() ? "SENDING MIDI TO THIS PORT"
+                                           : "THIS PORT DID NOT OPEN";
+            break;
+        case Clock: decode = now.clockOut ? "SENDS CLOCK WHILE THE SONG PLAYS" : "SENDS NOTES ONLY"; break;
+        case MidiIn:
+            decode = now.midiIn.empty() ? "PLAYS AT THE SONG'S OWN TEMPO"
+                     : host->midiInOpen() ? "FOLLOWS THIS PORT'S CLOCK"
+                                          : "THIS PORT DID NOT OPEN";
+            break;
+        case Offset: decode = "+: MIDI LATER. -: MIDI EARLIER"; break;
+        case Face: decode = "XBOX: A AT THE BOTTOM. NINTENDO: RIGHT"; break;
+        case Stick: decode = "THE LEFT STICK MOVES LIKE THE D-PAD"; break;
+        case Keys: decode = "EDIT KEYS IN SETTINGS.TXT. B+A: DEFAULT"; break;
+        case Scale: decode = "AUTO: THE LARGEST THAT FITS"; break;
+        case Display: decode = "F11 OR ALT+ENTER SWITCH IT TOO"; break;
+        case Colours: decode = "MORE THEMES COME LATER"; break;
+        case Autosave: decode = now.autosaveSeconds == 0 ? "A CRASH LOSES EVERYTHING UNSAVED" : "AT MOST THIS MUCH WORK IS AT RISK"; break;
+        default: break;
+        }
+    }
+    drawTextAt(fb, 0, kDecodeRow, std::string_view(decode).substr(0, static_cast<std::size_t>(kCols)), decodeColour);
+}
+
+} // namespace tracker::ui

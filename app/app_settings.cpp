@@ -1,0 +1,278 @@
+#include "app_settings.hpp"
+
+#include "tracker/platform/files.hpp"
+#include "tracker/platform/midi.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <span>
+
+namespace tracker::app {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+std::vector<std::string> splitKeys(const std::string& list)
+{
+    std::vector<std::string> out;
+    std::size_t start = 0;
+    while (start <= list.size()) {
+        std::size_t comma = list.find(',', start);
+        if (comma == std::string::npos) {
+            comma = list.size();
+        }
+        std::string name = list.substr(start, comma - start);
+        name.erase(0, name.find_first_not_of(' '));
+        name.erase(name.find_last_not_of(' ') + 1);
+        if (!name.empty()) {
+            out.push_back(name);
+        }
+        start = comma + 1;
+    }
+    return out;
+}
+
+// A port by its exact name, else by the same rule as --midi-out (number or part of a name).
+int portFor(const std::vector<std::string>& names, const std::string& wanted)
+{
+    const auto it = std::find(names.begin(), names.end(), wanted);
+    return it != names.end() ? static_cast<int>(it - names.begin()) : platform::findMidiPort(names, wanted);
+}
+
+std::string upper(std::string s)
+{
+    for (char& c : s) {
+        c = (c >= 'a' && c <= 'z') ? static_cast<char>(c - 'a' + 'A') : c;
+    }
+    return s.substr(0, 39);
+}
+
+} // namespace
+
+ui::Settings loadSettingsFile(const fs::path& file, std::vector<std::string>& warnings)
+{
+    std::error_code ec;
+    if (file.empty() || !fs::exists(file, ec)) {
+        return {};
+    }
+    std::vector<std::uint8_t> bytes;
+    std::string error;
+    if (!platform::readFile(file, bytes, error)) {
+        warnings.push_back(error);
+        return {};
+    }
+    return ui::parseSettings(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()), warnings);
+}
+
+bool saveSettingsFile(const fs::path& file, const ui::Settings& s, std::string& error)
+{
+    const std::string text = ui::formatSettings(s);
+    return platform::writeFileAtomic(file, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()),
+                                     error);
+}
+
+platform::InputConfig inputConfigFor(const ui::Settings& s)
+{
+    platform::InputConfig c = platform::defaultInputConfig();
+    for (int b = 0; b < kPadButtonCount; ++b) {
+        const std::string& list = s.keys[static_cast<std::size_t>(b)];
+        if (list.empty()) {
+            continue;
+        }
+        const auto button = static_cast<PadButton>(b);
+        std::erase_if(c.keys, [&](const platform::KeyBinding& k) { return k.button == button; });
+        for (const std::string& name : splitKeys(list)) {
+            c.keys.push_back({name, button});
+        }
+    }
+    c.faceLayout = s.face == ui::FaceSetting::Xbox       ? platform::FaceLayout::Xbox
+                   : s.face == ui::FaceSetting::Nintendo ? platform::FaceLayout::Nintendo
+                                                         : platform::FaceLayout::ByLabel;
+    c.leftStickAsDpad = s.leftStick;
+    return c;
+}
+
+AppSettings::AppSettings(fs::path path, ui::Settings file, ui::Settings session, Hooks hooks)
+    : path_(std::move(path)), file_(std::move(file)), session_(std::move(session)), hooks_(std::move(hooks))
+{
+}
+
+void AppSettings::refreshDevices()
+{
+    audioOutputs_ = hooks_.reopenAudio ? platform::audioOutputNames() : std::vector<std::string>{};
+    midiOutputs_ = platform::midiOutputNames();
+    midiInputs_ = platform::midiInputNames();
+}
+
+void AppSettings::updateLatency()
+{
+    if (hooks_.midi == nullptr) {
+        return;
+    }
+    const ui::AudioInUse use = audioInUse();
+    const double ns = static_cast<double>(use.open ? use.bufferFrames : 0) * 1.0e9 / hooks_.sampleRate + session_.midiOffsetMs * 1.0e6;
+    hooks_.midi->setLatencyNs(static_cast<std::int64_t>(ns));
+}
+
+bool AppSettings::openMidiOut(const ui::Settings& s, std::string& message)
+{
+    if (hooks_.midi == nullptr) {
+        return false;
+    }
+    if (s.midiOut.empty()) {
+        hooks_.midi->stopMidiOut();
+        message = "MIDI OUT CLOSED";
+        return true;
+    }
+    const auto names = platform::midiOutputNames();
+    const int port = portFor(names, s.midiOut);
+    std::string why = port < 0 ? "no MIDI output matches \"" + s.midiOut + "\"" : std::string();
+    if (port < 0 || !hooks_.midi->startMidiOut(port, s.clockOut, why)) {
+        hooks_.midi->stopMidiOut();
+        std::fprintf(stderr, "midi out: %s\n", why.c_str());
+        message = "CANNOT OPEN MIDI OUT";
+        return false;
+    }
+    message = upper("MIDI OUT: " + names[static_cast<std::size_t>(port)]);
+    return true;
+}
+
+bool AppSettings::openMidiIn(const ui::Settings& s, std::string& message)
+{
+    if (hooks_.midi == nullptr) {
+        return false;
+    }
+    if (s.midiIn.empty()) {
+        hooks_.midi->stopClockIn();
+        message = "MIDI IN CLOSED";
+        return true;
+    }
+    const auto names = platform::midiInputNames();
+    const int port = portFor(names, s.midiIn);
+    std::string why = port < 0 ? "no MIDI input matches \"" + s.midiIn + "\"" : std::string();
+    if (port < 0 || !hooks_.midi->startClockIn(port, why)) {
+        hooks_.midi->stopClockIn();
+        std::fprintf(stderr, "midi in: %s\n", why.c_str());
+        message = "CANNOT OPEN MIDI IN";
+        return false;
+    }
+    message = upper("MIDI IN: " + names[static_cast<std::size_t>(port)]);
+    return true;
+}
+
+void AppSettings::start(std::vector<std::string>& log)
+{
+    std::string message;
+    if (!session_.midiOut.empty()) {
+        openMidiOut(session_, message);
+        log.push_back(message);
+    }
+    if (!session_.midiIn.empty()) {
+        openMidiIn(session_, message);
+        log.push_back(message);
+    }
+    updateLatency();
+    if (hooks_.session != nullptr) {
+        hooks_.session->setAutosaveInterval(session_.autosaveSeconds);
+    }
+    if (hooks_.palette != nullptr) {
+        *hooks_.palette = ui::builtInPalette(session_.palette);
+    }
+    refreshDevices();
+}
+
+ui::StoreResult AppSettings::apply(const ui::Settings& next)
+{
+    const ui::Settings old = session_;
+    session_ = next;
+    bool ok = true;
+    std::string message = "SETTINGS SAVED";
+
+    if (next.audioDevice != old.audioDevice || next.bufferFrames != old.bufferFrames) {
+        if (hooks_.reopenAudio) {
+            platform::AudioConfig cfg;
+            cfg.sampleRate = hooks_.sampleRate;
+            cfg.bufferFrames = next.bufferFrames;
+            cfg.deviceName = next.audioDevice;
+            std::string error;
+            if (hooks_.reopenAudio(cfg, error)) {
+                const ui::AudioInUse use = audioInUse();
+                message = "AUDIO RESTARTED: " + std::to_string(use.bufferFrames) + " FRAMES";
+            } else {
+                std::fprintf(stderr, "audio: %s\n", error.c_str());
+                message = "AUDIO DID NOT OPEN: PLAYING SILENTLY";
+                ok = false;
+            }
+        } else {
+            message = "NO AUDIO IN THIS RUN (--NO-AUDIO)";
+        }
+        updateLatency();
+    }
+    if (next.midiOut != old.midiOut) {
+        ok = openMidiOut(next, message) && ok;
+    } else if (next.clockOut != old.clockOut && hooks_.midi != nullptr) {
+        hooks_.midi->setClockOut(next.clockOut);
+        message = next.clockOut ? "CLOCK OUT ON" : "CLOCK OUT OFF";
+    }
+    if (next.midiIn != old.midiIn) {
+        ok = openMidiIn(next, message) && ok;
+    }
+    if (next.midiOffsetMs != old.midiOffsetMs) {
+        updateLatency();
+    }
+    if (next.face != old.face || next.leftStick != old.leftStick || next.keys != old.keys) {
+        if (hooks_.reopenInput) {
+            std::string error;
+            if (!hooks_.reopenInput(inputConfigFor(next), error)) {
+                std::fprintf(stderr, "input: %s\n", error.c_str());
+                message = "CONTROLS DID NOT RESTART";
+                ok = false;
+            }
+        }
+    }
+    if (hooks_.window != nullptr) {
+        if (next.scale != old.scale) {
+            hooks_.window->setScale(next.scale);
+        }
+        if (next.fullscreen != old.fullscreen || (next.scale != old.scale && next.fullscreen)) {
+            hooks_.window->setFullscreen(next.fullscreen);
+        }
+    }
+    if (next.palette != old.palette && hooks_.palette != nullptr) {
+        *hooks_.palette = ui::builtInPalette(next.palette);
+    }
+    if (next.autosaveSeconds != old.autosaveSeconds && hooks_.session != nullptr) {
+        hooks_.session->setAutosaveInterval(next.autosaveSeconds);
+    }
+
+    // The file gets exactly the settings the user changed (not this run's command-line options).
+#define TRACKER_TAKE(field)            \
+    if (!(next.field == old.field)) {  \
+        file_.field = next.field;      \
+    }
+    TRACKER_TAKE(audioDevice)
+    TRACKER_TAKE(bufferFrames)
+    TRACKER_TAKE(midiOut)
+    TRACKER_TAKE(clockOut)
+    TRACKER_TAKE(midiIn)
+    TRACKER_TAKE(midiOffsetMs)
+    TRACKER_TAKE(face)
+    TRACKER_TAKE(leftStick)
+    TRACKER_TAKE(keys)
+    TRACKER_TAKE(scale)
+    TRACKER_TAKE(fullscreen)
+    TRACKER_TAKE(palette)
+    TRACKER_TAKE(autosaveSeconds)
+#undef TRACKER_TAKE
+    if (!path_.empty()) {
+        std::string error;
+        if (!saveSettingsFile(path_, file_, error)) {
+            std::fprintf(stderr, "settings %s: %s\n", path_.string().c_str(), error.c_str());
+            return {false, "SETTINGS NOT SAVED: " + upper(error).substr(0, 19)};
+        }
+    }
+    return {ok, message};
+}
+
+} // namespace tracker::app

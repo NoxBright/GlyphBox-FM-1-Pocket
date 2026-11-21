@@ -9,13 +9,18 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace tracker::platform {
 
 struct AudioConfig {
     int sampleRate = 48000;
     int bufferFrames = 256; // requested device buffer; the OS may choose another
+    std::string deviceName; // output device by name (M4.6); "" or not found = the system default
 };
+
+// Names of the audio output devices (M4.6). Requires a live Runtime; starts SDL's audio if needed.
+std::vector<std::string> audioOutputNames();
 
 // Renders `frames` frames of interleaved stereo float into `out`.
 using RenderFn = void (*)(void* user, float* out, int frames);

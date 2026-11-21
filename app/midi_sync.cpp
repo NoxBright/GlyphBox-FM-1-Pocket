@@ -23,13 +23,19 @@ MidiSync::MidiSync(engine::Engine& engine, const AudioClock& clock, int sampleRa
 
 MidiSync::~MidiSync()
 {
+    stopMidiOut();
+    stopClockIn();
+}
+
+void MidiSync::stopMidiOut()
+{
+    engine_.setClockOut(false);
+    engine_.setMidiNotesOut(false);
     quit_.store(true);
     if (sender_.joinable()) {
         sender_.join();
     }
-    engine_.setClockOut(false);
-    engine_.setMidiNotesOut(false);
-    engine_.setClockFollow(false);
+    quit_.store(false);
     if (out_) {
         // Nothing left hanging on the synths: All Notes Off on every channel.
         for (std::uint8_t ch = 0; ch < 16; ++ch) {
@@ -37,6 +43,16 @@ MidiSync::~MidiSync()
             out_->send(off, 3);
         }
     }
+    out_.reset();
+    engine::MidiOutEvent e;
+    while (engine_.popMidiOut(e)) {
+        // events queued for the old port: dropped
+    }
+}
+
+void MidiSync::stopClockIn()
+{
+    engine_.setClockFollow(false);
     in_.reset(); // no input callback after this
 }
 
@@ -47,7 +63,7 @@ bool MidiSync::wallFor(std::uint64_t frame, std::uint64_t& ns) const noexcept
     if (!clock_.read(a, t)) {
         return false;
     }
-    const double offset = (static_cast<double>(frame) - static_cast<double>(a)) * 1.0e9 / rate_ + static_cast<double>(latencyNs_);
+    const double offset = (static_cast<double>(frame) - static_cast<double>(a)) * 1.0e9 / rate_ + static_cast<double>(latencyNs_.load(std::memory_order_relaxed));
     ns = static_cast<std::uint64_t>(std::max(0.0, static_cast<double>(t) + offset));
     return true;
 }
@@ -59,13 +75,14 @@ bool MidiSync::frameAt(std::uint64_t ns, std::uint64_t& frame) const noexcept
     if (!clock_.read(a, t)) {
         return false;
     }
-    const double frames = (static_cast<double>(ns) - static_cast<double>(t) - static_cast<double>(latencyNs_)) * rate_ / 1.0e9;
+    const double frames = (static_cast<double>(ns) - static_cast<double>(t) - static_cast<double>(latencyNs_.load(std::memory_order_relaxed))) * rate_ / 1.0e9;
     frame = static_cast<std::uint64_t>(std::max(0.0, static_cast<double>(a) + frames));
     return true;
 }
 
 bool MidiSync::startMidiOut(int outputIndex, bool clock, std::string& error)
 {
+    stopMidiOut();
     out_ = platform::MidiOut::open(outputIndex, error);
     if (!out_) {
         return false;
@@ -78,6 +95,7 @@ bool MidiSync::startMidiOut(int outputIndex, bool clock, std::string& error)
 
 bool MidiSync::startClockIn(int inputIndex, std::string& error)
 {
+    stopClockIn();
     in_ = platform::MidiIn::open(inputIndex, &MidiSync::onMidiIn, this, error);
     if (!in_) {
         return false;

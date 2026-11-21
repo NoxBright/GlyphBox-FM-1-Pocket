@@ -1,0 +1,87 @@
+#pragma once
+
+// App settings (M4.6, decision 0038): what the Settings screen edits and the
+// settings file stores. Plain data and pure functions; the app applies them
+// to the audio device, MIDI ports, input, window and autosave, and keeps the
+// file (settings.txt in the user data folder).
+
+#include "tracker/common/pad.hpp"
+#include "tracker/ui/shell/project_store.hpp"
+
+#include <array>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace tracker::ui {
+
+enum class FaceSetting : int { ByLabel = 0, Xbox, Nintendo, Count };
+
+struct Settings {
+    // Audio: the output device by name ("" = the system default) and the buffer asked for.
+    std::string audioDevice;
+    int bufferFrames = 256;
+    // MIDI (M4.2, M4.3): ports by name ("" = none).
+    std::string midiOut;
+    bool clockOut = true;   // with a MIDI out port: send clock as well as notes
+    std::string midiIn;     // follow MIDI clock from this port
+    int midiOffsetMs = 0;   // send MIDI this much later (negative: earlier) than the audio
+    // Controls.
+    FaceSetting face = FaceSetting::ByLabel;
+    bool leftStick = true;  // the left stick works as the D-pad
+    // Keyboard bindings per pad button: SDL scancode names, comma-separated; "" = the default.
+    std::array<std::string, kPadButtonCount> keys{};
+    // Display.
+    int scale = 0;          // whole-number window scale; 0 = the largest that fits
+    bool fullscreen = false;
+    int palette = 0;        // index into builtInPalettes()
+    // Projects (M4.5).
+    int autosaveSeconds = 10; // 0 = off
+
+    bool operator==(const Settings&) const = default;
+};
+
+// The choices the screen steps through.
+inline constexpr std::array<int, 6> kBufferChoices = {64, 128, 256, 512, 1024, 2048};
+inline constexpr std::array<int, 7> kAutosaveChoices = {0, 5, 10, 20, 30, 60, 120};
+inline constexpr int kMaxMidiOffsetMs = 100;
+
+std::string_view faceName(FaceSetting f) noexcept;    // "BY LABEL", "XBOX", "NINTENDO"
+std::string_view padButtonKey(PadButton b) noexcept;  // "up", ..., "start" (file keys)
+
+// The settings file: "key = value" lines, "#" comments. Unknown keys and bad
+// values are skipped with a warning each, keeping the default.
+std::string formatSettings(const Settings& s);
+Settings parseSettings(std::string_view text, std::vector<std::string>& warnings);
+
+// What the audio device actually uses (the system may not grant the buffer asked for).
+struct AudioInUse {
+    bool open = false;
+    std::string device;
+    int bufferFrames = 0;
+    int sampleRate = 0;
+};
+
+// The app's side, as the Settings screen sees it. Tests use a fake.
+class SettingsHost {
+public:
+    virtual ~SettingsHost() = default;
+    virtual const Settings& settings() const = 0;
+    // Applies what differs from settings() (reopening the audio device, MIDI
+    // ports or input as needed) and saves the file. The message is for the screen.
+    virtual StoreResult apply(const Settings& next) = 0;
+    // Device lists, as last refreshed (asking the system is slow: the screen
+    // refreshes when the cursor reaches a device setting).
+    virtual void refreshDevices() {}
+    virtual std::vector<std::string> audioOutputs() const { return {}; }
+    virtual std::vector<std::string> midiOutputs() const { return {}; }
+    virtual std::vector<std::string> midiInputs() const { return {}; }
+    virtual AudioInUse audioInUse() const { return {}; }
+    virtual bool midiOutOpen() const { return false; }
+    virtual bool midiInOpen() const { return false; }
+    virtual int maxScale() const { return 1; }
+    virtual int currentScale() const { return 1; }
+    virtual std::string settingsPath() const { return {}; }
+};
+
+} // namespace tracker::ui

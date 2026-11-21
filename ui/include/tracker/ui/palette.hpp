@@ -48,6 +48,12 @@ struct Palette {
 // index is obvious on screen.
 Palette defaultPalette() noexcept;
 
+// Built-in palettes the Settings screen chooses from (M4.6): 0 is the default,
+// 1 high contrast. Out-of-range numbers give the default. Themes arrive in M5.1.
+inline constexpr int kPaletteCount = 2;
+Palette builtInPalette(int number) noexcept;
+const char* paletteName(int number) noexcept; // "DEFAULT", "HIGH CONTRAST"
+
 constexpr std::uint8_t index(Colour c) noexcept { return static_cast<std::uint8_t>(c); }
 
 } // namespace tracker::ui

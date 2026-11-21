@@ -67,6 +67,7 @@ constexpr Case kCases[] = {
     {"chain_edit", Start::Song, "chain_edit.log"},
     {"song_arrangement", Start::Song, "song_arrangement.log"},
     {"song_live", Start::Song, "song_live.log"},
+    {"settings_edit", Start::Song, "settings_edit.log"},
     {"instrument_kick", Start::Instrument, nullptr},
     {"instrument_bass", Start::Instrument, "instrument_bass.log"},
     {"instrument_pulse", Start::Instrument, "instrument_pulse.log"},
@@ -126,6 +127,23 @@ struct MemoryStore : ProjectStore {
     bool exists(int slot) const override { return slots[slot]; }
     bool modified() const override { return doc.editsMade() != clean; }
     int currentSlot() const override { return open; }
+};
+
+// App settings with fixed device lists: what the Settings screen shows without real devices.
+struct MemorySettings : SettingsHost {
+    Settings s;
+    const Settings& settings() const override { return s; }
+    StoreResult apply(const Settings& next) override
+    {
+        s = next;
+        return {true, "SETTINGS SAVED"};
+    }
+    std::vector<std::string> audioOutputs() const override { return {"Speakers (USB Audio)", "Headphones"}; }
+    std::vector<std::string> midiOutputs() const override { return {"loopMIDI Port", "Microsoft GS Wavetable Synth"}; }
+    std::vector<std::string> midiInputs() const override { return {"loopMIDI Port"}; }
+    AudioInUse audioInUse() const override { return {true, "Speakers (USB Audio)", 256, 48000}; }
+    int maxScale() const override { return 4; }
+    int currentScale() const override { return 4; }
 };
 
 const fs::path kGoldenDir = TRACKER_GOLDEN_DIR;
@@ -198,7 +216,8 @@ Framebuffer render(const Case& c)
     NullTransport transport;
     const Telemetry telemetry; // stopped, no audio: deterministic panels
     MemoryStore store(doc);
-    ScreenContext ctx{doc, transport, telemetry, &library, &store};
+    MemorySettings settings;
+    ScreenContext ctx{doc, transport, telemetry, &library, &store, &settings};
     PadGrammar grammar;
     AppShell shell;
     shell.setScreen(c.start == Start::Song         ? AppShell::Song

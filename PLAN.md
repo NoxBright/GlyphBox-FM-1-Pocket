@@ -225,7 +225,7 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 | M4.3 | MIDI out instrument — done (notes, program, bend, CC timed with the clock; real synth test open; decision 0035) | S |
 | M4.4 | Live mode: per‑track chain queueing (adapted from LGPT) — done (Song screen L/R; changes at chain ends, idle tracks join on phrase starts; decision 0036) | M |
 | M4.5 | Autosave + rotating backups; crash‑recovery prompt — done (10 s autosave beside the slots, 5 backups per slot, RECOVER on the Project screen; a forced crash loses only the last interval; decision 0037) | S |
-| M4.6 | Settings screen: audio device and buffer, mapping, scale, palette | M |
+| M4.6 | Settings screen: audio device and buffer, mapping, scale, palette — done (also MIDI ports and autosave; settings.txt; live device restart; decision 0038) | M |
 
 **Exit criteria**
 - Export of a demo song is bit‑identical to its real‑time playback capture.

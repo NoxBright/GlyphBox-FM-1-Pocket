@@ -124,7 +124,21 @@ std::unique_ptr<AudioDevice> AudioDevice::create(const AudioConfig& config, Rend
     impl->subsystem = true;
 
     const SDL_AudioSpec spec{SDL_AUDIO_F32, kChannels, config.sampleRate};
-    impl->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, &Impl::onAudio, impl.get());
+    SDL_AudioDeviceID wanted = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+    if (!config.deviceName.empty()) {
+        int count = 0;
+        if (SDL_AudioDeviceID* ids = SDL_GetAudioPlaybackDevices(&count)) {
+            for (int i = 0; i < count; ++i) {
+                const char* n = SDL_GetAudioDeviceName(ids[i]);
+                if (n != nullptr && config.deviceName == n) {
+                    wanted = ids[i];
+                    break;
+                }
+            }
+            SDL_free(ids);
+        }
+    }
+    impl->stream = SDL_OpenAudioDeviceStream(wanted, &spec, &Impl::onAudio, impl.get());
     if (!impl->stream) {
         error = std::string("open audio device: ") + SDL_GetError();
         return nullptr;
@@ -147,6 +161,25 @@ std::unique_ptr<AudioDevice> AudioDevice::create(const AudioConfig& config, Rend
 }
 
 AudioDevice::AudioDevice(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+
+std::vector<std::string> audioOutputNames()
+{
+    std::vector<std::string> out;
+    if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+        return out;
+    }
+    int count = 0;
+    if (SDL_AudioDeviceID* ids = SDL_GetAudioPlaybackDevices(&count)) {
+        for (int i = 0; i < count; ++i) {
+            if (const char* n = SDL_GetAudioDeviceName(ids[i])) {
+                out.emplace_back(n);
+            }
+        }
+        SDL_free(ids);
+    }
+    SDL_QuitSubSystem(SDL_INIT_AUDIO); // balanced: an open device keeps its own reference
+    return out;
+}
 
 AudioDevice::~AudioDevice() = default;
 

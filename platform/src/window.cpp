@@ -211,6 +211,19 @@ void Window::present(std::span<const std::uint8_t> indices, std::span<const std:
 
 void Window::setFullscreen(bool on) { SDL_SetWindowFullscreen(impl_->window, on); }
 
+void Window::setScale(int scale)
+{
+    if (isFullscreen()) {
+        SDL_SetWindowFullscreen(impl_->window, false);
+    }
+    const int best = maxScale();
+    const int s = scale > 0 ? std::min(scale, best) : best;
+    sizeForScale(impl_->window, impl_->logicalW, impl_->logicalH, s);
+    SDL_SetWindowPosition(impl_->window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+}
+
+int Window::maxScale() const { return initialScale(impl_->window, impl_->logicalW, impl_->logicalH); }
+
 bool Window::isFullscreen() const { return (SDL_GetWindowFlags(impl_->window) & SDL_WINDOW_FULLSCREEN) != 0; }
 
 int Window::pixelScale() const

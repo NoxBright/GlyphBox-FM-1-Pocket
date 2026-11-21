@@ -25,6 +25,8 @@
 //   --no-midi-clock     with --midi-out: send the notes only
 //   --midi-in PORT      follow MIDI clock from PORT (start, stop and tempo)
 //   --midi-offset MS    send clock MS milliseconds later (negative: earlier) than the audio it marks
+//   --settings FILE     the settings file (default: settings.txt in the user data folder, or
+//                       $TRACKER_SETTINGS). Options below override it for this run only.
 //   --autosave-seconds S  autosave unsaved work every S seconds (default 10; 0 = off; replays
 //                       count 60 frames as a second)
 //   --recover           open the unsaved work an earlier run left, if any (tests)
@@ -55,10 +57,12 @@
 #include "tracker/ui/shell/app_shell.hpp"
 #include "tracker/ui/test_screen.hpp"
 
+#include "app_settings.hpp"
 #include "midi_sync.hpp"
 #include "session.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -97,9 +101,30 @@ struct Options {
     std::string capturePath;
     double captureSeconds = 0.0;
     double autosaveSeconds = 10.0;
+    bool autosaveGiven = false;
+    bool midiOffsetGiven = false;
+    std::string settingsPath;
     bool recover = false;
     long crashAtFrame = -1;
 };
+
+// An environment variable, or "" (getenv is deprecated on MSVC).
+std::string environment(const char* name)
+{
+#ifdef _WIN32
+    char* value = nullptr;
+    std::size_t length = 0;
+    std::string out;
+    if (_dupenv_s(&value, &length, name) == 0 && value != nullptr) {
+        out = value;
+    }
+    std::free(value);
+    return out;
+#else
+    const char* value = std::getenv(name);
+    return value != nullptr ? std::string(value) : std::string();
+#endif
+}
 
 bool parseOptions(int argc, char** argv, Options& out)
 {
@@ -112,6 +137,9 @@ bool parseOptions(int argc, char** argv, Options& out)
             out.maxFrames = std::atol(argv[++i]);
         } else if (std::strcmp(a, "--autosave-seconds") == 0 && hasValue) {
             out.autosaveSeconds = std::atof(argv[++i]);
+            out.autosaveGiven = true;
+        } else if (std::strcmp(a, "--settings") == 0 && hasValue) {
+            out.settingsPath = argv[++i];
         } else if (std::strcmp(a, "--recover") == 0) {
             out.recover = true;
         } else if (std::strcmp(a, "--crash-at-frame") == 0 && hasValue) {
@@ -152,6 +180,7 @@ bool parseOptions(int argc, char** argv, Options& out)
             out.midiIn = argv[++i];
         } else if (std::strcmp(a, "--midi-offset") == 0 && hasValue) {
             out.midiOffsetMs = std::atof(argv[++i]);
+            out.midiOffsetGiven = true;
         } else if (std::strcmp(a, "--open-slot") == 0 && hasValue) {
             out.openSlot = std::atoi(argv[++i]);
         } else if (std::strcmp(a, "--capture") == 0 && i + 2 < argc) {
@@ -344,6 +373,46 @@ int main(int argc, char** argv)
     opts.window.logicalWidth = ui::layout::kScreenW;
     opts.window.logicalHeight = ui::layout::kScreenH;
 
+    // Settings (M4.6): the file, then this run's command-line options on top.
+    std::filesystem::path settingsFile = opts.settingsPath;
+    if (settingsFile.empty()) {
+        if (const std::string env = environment("TRACKER_SETTINGS"); !env.empty()) {
+            settingsFile = env;
+        } else if (const std::filesystem::path data = platform::userDataDir(); !data.empty()) {
+            settingsFile = data / "settings.txt";
+        }
+    }
+    std::vector<std::string> settingsWarnings;
+    const ui::Settings fileSettings = app::loadSettingsFile(settingsFile, settingsWarnings);
+    ui::Settings sessionSettings = fileSettings;
+    if (opts.window.scale > 0) {
+        sessionSettings.scale = opts.window.scale;
+    }
+    opts.window.scale = sessionSettings.scale;
+    if (opts.window.fullscreen) {
+        sessionSettings.fullscreen = true;
+    }
+    opts.window.fullscreen = sessionSettings.fullscreen;
+    if (!opts.midiOut.empty()) {
+        sessionSettings.midiOut = opts.midiOut;
+    }
+    if (opts.noMidiClock) {
+        sessionSettings.clockOut = false;
+    }
+    if (!opts.midiIn.empty()) {
+        sessionSettings.midiIn = opts.midiIn;
+    }
+    if (opts.midiOffsetGiven) {
+        sessionSettings.midiOffsetMs = std::clamp(static_cast<int>(std::lround(opts.midiOffsetMs)), -ui::kMaxMidiOffsetMs, ui::kMaxMidiOffsetMs);
+    }
+    if (opts.autosaveGiven) {
+        sessionSettings.autosaveSeconds = std::max(0, static_cast<int>(std::lround(opts.autosaveSeconds)));
+    }
+    std::printf("  settings: %s\n", settingsFile.empty() ? "(none)" : settingsFile.string().c_str());
+    for (const std::string& w : settingsWarnings) {
+        std::printf("  settings warning: %s\n", w.c_str());
+    }
+
     std::string error;
     auto window = platform::Window::create(opts.window, error);
     if (!window) {
@@ -367,7 +436,7 @@ int main(int argc, char** argv)
         std::printf("  replaying %s (%u frames)\n", opts.replayPath.c_str(), static_cast<unsigned>(replay.length()));
     } else {
         std::vector<std::string> warnings;
-        input = platform::Input::create(platform::defaultInputConfig(), error, warnings);
+        input = platform::Input::create(app::inputConfigFor(sessionSettings), error, warnings);
         if (!input) {
             std::fprintf(stderr, "input: %s\n", error.c_str());
             return 1;
@@ -397,7 +466,7 @@ int main(int argc, char** argv)
     const std::filesystem::path samplesDir = opts.samplesDir.empty() ? platform::homeDir() : std::filesystem::path(opts.samplesDir);
     app::ProjectSession session(doc, library, projectsDir, kSampleRate, samplesDir);
     session.newProject();
-    session.setAutosaveInterval(opts.autosaveSeconds);
+    session.setAutosaveInterval(sessionSettings.autosaveSeconds);
     std::printf("  projects: %s\n", projectsDir.string().c_str());
     const ui::Recovery recovery = session.recovery();
     if (recovery.available) {
@@ -422,50 +491,79 @@ int main(int argc, char** argv)
         audioUser.capture.assign(static_cast<std::size_t>(std::max(0.0, opts.captureSeconds) * kSampleRate) * 2, 0.0f);
     }
 
+    // The audio device, opened from the settings; the Settings screen reopens it.
     std::unique_ptr<platform::AudioDevice> audio;
-    if (opts.audio) {
-        platform::AudioConfig audioConfig;
-        audioConfig.sampleRate = kSampleRate;
-        audio = platform::AudioDevice::create(audioConfig, &renderAudio, &audioUser, error);
+    auto openAudio = [&](const platform::AudioConfig& config, std::string& why) {
+        audio.reset(); // the old device stops before the new one starts
+        audio = platform::AudioDevice::create(config, &renderAudio, &audioUser, why);
         if (audio) {
             const auto s = audio->stats();
             std::printf("  audio: %s, %d Hz, device buffer %d frames\n", s.deviceName.c_str(), s.sampleRate,
                         s.deviceBufferFrames);
         } else {
-            std::printf("  audio unavailable (%s): continuing silently\n", error.c_str());
+            std::printf("  audio unavailable (%s): continuing silently\n", why.c_str());
         }
+        return audio != nullptr;
+    };
+    if (opts.audio) {
+        platform::AudioConfig audioConfig;
+        audioConfig.sampleRate = kSampleRate;
+        audioConfig.bufferFrames = sessionSettings.bufferFrames;
+        audioConfig.deviceName = sessionSettings.audioDevice;
+        openAudio(audioConfig, error);
     }
     if (opts.tone) {
         engine->post({engine::Command::Type::ToneOn});
     }
 
-    // MIDI clock (M4.2). A frame is heard about one device buffer after its callback.
-    const int deviceBuffer = audio ? audio->stats().deviceBufferFrames : 0;
-    const auto midiLatencyNs = static_cast<std::int64_t>(static_cast<double>(deviceBuffer) * 1.0e9 / kSampleRate + opts.midiOffsetMs * 1.0e6);
-    app::MidiSync midi(*engine, audioUser.clock, kSampleRate, midiLatencyNs);
-    bool clockOut = false;
-    bool clockIn = false;
-    bool notesOut = false;
-    if (!opts.midiOut.empty()) {
-        const auto names = platform::midiOutputNames();
-        const int port = platform::findMidiPort(names, opts.midiOut);
-        std::string why = port < 0 ? "no MIDI output matches \"" + opts.midiOut + "\" (see --list-midi)" : std::string();
-        const bool opened = port >= 0 && midi.startMidiOut(port, !opts.noMidiClock, why);
-        clockOut = opened && !opts.noMidiClock;
-        notesOut = opened;
-        std::printf("  midi out (%s): %s\n", opts.noMidiClock ? "notes" : "notes and clock",
-                    opened ? names[static_cast<std::size_t>(port)].c_str() : why.c_str());
-    }
-    if (!opts.midiIn.empty()) {
-        const auto names = platform::midiInputNames();
-        const int port = platform::findMidiPort(names, opts.midiIn);
-        std::string why = port < 0 ? "no MIDI input matches \"" + opts.midiIn + "\" (see --list-midi)" : std::string();
-        clockIn = port >= 0 && midi.startClockIn(port, why);
-        std::printf("  midi clock in: %s\n", clockIn ? names[static_cast<std::size_t>(port)].c_str() : why.c_str());
-    }
-
+    // MIDI (M4.2, M4.3): ports from the settings. A frame is heard about one device buffer after
+    // its callback; the settings keep the latency up to date.
+    app::MidiSync midi(*engine, audioUser.clock, kSampleRate, 0);
     ui::Framebuffer fb;
-    const ui::Palette palette = ui::defaultPalette();
+    ui::Palette palette = ui::builtInPalette(sessionSettings.palette);
+
+    app::AppSettings::Hooks hooks;
+    if (opts.audio) {
+        hooks.reopenAudio = openAudio;
+    }
+    hooks.audioInUse = [&] {
+        ui::AudioInUse use;
+        if (audio) {
+            const platform::AudioStats s = audio->stats();
+            use.open = true;
+            use.device = s.deviceName;
+            use.bufferFrames = s.deviceBufferFrames;
+            use.sampleRate = s.sampleRate;
+        }
+        return use;
+    };
+    if (!replaying) {
+        hooks.reopenInput = [&](const platform::InputConfig& config, std::string& why) {
+            std::vector<std::string> warnings;
+            auto next = platform::Input::create(config, why, warnings);
+            for (const std::string& w : warnings) {
+                std::printf("  input warning: %s\n", w.c_str());
+            }
+            if (!next) {
+                return false;
+            }
+            input = std::move(next);
+            return true;
+        };
+    }
+    hooks.window = window.get();
+    hooks.palette = &palette;
+    hooks.session = &session;
+    hooks.midi = &midi;
+    hooks.sampleRate = kSampleRate;
+    app::AppSettings appSettings(settingsFile, fileSettings, sessionSettings, std::move(hooks));
+    {
+        std::vector<std::string> log;
+        appSettings.start(log);
+        for (const std::string& line : log) {
+            std::printf("  %s\n", line.c_str());
+        }
+    }
     ui::PadGrammar grammar;
     ui::AppShell shell;
     shell.setScreen(opts.screen == StartScreen::Song ? ui::AppShell::Song : ui::AppShell::Phrase);
@@ -475,7 +573,7 @@ int main(int argc, char** argv)
     }
     EngineTransport transport(*engine);
     ui::Telemetry telemetry;
-    ui::ScreenContext ctx{doc, transport, telemetry, &library, &session};
+    ui::ScreenContext ctx{doc, transport, telemetry, &library, &session, &appSettings};
     engine::ScopeFrame scope;
     bool haveScope = false;
     ui::InputLog recording;
@@ -530,8 +628,8 @@ int main(int argc, char** argv)
         telemetry.rack.valid = true;
         telemetry.mixer.valid = true;
         telemetry.mixer.limiterDb = engine->limiterReductionDb();
-        telemetry.sync.clockOut = clockOut;
-        telemetry.sync.clockIn = clockIn;
+        telemetry.sync.clockOut = midi.midiOutOpen() && appSettings.settings().clockOut;
+        telemetry.sync.clockIn = midi.clockInOpen();
         telemetry.sync.externalBpm = engine->externalBpm();
         for (int s = 0; s < engine::model::kMixerSlots; ++s) {
             for (int q = 0; q < engine::model::kRackParams; ++q) {
@@ -652,7 +750,7 @@ int main(int argc, char** argv)
     }
     session.waitForExport();
     session.finish(); // unsaved work stays for the next run; otherwise this run's autosave goes
-    if (notesOut || clockIn) {
+    if (midi.sent() > 0 || midi.received() > 0 || midi.midiOutOpen() || midi.clockInOpen()) {
         std::printf("  midi: %llu message(s) sent, %llu clock message(s) received\n", static_cast<unsigned long long>(midi.sent()),
                     static_cast<unsigned long long>(midi.received()));
     }

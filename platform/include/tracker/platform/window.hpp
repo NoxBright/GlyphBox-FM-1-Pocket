@@ -42,6 +42,11 @@ public:
     void present(std::span<const std::uint8_t> indices, std::span<const std::uint32_t, 256> paletteArgb);
 
     void setFullscreen(bool on);
+    // Resizes the window to a whole-number scale (M4.6); 0 = the largest that fits the display.
+    // Leaves fullscreen first.
+    void setScale(int scale);
+    // The largest whole-number scale that fits the display the window is on.
+    int maxScale() const;
     bool isFullscreen() const;
     int pixelScale() const;          // current whole-number scale in real pixels
     bool vsyncActive() const;

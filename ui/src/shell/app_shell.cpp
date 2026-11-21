@@ -14,7 +14,7 @@ namespace {
 
 // Screen map letters (DESIGN.md §3.3).
 constexpr std::string_view kMainRow = "SCPIT";
-constexpr char kAbove[AppShell::ScreenCount] = {0, 'P', 'F', 0, 0};
+constexpr char kAbove[AppShell::ScreenCount] = {'*', 'P', 'F', 0, 0}; // * = Settings (M4.6)
 constexpr char kBelow[AppShell::ScreenCount] = {0, 'G', 'R', 'W', 0};
 
 } // namespace
@@ -40,6 +40,7 @@ AppShell::AppShell()
     mixer_ = std::make_unique<MixerScreen>();
     sample_ = std::make_unique<SampleScreen>();
     wave_ = std::make_unique<WaveScreen>();
+    settings_ = std::make_unique<SettingsScreen>();
     auto table = std::make_unique<TableScreen>();
     table_ = table.get();
     screens_[Table] = std::move(table);
@@ -76,6 +77,9 @@ Screen& AppShell::active() noexcept
     }
     if (current_ == WaveEdit) {
         return *wave_;
+    }
+    if (current_ == Settings) {
+        return *settings_;
     }
     return *screens_[static_cast<std::size_t>(current_)];
 }
@@ -145,7 +149,11 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
             valueRun_ = false;
             break;
         case ActionType::NavScreen:
-            if (current_ == Project) {
+            if (current_ == Settings) {
+                if (a.dir == Direction::Down) {
+                    setScreen(Song); // back under it
+                }
+            } else if (current_ == Project) {
                 if (a.dir == Direction::Down) {
                     setScreen(Chain); // back under it
                 }
@@ -178,6 +186,8 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
                 setScreen(current_ - 1);
             } else if (a.dir == Direction::Right) {
                 navigateRight(ctx);
+            } else if (a.dir == Direction::Up && current_ == Song) {
+                setScreen(Settings);
             } else if (a.dir == Direction::Up && current_ == Chain) {
                 setScreen(Project);
             } else if (a.dir == Direction::Down && current_ == Chain) {
@@ -237,7 +247,7 @@ void AppShell::draw(Framebuffer& fb, const ScreenContext& ctx) const
     PanelState panels;
     const int column = mapColumn();
     const bool below = current_ == Groove || current_ == Rack || current_ == Mixer || current_ == SampleEdit || current_ == WaveEdit;
-    panels.map = MiniMap{kMainRow, column, kAbove[column], kBelow[column], (current_ == Project || current_ == File) ? -1 : below ? 1 : 0};
+    panels.map = MiniMap{kMainRow, column, kAbove[column], kBelow[column], (current_ == Project || current_ == File || current_ == Settings) ? -1 : below ? 1 : 0};
     if (column == Instrument) {
         // S or W: the editor SELECT+Down opens for this instrument.
         const bool sample = current_ == SampleEdit ||

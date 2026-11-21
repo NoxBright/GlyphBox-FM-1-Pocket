@@ -8,6 +8,7 @@ add_library(tracker_ui STATIC
     src/input/input_log.cpp
     src/input/pad_grammar.cpp
     src/palette.cpp
+    src/shell/settings.cpp
     src/png.cpp
     src/screens/chain_screen.cpp
     src/screens/file_screen.cpp
@@ -16,6 +17,7 @@ add_library(tracker_ui STATIC
     src/screens/mixer_screen.cpp
     src/screens/phrase_screen.cpp
     src/screens/project_screen.cpp
+    src/screens/settings_screen.cpp
     src/screens/rack_screen.cpp
     src/screens/sample_screen.cpp
     src/screens/song_screen.cpp

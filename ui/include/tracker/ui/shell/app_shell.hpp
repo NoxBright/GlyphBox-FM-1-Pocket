@@ -15,6 +15,7 @@
 #include "tracker/ui/screens/project_screen.hpp"
 #include "tracker/ui/screens/rack_screen.hpp"
 #include "tracker/ui/screens/sample_screen.hpp"
+#include "tracker/ui/screens/settings_screen.hpp"
 #include "tracker/ui/screens/phrase_screen.hpp"
 #include "tracker/ui/screens/song_screen.hpp"
 #include "tracker/ui/screens/table_screen.hpp"
@@ -30,10 +31,11 @@ class AppShell {
 public:
     // Main row of the screen map, then the screens above/below it.
     // Project and Groove sit above and below Chain, File above Phrase, Rack and
-    // Mixer below Phrase; below Instrument the Sample or Wave screen (by the instrument's type).
+    // Mixer below Phrase; below Instrument the Sample or Wave screen (by the instrument's type);
+    // Settings above Song (M4.6).
     enum ScreenId : int {
         Song = 0, Chain, Phrase, Instrument, Table, ScreenCount,
-        Project = ScreenCount, Groove, File, Rack, Mixer, SampleEdit, WaveEdit, LastScreen = WaveEdit
+        Project = ScreenCount, Groove, File, Rack, Mixer, SampleEdit, WaveEdit, Settings, LastScreen = Settings
     };
 
     AppShell();
@@ -56,6 +58,7 @@ public:
     SampleScreen& sampleScreen() noexcept { return *sample_; }
     WaveScreen& waveScreen() noexcept { return *wave_; }
     TableScreen& tableScreen() noexcept { return *table_; }
+    SettingsScreen& settingsScreen() noexcept { return *settings_; }
 
 private:
     std::array<std::unique_ptr<Screen>, ScreenCount> screens_;
@@ -67,6 +70,7 @@ private:
     {
         return (current_ == File || current_ == Rack || current_ == Mixer) ? Phrase
                : (current_ == SampleEdit || current_ == WaveEdit)          ? Instrument
+               : current_ == Settings                                      ? Song
                : offRow()                                                  ? Chain
                                                                            : current_;
     }
@@ -83,6 +87,7 @@ private:
     std::unique_ptr<MixerScreen> mixer_;
     std::unique_ptr<SampleScreen> sample_;
     std::unique_ptr<WaveScreen> wave_;
+    std::unique_ptr<SettingsScreen> settings_;
     void openInstrumentEditor(const ScreenContext& ctx);
     int current_ = Phrase;
     PadBits held_ = 0;

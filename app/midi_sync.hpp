@@ -70,6 +70,15 @@ public:
     // MIDI out instruments' notes, and the clock if `clock`.
     bool startMidiOut(int outputIndex, bool clock, std::string& error);
     bool startClockIn(int inputIndex, std::string& error);
+    // Closes a port (Settings screen, M4.6). Stopping MIDI out sends All Notes Off first.
+    void stopMidiOut();
+    void stopClockIn();
+    bool midiOutOpen() const noexcept { return out_ != nullptr; }
+    bool clockInOpen() const noexcept { return in_ != nullptr; }
+    // Clock out on or off while the port stays open.
+    void setClockOut(bool on) { engine_.setClockOut(on && out_ != nullptr); }
+    // A new device buffer or offset (any time).
+    void setLatencyNs(std::int64_t ns) noexcept { latencyNs_.store(ns, std::memory_order_relaxed); }
 
     // Messages sent and received so far (for the exit report): clock and notes out, clock in.
     std::uint64_t sent() const noexcept { return sent_.load(); }
@@ -86,7 +95,7 @@ private:
     engine::Engine& engine_;
     const AudioClock& clock_;
     int rate_;
-    std::int64_t latencyNs_;
+    std::atomic<std::int64_t> latencyNs_;
     std::unique_ptr<platform::MidiOut> out_;
     std::unique_ptr<platform::MidiIn> in_;
     std::thread sender_;

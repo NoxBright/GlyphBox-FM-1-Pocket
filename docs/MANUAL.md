@@ -59,7 +59,7 @@ A held **A + D‑pad** run counts as one change for undo.
 ## 3. Screens
 
 ```
-            PROJECT   FILE
+ SETTINGS   PROJECT   FILE
    SONG  →  CHAIN  →  PHRASE  →  INSTRUMENT  →  TABLE
             GROOVE    RACK
                       MIXER
@@ -84,6 +84,15 @@ Every screen has a **decode line** at the bottom that explains the field under t
 - The ▶ marks what each track plays. A ▶ in the FX‑value colour marks the row queued next. A ▶ in the warning colour means the track stops at the end of its chain. **NEXT** under the grid says what the cursor's track does next: ROW `xx`, STOP, LOOP or `--` (idle).
 - Live play starts like any play (racks, effects and voices reset) and sends MIDI clock like the song. The mode is not saved with the project.
 
+### Settings (above Song)
+App settings, not the project's: they are kept in `settings.txt` in your user data folder and take effect at once. The mini‑map shows `*` above `S`.
+- **AUDIO:** OUTPUT is the sound device (SYSTEM DEFAULT, or one by name); BUFFER is 64–2048 frames (smaller reacts faster, larger is safer against dropouts). The line below says what the device really uses. Changing either restarts the audio, so it waits for **A**.
+- **MIDI:** OUT is the port the MIDI instruments' notes go to (and the clock, if CLOCK is ON); IN is the port whose clock the tracker follows; OFFSET sends MIDI up to 100 ms earlier or later than the audio, if other gear sounds ahead of or behind the tracker. Choosing a port waits for **A**.
+- **PAD:** FACE says which face button is A (BY LABEL, XBOX: bottom, NINTENDO: right); STICK makes the left stick move like the D‑pad. KEYS shows whether the keyboard keeps its default keys; bindings are edited in `settings.txt` (B+A puts every key back).
+- **VIEW:** SCALE is the window's whole‑number size (AUTO: the largest that fits); SCREEN is WINDOW or FULL (F11 and Alt+Enter still switch it); COLOURS chooses the palette (DEFAULT or HIGH CONTRAST).
+- **SAVE:** AUTOSAVE is OFF or every 5–120 seconds.
+- A+Left/Right changes a setting, A+Up/Down jumps to the first or last choice (OFFSET: 10 ms), B+A restores the default. A setting waiting for A shows in amber; moving away forgets it.
+
 ### Chain
 16 steps, each a phrase number and a transpose.
 - The transpose is in semitones, shown in hex (`0C` = +12, `FF` = −1). A+Up/Down changes it by an octave.
@@ -105,7 +114,7 @@ Every screen has a **decode line** at the bottom that explains the field under t
 - **Pulse:** VOLUME, DUTY (`40` = 25 %, `80` = 50 %, `C0` = 75 %), SWEEP (a pitch glide from the start of each note), FINE and CRUSH.
 - **Wave:** VOLUME, WAVE (sine, triangle, saw, square, pulse 25, pulse 12, organ or hollow, or DRAWN 0–F from the Wave screen), MORPH, FINE and CRUSH. MORPH (drawn waves only) blends from the wave's first frame to its last over a time: `00` stays on the first frame, `FF` takes 10 s.
 - **Noise:** VOLUME, MODE (LONG = hiss, SHORT = metallic buzz, WHITE = soft noise filtered by the note), FINE and CRUSH.
-- **MIDI:** plays nothing itself; its notes go to the MIDI out port (start the app with `--midi-out`, §9) for a synth or DAW to play. CHANNEL (1–16), VEL (the velocity of notes without a Volume value; a Volume value `vv` plays at velocity `vv`/2), PROGRAM (`--` none; otherwise sent before the next note whenever it differs), BEND (`--`: pitch commands move in whole semitones, so an arpeggio plays new notes; otherwise set it to your synth's pitch‑bend range and slides, vibrato and glides bend within it), CC (the controller `0M` sets, `01` the mod wheel) and VOL CC (`--`, or a controller such as `07` volume or `0B` expression that follows fades, tremolo and Volume changes). Each track plays one MIDI note at a time, like every instrument; Stop and a new play end any note still on. Middle C is C‑4 (MIDI note 60). Exports contain no MIDI.
+- **MIDI:** plays nothing itself; its notes go to the MIDI out port (choose it on the Settings screen) for a synth or DAW to play. CHANNEL (1–16), VEL (the velocity of notes without a Volume value; a Volume value `vv` plays at velocity `vv`/2), PROGRAM (`--` none; otherwise sent before the next note whenever it differs), BEND (`--`: pitch commands move in whole semitones, so an arpeggio plays new notes; otherwise set it to your synth's pitch‑bend range and slides, vibrato and glides bend within it), CC (the controller `0M` sets, `01` the mod wheel) and VOL CC (`--`, or a controller such as `07` volume or `0B` expression that follows fades, tremolo and Volume changes). Each track plays one MIDI note at a time, like every instrument; Stop and a new play end any note still on. Middle C is C‑4 (MIDI note 60). Exports contain no MIDI.
 - **CRUSH** `1`–`F` makes a chip sound rougher on purpose; `C` is the classic 4‑bit sound.
 - **Envelope (every type, right column):** ATT (attack), DEC (decay), SUS (sustain level) and REL (release). Times go from `00` (instant) to `FF` (10 s); the decode line shows each one in seconds.
 - **START** plays the instrument: a sample at its root note, a chip at C‑4.
@@ -139,7 +148,7 @@ Draws the 16 waves a Wave instrument can play as DRAWN 0–F. A wave has up to 1
 ### Project (above Chain)
 - **TEMPO:** 20–999 BPM. **TRANSPOSE:** semitones, for every track.
 - **SLOT 00–99** with **SAVE**, **LOAD** and **NEW**. A second press of A is asked for when work would be lost: saving over another project, or loading or starting new with unsaved changes. `UNSAVED` shows in the title row.
-- **SYNC** shows the MIDI clock: INTERNAL, CLOCK OUT (the tracker is the master: other gear follows it while the song plays), or CLOCK IN with the tempo it hears (the tracker follows: the master's Start plays the song from the top, its Stop stops it, and its tempo replaces the song's). For now the MIDI ports are chosen when starting the app (see §9); a Settings screen comes later.
+- **SYNC** shows the MIDI clock: INTERNAL, CLOCK OUT (the tracker is the master: other gear follows it while the song plays), or CLOCK IN with the tempo it hears (the tracker follows: the master's Start plays the song from the top, its Stop stops it, and its tempo replaces the song's). The MIDI ports are chosen on the Settings screen.
 - **EXPORT:** A renders the song once from row 00, plus the echoes and reverb that ring on after it, faster than real time, in the background; you can keep working. The line shows `EXPORTING` and the time written so far; A again stops it. The files go to the `exports` folder next to your project slots (`exports/slot-NN`, or `exports/new` for a project not saved yet):
   - `mix.wav`: the song as you hear it.
   - `track-1.wav` … `track-8.wav`: each track after its channel strip (volume, pan, width), and `send-a.wav`, `send-b.wav`: the delay and reverb returns. Together these stems are the mix before the master section; tracks that never sound are left out.
@@ -289,19 +298,22 @@ A project is a folder: `slot-NN/project.trk` plus `samples/`. Projects live in y
 - **Saving** copies every sample the song uses into `samples/`, so the folder can be moved to another computer.
 - The starter kit's sounds (`KIT:` names) are made by the program and never stored.
 - If a sample is missing when you load, its slot stays silent and a warning tells you which file is missing.
-- **Autosave:** while you have unsaved changes, the song is written every 10 seconds to an `autosave` folder next to your slots, never over your own saves. If the app crashes or is closed without saving, the next start offers the work back (RECOVER on the Project screen). At most the last 10 seconds of edits are lost. Saving, loading or starting a new project clears it.
+- **Autosave:** while you have unsaved changes, the song is written every 10 seconds (change it on the Settings screen) to an `autosave` folder next to your slots, never over your own saves. If the app crashes or is closed without saving, the next start offers the work back (RECOVER on the Project screen). At most the last 10 seconds of edits are lost. Saving, loading or starting a new project clears it.
 - **Backups:** each save keeps the file it replaces in `slot-NN/backups/`: `project-1.trk` is the previous save, up to `project-5.trk`. Saving the same song again adds none. To go back, copy a backup over `project.trk` (in‑app browsing of backups comes later).
 
 ---
 
 ## 9. Command line
 
+Options override the Settings screen for that run only; they are never saved.
+
 | Option | |
 |---|---|
+| `--settings FILE` | read and write settings in FILE instead of the user data folder's `settings.txt` |
 | `--projects DIR` | where project slots are saved |
 | `--samples DIR` | where the File screen opens |
 | `--open-slot N` | open project slot N at start |
-| `--autosave-seconds S` | autosave every S seconds instead of 10 (`0`: off) |
+| `--autosave-seconds S` | autosave every S seconds (`0`: off) |
 | `--list-midi` | show the MIDI ports and quit |
 | `--midi-out PORT` | send MIDI clock and the MIDI instruments' notes to PORT (its number, or part of its name) |
 | `--no-midi-clock` | with `--midi-out`: send only the notes |

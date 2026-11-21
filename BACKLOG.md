@@ -24,7 +24,8 @@ Format: **Idea** — why it's parked · *earliest sensible point*
 - **Import .mod/.xm/.it songs or samples** (via libopenmpt) · *post‑v1*
 - **Audition a WAV in the File screen before importing it** · *after M2 review*
 - **FLAC import** (dr_flac) · *after M2 review*
-- **Text entry** for project, instrument and sample names (on‑screen keyboard) · *M4, with Settings*
+- **Text entry** for project, instrument and sample names (on‑screen keyboard) · *M5*
+- **Rebind keys on the Settings screen** ("press the key for A") — bindings are edited in settings.txt for now (decision 0038) · *M5*
 - **Browse projects by folder** instead of numbered slots · *after M2 review*
 - **Import from Renoise** · *post‑v1*
 - **Mouse support** — controller‑first is a pillar; mouse would be an extra · *post‑v1*

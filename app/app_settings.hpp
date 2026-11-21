@@ -1,0 +1,85 @@
+#pragma once
+
+// The app's settings (M4.6, decision 0038): the settings file, and applying
+// changes from the Settings screen to the running app.
+//
+// The file (settings.txt in the user data folder) holds what the user chose.
+// Command-line options override it for one run only: they are never written
+// back. A change on the screen updates both the running app and the file,
+// one field at a time, so an option given on the command line stays out of
+// the file unless the user changes that same setting.
+
+#include "midi_sync.hpp"
+#include "session.hpp"
+
+#include "tracker/platform/audio.hpp"
+#include "tracker/platform/input.hpp"
+#include "tracker/platform/window.hpp"
+#include "tracker/ui/palette.hpp"
+#include "tracker/ui/shell/settings.hpp"
+
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace tracker::app {
+
+// Reads a settings file; a missing file gives the defaults (no warning).
+ui::Settings loadSettingsFile(const std::filesystem::path& file, std::vector<std::string>& warnings);
+bool saveSettingsFile(const std::filesystem::path& file, const ui::Settings& s, std::string& error);
+
+// The keyboard bindings, face layout and stick option as the input layer takes them.
+platform::InputConfig inputConfigFor(const ui::Settings& s);
+
+class AppSettings : public ui::SettingsHost {
+public:
+    // What the app lends the settings to apply them. Any may be empty (tests, --no-audio, replays).
+    struct Hooks {
+        std::function<bool(const platform::AudioConfig&, std::string&)> reopenAudio; // closes and reopens the device
+        std::function<ui::AudioInUse()> audioInUse;
+        std::function<bool(const platform::InputConfig&, std::string&)> reopenInput;
+        platform::Window* window = nullptr;
+        ui::Palette* palette = nullptr;
+        ProjectSession* session = nullptr;
+        MidiSync* midi = nullptr;
+        int sampleRate = 48000;
+    };
+
+    // `file`: what the file holds; `session`: that with this run's command-line overrides.
+    AppSettings(std::filesystem::path path, ui::Settings file, ui::Settings session, Hooks hooks);
+
+    // Opens the MIDI ports and sets autosave, latency and palette for the session settings
+    // (audio, input and window are opened by the app before this). Messages go to the log.
+    void start(std::vector<std::string>& log);
+
+    const ui::Settings& settings() const override { return session_; }
+    const ui::Settings& fileSettings() const noexcept { return file_; }
+    ui::StoreResult apply(const ui::Settings& next) override;
+
+    void refreshDevices() override;
+    std::vector<std::string> audioOutputs() const override { return audioOutputs_; }
+    std::vector<std::string> midiOutputs() const override { return midiOutputs_; }
+    std::vector<std::string> midiInputs() const override { return midiInputs_; }
+    ui::AudioInUse audioInUse() const override { return hooks_.audioInUse ? hooks_.audioInUse() : ui::AudioInUse{}; }
+    bool midiOutOpen() const override { return hooks_.midi != nullptr && hooks_.midi->midiOutOpen(); }
+    bool midiInOpen() const override { return hooks_.midi != nullptr && hooks_.midi->clockInOpen(); }
+    int maxScale() const override { return hooks_.window ? hooks_.window->maxScale() : 1; }
+    int currentScale() const override { return hooks_.window ? hooks_.window->pixelScale() : 1; }
+    std::string settingsPath() const override { return path_.string(); }
+
+private:
+    bool openMidiOut(const ui::Settings& s, std::string& message);
+    bool openMidiIn(const ui::Settings& s, std::string& message);
+    void updateLatency();
+
+    std::filesystem::path path_;
+    ui::Settings file_;
+    ui::Settings session_;
+    Hooks hooks_;
+    std::vector<std::string> audioOutputs_;
+    std::vector<std::string> midiOutputs_;
+    std::vector<std::string> midiInputs_;
+};
+
+} // namespace tracker::app

@@ -31,6 +31,7 @@ add_executable(tracker_unit_tests
     unit/test_resampler.cpp
     unit/test_sample.cpp
     unit/test_selection.cpp
+    unit/test_settings.cpp
     unit/test_sequencer.cpp
     unit/test_song_chain_screens.cpp
     unit/test_spsc_queue.cpp
@@ -41,7 +42,7 @@ add_executable(tracker_unit_tests
     unit/test_widgets.cpp
     unit/test_window_scale.cpp
     ${PROJECT_SOURCE_DIR}/cmake/realtime_alloc_guard.cpp)
-target_link_libraries(tracker_unit_tests PRIVATE tracker_session tracker_engine tracker_ui tracker_platform tracker_doctest)
+target_link_libraries(tracker_unit_tests PRIVATE tracker_appcore tracker_session tracker_engine tracker_ui tracker_platform tracker_doctest)
 tracker_set_warnings(tracker_unit_tests)
 target_compile_definitions(tracker_unit_tests PRIVATE TRACKER_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_test(NAME unit COMMAND tracker_unit_tests)
@@ -242,3 +243,13 @@ set_tests_properties(autosave_crash PROPERTIES FIXTURES_REQUIRED autosave_dir FI
                      PASS_REGULAR_EXPRESSION "crashing on purpose at frame 700")
 set_tests_properties(autosave_recover PROPERTIES FIXTURES_REQUIRED autosave_left
                      PASS_REGULAR_EXPRESSION "recover: RECOVERED: SAVE IT TO KEEP IT, tempo 148")
+
+# --- Settings (M4.6) ------------------------------------------------------------------
+# Every app test reads (and, if a test changed a setting, would write) a settings file in
+# the build tree, never the user's own: the user's audio device, scale or fullscreen
+# choice must not change how a test runs.
+set(TRACKER_TEST_SETTINGS "TRACKER_SETTINGS=${CMAKE_CURRENT_BINARY_DIR}/test_settings.txt")
+foreach(t app_smoke app_smoke_layout app_smoke_song app_screenshot app_replay app_record app_tone app_save
+          export_capture_app app_midi_list app_midi_ports autosave_crash autosave_recover)
+    set_property(TEST ${t} APPEND PROPERTY ENVIRONMENT ${TRACKER_TEST_SETTINGS})
+endforeach()

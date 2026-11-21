@@ -8,6 +8,7 @@
 #include "tracker/ui/framebuffer.hpp"
 #include "tracker/ui/input/pad_grammar.hpp"
 #include "tracker/ui/shell/project_store.hpp"
+#include "tracker/ui/shell/settings.hpp"
 #include "tracker/ui/shell/telemetry.hpp"
 
 #include <string_view>
@@ -21,6 +22,7 @@ struct ScreenContext {
     const Telemetry& telemetry;
     const engine::SampleLibrary* samples = nullptr; // read-only: names, lengths, waveforms
     ProjectStore* store = nullptr;                  // save/load/new; null = no storage
+    SettingsHost* settings = nullptr;               // app settings (M4.6); null = none
 };
 
 class Screen {
