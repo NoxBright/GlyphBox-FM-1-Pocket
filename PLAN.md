@@ -437,6 +437,52 @@ All of M1.1–M1.8 is merged and CI is green on both platforms. Two exit criteri
 3. If possible, run `tracker_bench --seconds 60` (Release) on a mid-range laptop. The budget is set for one, and so far it has only been measured on the development PC.
 4. The M1 and M2 open items still stand: a song made by hand with the controller, and a soak on the real audio device.
 
+### M4 — Production · 2026-11-21 · **built; 2 of 3 exit criteria met, the MIDI one needs a DAW test by the user**
+
+**Exit criteria, with evidence**
+
+| Criterion | Status | Evidence |
+|---|---|---|
+| Export of a demo song is bit‑identical to its real‑time playback capture | ✅ | CTest `export_capture_fixture` → `export_capture_app` → `export_capture`: the mix demo is written as a slot, the app plays it in real time on SDL's audio thread (the dummy driver, so it runs on any machine) and captures 1 s from the play start, and the export of the same slot is compared: **48,000 frames, 0 samples differ**. Rerun for this review on 2026‑11‑21 (Release). When M4.1 was written the same comparison also passed on the real audio device. Deterministic play (decision 0033) makes it hold for any device buffer size: unit tests export at several block sizes and compare |
+| Tracker stays in sync with a DAW over MIDI clock for 10 minutes, as master and as slave | ⏳ simulated only | Unit tests with simulated masters (decision 0034), rerun for this review in Release: a steady master is followed with **0 samples** of error; with ±1 ms of arrival jitter, **10 minutes** at 133 BPM gives a mean error of 10.9 samples (0.23 ms), worst 46 (1 ms), over 31,817 ticks with no drift; our clock out driving a second engine's clock in for **10 minutes**: all **32,880** ticks within **1 sample** (mean 0.26). A sudden 125 → 150 BPM jump is caught within two beats. **Not done:** a real DAW, in either role, over a real MIDI port (on Windows, loopMIDI connects a DAW on the same PC). That test is the user's |
+| Killing the app mid‑edit loses at most the last autosave interval | ✅ | Automated: CTest `autosave_crash` → `autosave_recover` ends the app abruptly (`_Exit`, no clean‑up) less than an interval after an edit, and the next run recovers everything up to the autosave before it (tempo 148 of 158). **Real kill, for this review (2026‑11‑21, Release):** the app replayed edits in real time (tempo 128 → 148 at the start, 158 at 25 s, 168 at 30 s) and was killed with `Stop-Process -Force` at 32 s. The next start offered RECOVER and restored tempo **158**: only the edit made 2 s before the kill was lost, inside the 10 s interval |
+
+**Shipped:**
+- **M4.1:** offline export of the mix and per‑track stems (plus the two send returns), faster than real time, in the background; play starts the same way every time, so an export equals live playback (decision 0033).
+- **M4.2:** MIDI clock in and out at 24 PPQN through RtMidi, with Start, Stop and a follower that fits the master's tempo and steers onto its phase (0034).
+- **M4.3:** the MIDI out instrument: notes, velocity, program, pitch bend, a volume controller and the `0M` CC command, timed with the clock (0035).
+- **M4.4:** live mode: per‑track chain queueing on the Song screen, changing at chain ends, idle tracks joining on phrase starts (0036).
+- **M4.5:** autosave every 10 s beside the slots, five rotating backups per slot, and a RECOVER prompt on the Project screen (0037).
+- **M4.6:** the Settings screen and `settings.txt`: audio device and buffer, MIDI ports, pad layout, key bindings, scale, fullscreen, palette, autosave; changes apply while the app runs (0038).
+- **Also:** the designer's glyph font restructured into named groups (Torrent Glyphs 1.1), ready for M5.1.
+- **Counts:** 272 → 313 unit test cases, 22 → 26 golden screens, 34 → 43 CTest tests. Benchmark (60 s, Release): **mean 6.1 %** of the block (was 6.5 %), p99 8.7 %, worst 20.7 %, no audio‑thread allocations.
+
+**Scope swaps and additions**
+- **The Settings screen took over everything earlier tasks had left on the command line:** MIDI ports, clock out and offset (M4.2, M4.3) and the autosave interval (M4.5). Command‑line options now override the settings for one run and are never saved.
+- **Key bindings live in the settings file;** rebinding on screen ("press the key for A") went to the backlog.
+- **A high‑contrast palette** was added so the palette setting has a real choice; themes stay in M5.1.
+- **Live mode is not saved** with the project, and exports always play song mode.
+- **MIDI Continue starts from the top:** the sequencer cannot resume mid‑song yet.
+- **Added, not planned:** a crash test that really kills the app; a `--capture` option that records live output to compare with exports; `--recover` and `--crash-at-frame` for tests; app tests now use projects and settings folders in the build tree, never the user's own.
+
+**What surprised us**
+- **Live playback and export were not identical at first,** for two reasons: play did not clear effect memory, and the device's buffer size changed when commands took effect. Rendering in whole 256‑frame sub‑blocks and resetting everything on play fixed both, at the cost of up to 5.3 ms more latency for commands.
+- **The MIDI follower needed a real fit, not smoothing:** an averaged tempo lagged and overshot; a least‑squares line through the last 24 clocks followed tempo changes within a beat. An integral term made it worse and was taken out.
+- **This PC lost its audio device during M4,** so the real‑device capture is from M4.1 and the later checks used SDL's dummy driver, which keeps real‑time callback timing but plays nothing. That was enough for everything except listening.
+- **Committing with `git add -A` picked up a file the user had just added** (the glyph font). Nothing was lost, and it led to the glyph review, but commits now check the file list first.
+
+**Backlog review**
+- **Promoted:** none.
+- **Moved to M5:** text entry for names (was "M4, with Settings"); the instrument table (tagged M4 since the M3 review, not built); on‑screen key rebinding and a backup browser added for M5.
+- **Added, parked post‑v1:** resuming mid‑song on MIDI Continue (Song Position Pointer); "change now / at the next phrase" options for live mode; MIDI file export.
+
+**Open items (for the user)**
+1. **MIDI clock with a DAW, 10 minutes each way** (the open exit criterion). Install loopMIDI, choose its port as MIDI OUT on the Settings screen and set the DAW to follow; then choose it as MIDI IN with the DAW sending clock.
+2. **A MIDI instrument on a real synth or the Windows GS synth:** notes, program, bend and `0M`.
+3. **Settings with real devices:** switch sound cards and buffers, try the face layouts with your pads, and the window scales on your display.
+4. **Play with live mode on the controller:** queue chains and rows while the song runs.
+5. Earlier items still stand: open the exported stems in a DAW, a song made by hand with the controller, a soak on the real audio device, and a laptop benchmark.
+
 ---
 
 ## 9. Questions settled before M0
