@@ -65,7 +65,20 @@ FetchContent_Declare(rtmidi
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SOURCE_SUBDIR do-not-build) # no CMakeLists there: download only, its own build is not used
 FetchContent_MakeAvailable(rtmidi)
-add_library(tracker_rtmidi STATIC "${rtmidi_SOURCE_DIR}/RtMidi.cpp")
+# One fix to RtMidi 6.0.0, applied to a copy in the build tree (the download stays as fetched):
+# getCoreMidiClientSingleton() is declared throw() but throws RtMidiError when CoreMIDI cannot
+# create a client (error -304 on headless macOS), which calls std::terminate before any caller
+# can catch it. Without throw() the error reaches our handlers and the app runs on without MIDI.
+set(_rtmidi_throw "getCoreMidiClientSingleton(const std::string& clientName) throw()")
+file(READ "${rtmidi_SOURCE_DIR}/RtMidi.cpp" _rtmidi_source)
+string(REPLACE "${_rtmidi_throw}" "getCoreMidiClientSingleton(const std::string& clientName)" _rtmidi_patched "${_rtmidi_source}")
+string(FIND "${_rtmidi_patched}" "${_rtmidi_throw}" _rtmidi_left)
+if(_rtmidi_patched STREQUAL _rtmidi_source OR NOT _rtmidi_left EQUAL -1)
+    message(FATAL_ERROR "RtMidi.cpp no longer matches the CoreMIDI client patch: check it against the new version")
+endif()
+file(WRITE "${CMAKE_BINARY_DIR}/rtmidi-patched/RtMidi.cpp.new" "${_rtmidi_patched}")
+configure_file("${CMAKE_BINARY_DIR}/rtmidi-patched/RtMidi.cpp.new" "${CMAKE_BINARY_DIR}/rtmidi-patched/RtMidi.cpp" COPYONLY)
+add_library(tracker_rtmidi STATIC "${CMAKE_BINARY_DIR}/rtmidi-patched/RtMidi.cpp")
 target_include_directories(tracker_rtmidi SYSTEM PUBLIC "${rtmidi_SOURCE_DIR}")
 if(WIN32)
     target_compile_definitions(tracker_rtmidi PRIVATE __WINDOWS_MM__)

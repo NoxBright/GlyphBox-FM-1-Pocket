@@ -58,9 +58,11 @@ public:
     ui::StoreResult apply(const ui::Settings& next) override;
 
     void refreshDevices() override;
-    std::vector<std::string> audioOutputs() const override { return audioOutputs_; }
-    std::vector<std::string> midiOutputs() const override { return midiOutputs_; }
-    std::vector<std::string> midiInputs() const override { return midiInputs_; }
+    // Asked for only when the Settings screen shows them: listing MIDI ports starts the system's
+    // MIDI service, which a run that never uses MIDI should not need (or fail on).
+    std::vector<std::string> audioOutputs() const override { return lists().audio; }
+    std::vector<std::string> midiOutputs() const override { return lists().midiOut; }
+    std::vector<std::string> midiInputs() const override { return lists().midiIn; }
     ui::AudioInUse audioInUse() const override { return hooks_.audioInUse ? hooks_.audioInUse() : ui::AudioInUse{}; }
     bool midiOutOpen() const override { return hooks_.midi != nullptr && hooks_.midi->midiOutOpen(); }
     bool midiInOpen() const override { return hooks_.midi != nullptr && hooks_.midi->clockInOpen(); }
@@ -77,9 +79,14 @@ private:
     ui::Settings file_;
     ui::Settings session_;
     Hooks hooks_;
-    std::vector<std::string> audioOutputs_;
-    std::vector<std::string> midiOutputs_;
-    std::vector<std::string> midiInputs_;
+    struct DeviceLists {
+        bool known = false;
+        std::vector<std::string> audio;
+        std::vector<std::string> midiOut;
+        std::vector<std::string> midiIn;
+    };
+    const DeviceLists& lists() const; // fetched on first use
+    mutable DeviceLists lists_;
 };
 
 } // namespace tracker::app

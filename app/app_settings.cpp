@@ -100,9 +100,18 @@ AppSettings::AppSettings(fs::path path, ui::Settings file, ui::Settings session,
 
 void AppSettings::refreshDevices()
 {
-    audioOutputs_ = hooks_.reopenAudio ? platform::audioOutputNames() : std::vector<std::string>{};
-    midiOutputs_ = platform::midiOutputNames();
-    midiInputs_ = platform::midiInputNames();
+    lists_.audio = hooks_.reopenAudio ? platform::audioOutputNames() : std::vector<std::string>{};
+    lists_.midiOut = platform::midiOutputNames();
+    lists_.midiIn = platform::midiInputNames();
+    lists_.known = true;
+}
+
+const AppSettings::DeviceLists& AppSettings::lists() const
+{
+    if (!lists_.known) {
+        const_cast<AppSettings*>(this)->refreshDevices();
+    }
+    return lists_;
 }
 
 void AppSettings::updateLatency()
@@ -179,7 +188,7 @@ void AppSettings::start(std::vector<std::string>& log)
     if (hooks_.palette != nullptr) {
         *hooks_.palette = ui::builtInPalette(session_.palette);
     }
-    refreshDevices();
+    // Device lists wait until the Settings screen asks for them.
 }
 
 ui::StoreResult AppSettings::apply(const ui::Settings& next)
