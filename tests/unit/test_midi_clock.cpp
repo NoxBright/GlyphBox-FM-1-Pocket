@@ -148,7 +148,7 @@ struct Master {
     double period;     // samples per tick
     double next;       // frame of the next tick
     std::int64_t index = -1;
-    std::vector<std::uint64_t> ticks;
+    std::vector<std::uint64_t> ticks{}; // a default: Clang warns about aggregates that leave a field out
 };
 
 struct FollowResult {
