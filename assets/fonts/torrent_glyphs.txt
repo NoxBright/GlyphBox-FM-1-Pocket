@@ -1,4 +1,4 @@
-## Torrent Glyphs: every glyph in "Torrent Glyphs.ttf" (version 1.1, restructured 2026-11-21).
+## Torrent Glyphs: every glyph in "Torrent Glyphs.ttf" (version 1.2, 2026-11-21; restructured in 1.1).
 ## The TTF is the source; the app never loads it. Glyphs sit in Unicode's Private Use Area,
 ## in rows of 16 by group; each glyph carries its NAME in the font too.
 ## Format: <codepoint> <NAME> <was> <note>. <was> is the keyboard character it sat on in
@@ -8,6 +8,8 @@
 ## everything else is 5 px tall in rows 1-5, like Torrent's letters.
 ## Removed in 1.1: the unnamed glyphs, loading animations 2 and 3, test patterns P Q R Y Z, and
 ## lowercase c (a copy of l).
+## Added in 1.2 (<was> "1.2"): pause, file, clock, metronome, mobile signal, theme, box select,
+## Windows, sine wave, MIDI; rewind and fast forward redrawn (they replace skip back/forward).
 
 ## Dither ramp, densest to sparsest (pixels lit: 35 19 17 15 13 12 12 10 8 6 5 2 1; 5 and 6 have the same ink)
 E000  DITHER_0               "
@@ -29,8 +31,9 @@ E010  PLAYHEAD               /  play position marker
 E011  PLAY                   G
 E012  STOP                   F
 E013  RECORD                 E
-E014  SKIP_BACK              I
-E015  SKIP_FORWARD           H
+E014  REWIND                 1.2  redrawn in 1.2 (was SKIP_BACK, I)
+E015  FAST_FORWARD           1.2  redrawn in 1.2 (was SKIP_FORWARD, H)
+E016  PAUSE                  1.2
 E018  ARROW_UP               A
 E019  ARROW_DOWN             B
 E01A  ARROW_LEFT             C
@@ -58,6 +61,11 @@ E037  STAR                   8  big star / asterisk
 E038  INFINITY               e
 E039  HOURGLASS              T  still (not animated)
 E03A  WIFI                   V
+E03B  FILE                   1.2  pairs with FOLDER on the File screen
+E03C  CLOCK                  1.2
+E03D  METRONOME              1.2
+E03E  MOBILE_SIGNAL          1.2
+E03F  THEME                  1.2  a glint: themes / palette
 
 ## States
 E040  CHAIN_LOCKED           K
@@ -90,3 +98,11 @@ E074  FAVOURITE_5            N
 E075  FAVOURITE_6            O
 E076  FAVOURITE_7            S
 E077  FAVOURITE_8            X
+
+## Interface, continued
+E080  BOX_SELECT             1.2  dotted selection box
+E081  WINDOWS                1.2  the Windows logo (four panes)
+
+## Sound
+E090  SINE_WAVE              1.2
+E091  MIDI                   1.2  MIDI connector
