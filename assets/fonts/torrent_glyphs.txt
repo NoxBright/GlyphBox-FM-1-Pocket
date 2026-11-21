@@ -1,4 +1,4 @@
-## Torrent Glyphs: every glyph in "Torrent Glyphs.ttf" (version 1.3, 2026-11-21; restructured in 1.1).
+## Torrent Glyphs: every glyph in "Torrent Glyphs.ttf" (version 1.4, 2026-11-21; restructured in 1.1).
 ## The TTF is the source; the app never loads it. Glyphs sit in Unicode's Private Use Area,
 ## in rows of 16 by group; each glyph carries its NAME in the font too.
 ## Format: <codepoint> <NAME> <was> <note>. <was> is the keyboard character it sat on in
@@ -11,6 +11,7 @@
 ## Added in 1.2 (<was> "1.2"): pause, file, clock, metronome, mobile signal, theme, box select,
 ## Windows, sine wave, MIDI; rewind and fast forward redrawn (they replace skip back/forward).
 ## Added in 1.3: skip forward (arrow to a bar); mobile signal redrawn.
+## Removed in 1.4: the checkered border pieces (E060-E062), not part of the app's look.
 
 ## Dither ramp, densest to sparsest (pixels lit: 35 19 17 15 13 12 12 10 8 6 5 2 1; 5 and 6 have the same ink)
 E000  DITHER_0               "
@@ -85,11 +86,6 @@ E054  LOADING_5              _
 E055  LOADING_6              `
 E056  LOADING_7              a
 E057  LOADING_8              b
-
-## Checkered border pieces (5x5 like the icons: they do not join up when tiled)
-E060  BORDER_CHECKER_H       m  horizontal
-E061  BORDER_CHECKER_V       n  vertical
-E062  BORDER_CHECKER_CORNER  o  top-right corner
 
 ## Favourites with no meaning yet
 E070  FAVOURITE_1            j
