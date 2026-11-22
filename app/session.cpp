@@ -140,7 +140,7 @@ bool readInfo(const fs::path& file, AutosaveInfo& out)
 ProjectSession::ProjectSession(engine::Document& doc, engine::SampleLibrary& library, fs::path root, int sampleRate,
                                fs::path samplesFolder)
     : doc_(doc), library_(library), root_(std::move(root)), sampleRate_(sampleRate),
-      samplesFolder_(std::move(samplesFolder)), clean_(std::make_unique<Song>())
+      clean_(std::make_unique<Song>()), samplesFolder_(std::move(samplesFolder))
 {
     markClean();
     autosavedEdits_ = cleanEdits_;
