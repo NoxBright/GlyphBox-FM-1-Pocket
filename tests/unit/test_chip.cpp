@@ -15,6 +15,7 @@
 
 #include <doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -308,4 +309,39 @@ TEST_CASE("chip voices allocate nothing on the audio thread")
         }
     }
     CHECK(rt::allocationsInRealtime() == before);
+}
+
+TEST_CASE("envelope: after an attack, decay 00 reaches a lower sustain in 5 ms, not in one sample (review fix)")
+{
+    EnvelopeParams p;
+    p.attack = 0x10; // about 39 ms
+    p.decay = 0;
+    p.sustain = 0x80;
+    Envelope e;
+    e.start(p, 48000);
+    const float sustain = 128.0f / 255.0f;
+    float prev = e.next();
+    float largestDrop = 0.0f;
+    int peakAt = -1;
+    int sustainAt = -1;
+    for (int i = 1; i < 48000 && sustainAt < 0; ++i) {
+        const float v = e.next();
+        largestDrop = std::max(largestDrop, prev - v);
+        if (peakAt < 0 && v >= 1.0f) {
+            peakAt = i;
+        }
+        if (peakAt >= 0 && v <= sustain) {
+            sustainAt = i;
+        }
+        prev = v;
+    }
+    REQUIRE(peakAt > 0);
+    REQUIRE(sustainAt > peakAt);
+    CHECK(largestDrop < 0.003f);                           // was a 0.5 jump in one sample
+    CHECK(sustainAt - peakAt == doctest::Approx(240).epsilon(0.02)); // 5 ms at 48 kHz
+
+    // Without an attack the note still starts straight at the sustain level.
+    p.attack = 0;
+    e.start(p, 48000);
+    CHECK(e.next() == doctest::Approx(sustain));
 }

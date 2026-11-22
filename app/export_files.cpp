@@ -128,10 +128,8 @@ ExportFilesResult exportToFolder(const engine::model::Song& song, const engine::
         result.error = "cannot create " + folder.string() + ": " + ec.message();
         return result;
     }
-    // An earlier export's files go first: a stem silent this time must not linger.
-    for (int s = 0; s < kStreams; ++s) {
-        fs::remove(folder / exportFileName(s), ec);
-    }
+    // An earlier export's files stay until this one has succeeded (see below), so a cancelled
+    // or failed export never costs the last good one.
     FileSink sink(folder, options.stems, sampleRate);
     if (!sink.ok()) {
         result.error = sink.error();
@@ -151,6 +149,13 @@ ExportFilesResult exportToFolder(const engine::model::Song& song, const engine::
         result.error = sink.error();
     } else {
         result.ok = true;
+        // Done: the new files replaced the old ones; an old stem this export did not write (silent
+        // this time, or stems off) must not linger beside them.
+        for (int s = 0; s < kStreams; ++s) {
+            if (!keep[static_cast<std::size_t>(s)]) {
+                fs::remove(folder / exportFileName(s), ec);
+            }
+        }
     }
     return result;
 }

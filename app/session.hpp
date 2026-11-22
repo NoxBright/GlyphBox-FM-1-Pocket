@@ -57,7 +57,9 @@ public:
     ui::StoreResult newProject() override;
 
     bool exists(int slot) const override;
-    bool modified() const override { return doc_.editsMade() != cleanEdits_; }
+    // The song differs from the one last saved, loaded or started (undoing back to it is not a change),
+    // or it is recovered work that has not been saved yet.
+    bool modified() const override;
     int currentSlot() const override { return slot_; }
 
     std::string samplesFolder() const override;
@@ -106,7 +108,7 @@ private:
     };
     std::shared_ptr<const engine::SampleData> resolve(const std::string& name);
     bool decodeInto(const std::string& name, const std::filesystem::path& file, std::string& error);
-    void markClean() noexcept { cleanEdits_ = doc_.editsMade(); }
+    void markClean();
     void scanRecovery();
     void removeOwnAutosave();
     void backup(int slot, const std::vector<std::uint8_t>& bytes);
@@ -119,7 +121,11 @@ private:
     std::filesystem::path root_;
     int sampleRate_;
     int slot_ = -1;
-    std::uint64_t cleanEdits_ = 0;
+    std::uint64_t cleanEdits_ = 0;              // editsMade() when the song was last clean
+    std::unique_ptr<engine::model::Song> clean_; // the song as last saved, loaded or started
+    bool forceModified_ = false;                 // recovered work: unsaved until saved
+    mutable std::uint64_t checkedEdits_ = 0;     // editsMade() when modifiedCache_ was worked out
+    mutable bool modifiedCache_ = false;
     std::vector<std::string> warnings_;
     std::filesystem::path samplesFolder_;
     std::map<std::string, Cached> cache_;

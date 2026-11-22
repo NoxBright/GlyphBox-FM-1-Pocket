@@ -22,6 +22,7 @@ void SampleVoice::start(const SampleData* data, const SampleParams& p, std::uint
     }
     loopStart_ = std::clamp(pointToFrame(p.loopStart, data->frames), start_, end_ - 1);
     looping_ = p.loop == LoopMode::Forward;
+    wrapped_ = false;
     reverse_ = p.reverse;
     normGain_ = p.normalise && data->peak > 0.0f ? 1.0f / data->peak : 1.0f;
     sliced_ = p.slices >= 2;
@@ -102,17 +103,24 @@ void SampleVoice::setGain(float gain) noexcept
 
 // Source frame `index`, mapped into the playable region: past the end it wraps
 // into the loop (when looping) or holds the last frame; before the start it
-// holds the first. Only the interpolation's neighbours ever fall outside.
+// holds the first. Once the loop has come round, what lies before the loop
+// start is the loop's end, so neighbours there wrap backwards too: the
+// interpolation never reaches into the attack before the loop.
+// Only the interpolation's neighbours ever fall outside.
 float SampleVoice::frame(std::int64_t index, int channel) const noexcept
 {
     const auto end = static_cast<std::int64_t>(end_);
+    const auto loopStart = static_cast<std::int64_t>(loopStart_);
     if (index >= end) {
         if (looping_) {
-            const auto len = static_cast<std::int64_t>(end_ - loopStart_);
-            index = static_cast<std::int64_t>(loopStart_) + (index - end) % len;
+            const auto len = end - loopStart;
+            index = loopStart + (index - end) % len;
         } else {
             index = end - 1;
         }
+    } else if (wrapped_ && index < loopStart) {
+        const auto len = end - loopStart;
+        index = end - 1 - (loopStart - 1 - index) % len;
     } else if (index < static_cast<std::int64_t>(start_)) {
         index = static_cast<std::int64_t>(start_);
     }
@@ -138,7 +146,10 @@ void SampleVoice::interpolateSinc(std::int64_t i0, double t, float (&lr)[2]) con
     }
     const std::int64_t first = i0 - (K::kHalf - 1);
     const int channels = data_->channels;
-    const bool inside = !reverse_ && first >= static_cast<std::int64_t>(start_) && first + K::kTaps <= static_cast<std::int64_t>(end_);
+    // The direct path reads the sample as stored: only where every tap is a frame of the region as played
+    // (after the loop has come round, frames before the loop start belong to the loop's end instead).
+    const auto lowest = static_cast<std::int64_t>(wrapped_ ? loopStart_ : start_);
+    const bool inside = !reverse_ && first >= lowest && first + K::kTaps <= static_cast<std::int64_t>(end_);
     for (int c = 0; c < channels; ++c) {
         float acc = 0.0f;
         if (inside) {
@@ -172,6 +183,7 @@ void SampleVoice::render(float* out, int frames) noexcept
                 return;
             }
             position_ = static_cast<double>(loopStart_) + std::fmod(position_ - end, loopLength);
+            wrapped_ = true;
         }
 
         const double whole = std::floor(position_);

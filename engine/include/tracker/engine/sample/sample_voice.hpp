@@ -87,6 +87,7 @@ private:
     std::uint32_t start_ = 0; // region, in source frames: [start_, end_)
     std::uint32_t end_ = 0;
     std::uint32_t loopStart_ = 0;
+    bool wrapped_ = false;    // the loop has come round at least once: frames before loopStart_ are the loop's end
     float gain_ = 1.0f;
     float gainTarget_ = 1.0f;
     float gainStep_ = 0.0f;   // per frame while gliding

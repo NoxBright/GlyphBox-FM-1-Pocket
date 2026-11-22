@@ -12,6 +12,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <fstream>
 #include <sstream>
@@ -139,7 +140,7 @@ bool readInfo(const fs::path& file, AutosaveInfo& out)
 ProjectSession::ProjectSession(engine::Document& doc, engine::SampleLibrary& library, fs::path root, int sampleRate,
                                fs::path samplesFolder)
     : doc_(doc), library_(library), root_(std::move(root)), sampleRate_(sampleRate),
-      samplesFolder_(std::move(samplesFolder))
+      samplesFolder_(std::move(samplesFolder)), clean_(std::make_unique<Song>())
 {
     markClean();
     autosavedEdits_ = cleanEdits_;
@@ -151,6 +152,32 @@ ProjectSession::ProjectSession(engine::Document& doc, engine::SampleLibrary& lib
 }
 
 ProjectSession::~ProjectSession() { waitForExport(); }
+
+void ProjectSession::markClean()
+{
+    cleanEdits_ = doc_.editsMade();
+    *clean_ = doc_.song();
+    forceModified_ = false;
+    checkedEdits_ = cleanEdits_;
+    modifiedCache_ = false;
+}
+
+// Comparing the whole song (under 1 MB) only after an edit keeps this cheap enough for every frame.
+bool ProjectSession::modified() const
+{
+    if (forceModified_) {
+        return true;
+    }
+    const std::uint64_t edits = doc_.editsMade();
+    if (edits == cleanEdits_) {
+        return false;
+    }
+    if (edits != checkedEdits_) {
+        modifiedCache_ = std::memcmp(&doc_.song(), clean_.get(), sizeof(Song)) != 0;
+        checkedEdits_ = edits;
+    }
+    return modifiedCache_;
+}
 
 void ProjectSession::waitForExport()
 {
@@ -504,7 +531,8 @@ ui::StoreResult ProjectSession::recover()
     slot_ = validSlot(info.slot) ? info.slot : -1;
     sync();
     // Still unsaved, and it stays in its folder, which this run now autosaves into.
-    cleanEdits_ = doc_.editsMade() - 1;
+    markClean();
+    forceModified_ = true;
     std::error_code ec;
     fs::remove_all(autosaveDir_, ec);
     autosaveDir_ = recoveryDir_;

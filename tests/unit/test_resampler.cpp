@@ -9,6 +9,7 @@
 
 #include <doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -220,4 +221,29 @@ TEST_CASE("sinc: eight voices fit easily in real time")
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     MESSAGE("8 sinc voices, 1 s of audio: " << seconds * 1000.0 << " ms");
     CHECK(seconds < 1.0); // faster than real time even in an unoptimised Debug build
+}
+
+TEST_CASE("a loop never reaches back into the audio before it, once it has come round (review fix)")
+{
+    // Frames 0-999 are loud (an attack); the loop, frames 1000-1999, is silent. After the first pass
+    // every frame played is silent, so the output must be too, with either interpolation.
+    std::vector<float> mono(2000, 0.0f);
+    std::fill(mono.begin(), mono.begin() + 1000, 1.0f);
+    const auto s = makeSample(mono, 1, 44100, "attack+loop");
+    for (Resampler r : {Resampler::Cubic, Resampler::Sinc}) {
+        CAPTURE(static_cast<int>(r));
+        SampleParams p = params(r);
+        p.loop = LoopMode::Forward;
+        p.loopStart = 0x8000; // frame 1000
+        std::vector<float> out(48000 * 2, 0.0f);
+        SampleVoice v;
+        v.start(s.get(), p, p.rootNote, 1.0f, 48000);
+        v.render(out.data(), 48000);
+        // The first pass takes 2000 / 44100 s = 2177 output frames; leave room for the kernel.
+        float loudest = 0.0f;
+        for (std::size_t i = 2 * 2300; i < out.size(); ++i) {
+            loudest = std::max(loudest, std::fabs(out[i]));
+        }
+        CHECK(loudest < 1.0e-6f); // before the fix the attack leaked in at every wrap
+    }
 }

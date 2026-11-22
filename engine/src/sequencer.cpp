@@ -519,9 +519,11 @@ bool Sequencer::tickTable(const Song& song, Track& t, StepEvent& e) noexcept
         any = true;
         break;
     case kCmdTable:
-        applyCommand(t, e, ts.cmd, ts.cmdValue); // switch tables: its row 0 plays next tick
-        t.tableFresh = false;
-        t.tableRow = kTableSteps - 1;
+        if (ts.cmdValue < kTableCount) {
+            applyCommand(t, e, ts.cmd, ts.cmdValue); // switch tables: its row 0 plays next tick
+            t.tableFresh = false;
+            t.tableRow = kTableSteps - 1;
+        } // no such table: the running one carries on undisturbed
         break;
     default: applyCommand(t, e, ts.cmd, ts.cmdValue); break;
     }

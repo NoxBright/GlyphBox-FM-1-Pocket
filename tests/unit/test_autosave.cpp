@@ -325,3 +325,24 @@ TEST_CASE("recovery prompt: RECOVER is there only with unsaved work; A opens it,
     CHECK(r.screen.message() == "UNSAVED WORK DISCARDED");
     CHECK(r.screen.field() == ui::ProjectScreen::Export);
 }
+
+TEST_CASE("undo back to the saved song clears UNSAVED; redo sets it again (review fix)")
+{
+    TempDir dir;
+    RunRig run(dir.path);
+    CHECK_FALSE(run.session->modified());
+    run.tempo(150);
+    CHECK(run.session->modified());
+    REQUIRE(run.doc.undo());
+    CHECK_FALSE(run.session->modified()); // before the fix: still unsaved
+    REQUIRE(run.doc.redo());
+    CHECK(run.session->modified());
+
+    REQUIRE(run.session->save(2).ok);
+    CHECK_FALSE(run.session->modified());
+    run.tempo(160);
+    REQUIRE(run.doc.undo());
+    CHECK_FALSE(run.session->modified()); // back at what slot 02 holds
+    REQUIRE(run.doc.undo());
+    CHECK(run.session->modified()); // further back than the save: a change from it
+}

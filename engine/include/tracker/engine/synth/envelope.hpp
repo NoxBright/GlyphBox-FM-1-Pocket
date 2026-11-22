@@ -19,15 +19,18 @@ namespace tracker::engine {
 
 class Envelope {
 public:
+    static constexpr float kDeclickSeconds = 0.005f; // the shortest audible step: an instant change takes this long
+
     void start(const EnvelopeParams& p, int rate) noexcept
     {
         const float r = static_cast<float>(std::max(1, rate));
         sustain_ = p.sustain == 0xFF ? 1.0f : static_cast<float>(p.sustain) / 255.0f;
         attackStep_ = p.attack == 0 ? 0.0f : 1.0f / std::max(1.0f, static_cast<float>(envelopeSeconds(p.attack)) * r);
-        // Decay covers the distance from full to the sustain level in its time.
-        decayStep_ = p.decay == 0 || sustain_ >= 1.0f
-                         ? 0.0f
-                         : (1.0f - sustain_) / std::max(1.0f, static_cast<float>(envelopeSeconds(p.decay)) * r);
+        // Decay covers the distance from full to the sustain level in its time. Decay 00 is instant,
+        // but after an attack an instant drop to a lower sustain would click: it takes the 5 ms
+        // de-click time instead. (Without an attack the note simply starts at the sustain level.)
+        const float decaySeconds = p.decay != 0 ? static_cast<float>(envelopeSeconds(p.decay)) : p.attack != 0 ? kDeclickSeconds : 0.0f;
+        decayStep_ = decaySeconds <= 0.0f || sustain_ >= 1.0f ? 0.0f : (1.0f - sustain_) / std::max(1.0f, decaySeconds * r);
         releaseStep_ = p.release == 0 ? 0.0f : 1.0f / std::max(1.0f, static_cast<float>(envelopeSeconds(p.release)) * r);
         stage_ = p.attack != 0 ? Stage::Attack : decayStep_ > 0.0f ? Stage::Decay : Stage::Sustain;
         level_ = p.attack == 0 ? 1.0f : 0.0f;

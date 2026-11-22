@@ -519,3 +519,15 @@ TEST_CASE("table preview plays one note with the table and reports the row")
     CHECK(noteOns == 1);
     CHECK_FALSE(seq.position(0).playing);
 }
+
+TEST_CASE("a 0Z with no such table, inside a table, leaves the running table alone (review fix)")
+{
+    auto s = song();
+    row(*s, 3, 0, 0);
+    row(*s, 3, 1, 12, kCmdTable, 0xFF); // table FF does not exist
+    row(*s, 3, 2, 7, kCmdHop, 0x00);
+    set(*s, 0, step(48, kCmdTable, 0x03));
+    const auto ev = run(*s, 9);
+    // Before the fix the bad 0Z threw the table to its last row, so row 2 (+7) never played.
+    CHECK(pitchPerTick(ev, 9) == V{0, 192, 112, 0, 192, 112, 0, 192, 112});
+}

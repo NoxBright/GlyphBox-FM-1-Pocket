@@ -295,3 +295,25 @@ TEST_CASE("the session exports in the background into exports/; an empty song ro
     CHECK(fs::exists(dir.path / "exports" / "new" / "track-5.wav"));
     CHECK_FALSE(fs::exists(dir.path / "exports" / "new" / "track-6.wav"));
 }
+
+TEST_CASE("a cancelled export leaves the last good one in place (review fix)")
+{
+    TempDir dir;
+    const auto song = test::rackDemoSong();
+    std::string error;
+    const std::vector<std::uint8_t> old{1, 2, 3};
+    REQUIRE(platform::writeFileAtomic(dir.path / "mix.wav", old, error));
+    REQUIRE(platform::writeFileAtomic(dir.path / "track-1.wav", old, error));
+    ExportOptions o;
+    o.stems = true;
+    std::atomic<bool> cancel{true}; // cancelled at once
+    const app::ExportFilesResult r = app::exportToFolder(*song, kitSamplesFor(*song, kRate), kRate, dir.path, o, nullptr, &cancel);
+    CHECK_FALSE(r.ok);
+    CHECK(r.error == "cancelled");
+    std::vector<std::uint8_t> bytes;
+    REQUIRE(platform::readFile(dir.path / "mix.wav", bytes, error)); // before the fix: deleted first
+    CHECK(bytes == old);
+    REQUIRE(platform::readFile(dir.path / "track-1.wav", bytes, error));
+    CHECK(bytes == old);
+    CHECK_FALSE(fs::exists(dir.path / "mix.wav.part"));
+}
