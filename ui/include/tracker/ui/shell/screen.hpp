@@ -42,6 +42,11 @@ public:
     // The shell moves to another screen: drop transient state (a selection).
     virtual void leave() {}
 
+    // Called once per frame before the frame's actions (M5.D3: key capture).
+    virtual void tick(ScreenContext& /*ctx*/) {}
+    // True while the screen takes raw keys (rebinding): the shell then routes no actions at all.
+    virtual bool capturingKeys() const { return false; }
+
     // The track the cursor is on (highlighted in the track monitor).
     virtual int currentTrack() const { return 0; }
 };

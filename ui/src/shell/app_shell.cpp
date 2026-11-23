@@ -164,6 +164,10 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
 {
     held_ = held;
     ctx.held = held;
+    active().tick(ctx);
+    if (active().capturingKeys()) {
+        return; // rebinding keys: the keys pressed are being captured, not acted on
+    }
     if (!isHeld(held, PadButton::A)) {
         valueRun_ = false; // releasing A closes a run of value changes
     }

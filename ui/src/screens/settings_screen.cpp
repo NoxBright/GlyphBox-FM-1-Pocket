@@ -161,6 +161,43 @@ void SettingsScreen::reset(ScreenContext& ctx)
     }
 }
 
+void SettingsScreen::tick(ScreenContext& ctx)
+{
+    if (capturing_ < 0 || ctx.settings == nullptr) {
+        return;
+    }
+    const std::string key = ctx.settings->takeKeyPress();
+    if (key.empty()) {
+        return;
+    }
+    if (key == "Escape") {
+        capturing_ = -1;
+        message_ = "KEYS UNCHANGED";
+        messageOk_ = true;
+        return;
+    }
+    for (int b = 0; b < capturing_; ++b) {
+        if (captured_[static_cast<std::size_t>(b)] == key) {
+            message_ = "ALREADY USED: PRESS ANOTHER KEY";
+            messageOk_ = false;
+            return;
+        }
+    }
+    captured_[static_cast<std::size_t>(capturing_)] = key;
+    message_.clear();
+    if (++capturing_ < kPadButtonCount) {
+        return;
+    }
+    capturing_ = -1;
+    Settings next = ctx.settings->settings();
+    next.keys = captured_;
+    apply(ctx, next);
+    if (message_.empty()) {
+        message_ = "KEYS SAVED";
+        messageOk_ = true;
+    }
+}
+
 void SettingsScreen::handle(const Action& a, ScreenContext& ctx)
 {
     if (ctx.settings == nullptr) {
@@ -195,6 +232,14 @@ void SettingsScreen::handle(const Action& a, ScreenContext& ctx)
         break;
     }
     case ActionType::Confirm:
+        if (field_ == Keys) {
+            // Rebinding (M5.D3): ask for each pad button's key in turn.
+            ctx.settings->takeKeyPress(); // forget the key that pressed A
+            captured_ = {};
+            capturing_ = 0;
+            message_.clear();
+            break;
+        }
         if (drafting_ == field_) {
             drafting_ = -1;
             apply(ctx, draft_);
@@ -309,7 +354,14 @@ void SettingsScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);
     std::string decode;
     Colour decodeColour = Colour::Text;
-    if (drafting_ == field_) {
+    if (capturing_ >= 0) {
+        std::string button(padButtonKey(static_cast<PadButton>(capturing_)));
+        for (char& c : button) {
+            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        }
+        decode = message_.empty() ? "PRESS THE KEY FOR " + button + " (ESC: CANCEL)" : message_;
+        decodeColour = message_.empty() ? Colour::Accent2 : Colour::Warn;
+    } else if (drafting_ == field_) {
         decode = field_ == Output || field_ == Buffer ? "A: RESTART AUDIO WITH THIS" : "A: OPEN THIS PORT";
         decodeColour = Colour::Accent2;
     } else if (!message_.empty()) {
@@ -333,7 +385,7 @@ void SettingsScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         case Offset: decode = "+: MIDI LATER. -: MIDI EARLIER"; break;
         case Face: decode = "XBOX: A AT THE BOTTOM. NINTENDO: RIGHT"; break;
         case Stick: decode = "THE LEFT STICK MOVES LIKE THE D-PAD"; break;
-        case Keys: decode = "EDIT KEYS IN SETTINGS.TXT. B+A: DEFAULT"; break;
+        case Keys: decode = "A: CHOOSE EACH KEY. B+A: DEFAULT"; break;
         case Scale: decode = "AUTO: THE LARGEST THAT FITS"; break;
         case Display: decode = "F11 OR ALT+ENTER SWITCH IT TOO"; break;
         case Colours: decode = "MORE THEMES COME LATER"; break;

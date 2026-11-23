@@ -39,6 +39,7 @@ public:
         std::function<bool(const platform::AudioConfig&, std::string&)> reopenAudio; // closes and reopens the device
         std::function<ui::AudioInUse()> audioInUse;
         std::function<bool(const platform::InputConfig&, std::string&)> reopenInput;
+        std::function<std::string()> takeKeyPress; // the last key pressed (rebinding, M5.D3)
         platform::Window* window = nullptr;
         ui::Palette* palette = nullptr;
         ProjectSession* session = nullptr;
@@ -69,6 +70,7 @@ public:
     int maxScale() const override { return hooks_.window ? hooks_.window->maxScale() : 1; }
     int currentScale() const override { return hooks_.window ? hooks_.window->pixelScale() : 1; }
     std::string settingsPath() const override { return path_.string(); }
+    std::string takeKeyPress() override { return hooks_.takeKeyPress ? hooks_.takeKeyPress() : std::string(); }
 
 private:
     bool openMidiOut(const ui::Settings& s, std::string& message);

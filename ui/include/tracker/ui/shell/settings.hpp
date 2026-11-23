@@ -82,6 +82,8 @@ public:
     virtual int maxScale() const { return 1; }
     virtual int currentScale() const { return 1; }
     virtual std::string settingsPath() const { return {}; }
+    // The keyboard key pressed since the last call (SDL scancode name), or "" (M5.D3).
+    virtual std::string takeKeyPress() { return {}; }
 };
 
 } // namespace tracker::ui

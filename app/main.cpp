@@ -551,6 +551,7 @@ int main(int argc, char** argv)
             input = std::move(next);
             return true;
         };
+        hooks.takeKeyPress = [&] { return input ? input->takeKeyPress() : std::string(); };
     }
     hooks.window = window.get();
     hooks.palette = &palette;

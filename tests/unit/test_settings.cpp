@@ -187,6 +187,16 @@ struct FakeHost : SettingsHost {
     std::vector<std::string> midiOutputs() const override { return {"loopMIDI Port"}; }
     std::vector<std::string> midiInputs() const override { return {"loopMIDI Port"}; }
     int maxScale() const override { return 4; }
+    std::vector<std::string> keyPresses; // what takeKeyPress() hands out, oldest first
+    std::string takeKeyPress() override
+    {
+        if (keyPresses.empty()) {
+            return {};
+        }
+        std::string k = keyPresses.front();
+        keyPresses.erase(keyPresses.begin());
+        return k;
+    }
 };
 
 struct NoTransport : Transport {
@@ -248,6 +258,44 @@ TEST_CASE("settings screen: most settings apply at once; B + A restores the defa
     r.to(SettingsScreen::Face);
     r.act(ActionType::ValueChange, Direction::Right);
     CHECK(r.host.s.face == FaceSetting::Xbox);
+}
+
+TEST_CASE("settings screen: A on KEYS asks for each button's key in turn; Escape cancels (M5.D3)")
+{
+    ScreenRig r;
+    r.to(SettingsScreen::Keys);
+    r.host.keyPresses = {"X"}; // the key that pressed A: forgotten
+    r.act(ActionType::Confirm);
+    REQUIRE(r.screen.capturing() == 0);
+    CHECK(r.screen.capturingKeys());
+    const std::vector<std::string> keys = {"W", "S", "A", "D", "K", "J", "Q", "E", "U", "I"};
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        r.host.keyPresses = {keys[i]};
+        if (i == 2) {
+            r.host.keyPresses = {"W", "A"}; // W is taken (Up): refused, then A
+        }
+        r.screen.tick(r.ctx);
+        if (i == 2) {
+            CHECK(r.screen.capturing() == 2); // still asking for Left
+            CHECK(r.screen.message() == "ALREADY USED: PRESS ANOTHER KEY");
+            r.screen.tick(r.ctx);
+        }
+    }
+    CHECK(r.screen.capturing() == -1);
+    CHECK(r.host.applies == 1);
+    CHECK(r.host.s.keys[static_cast<std::size_t>(PadButton::Up)] == "W");
+    CHECK(r.host.s.keys[static_cast<std::size_t>(PadButton::A)] == "K");
+    CHECK(r.host.s.keys[static_cast<std::size_t>(PadButton::R)] == "I");
+
+    // Escape halfway: nothing changes.
+    r.act(ActionType::Confirm);
+    r.host.keyPresses = {"Z"};
+    r.screen.tick(r.ctx);
+    r.host.keyPresses = {"Escape"};
+    r.screen.tick(r.ctx);
+    CHECK(r.screen.capturing() == -1);
+    CHECK(r.host.applies == 1);
+    CHECK(r.host.s.keys[static_cast<std::size_t>(PadButton::Up)] == "W");
 }
 
 TEST_CASE("settings screen: devices wait for A; moving away forgets; reaching them refreshes the lists")

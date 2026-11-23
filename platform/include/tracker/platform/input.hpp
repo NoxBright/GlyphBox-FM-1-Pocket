@@ -61,6 +61,10 @@ public:
     // gamepads and closes removed ones.
     PadBits poll();
 
+    // The key pressed since the last call, by SDL scancode name ("Z", "Left Shift"), bound or
+    // not; "" if none. For rebinding keys on the Settings screen (M5.D3).
+    std::string takeKeyPress();
+
     // Names of the connected gamepads (for status display / logs).
     std::vector<std::string> gamepadNames() const;
 
