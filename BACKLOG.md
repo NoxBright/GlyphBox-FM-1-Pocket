@@ -17,7 +17,6 @@ Format: **Idea** — why it's parked · *earliest sensible point*
 ## Sequencing
 - **Chasing FX/CMD state when starting mid‑song** — v1 resets racks on play for determinism · *post‑v1*
 - **More than 16 steps per phrase** · *needs a decision record*
-- **Instrument table** (every note of an instrument starts its table, LSDJ‑style) — tables start with `0Z` for now (decision 0020) · *M5*
 - **Resume mid‑song on MIDI Continue** (read Song Position Pointer, F2) — Continue starts from the top for now (decision 0034) · *post‑v1*
 - **Live mode: change now** instead of at the chain's end (changing at the next phrase is M5.Q6; decision 0036) · *post‑v1*
 

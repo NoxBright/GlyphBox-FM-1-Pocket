@@ -235,20 +235,50 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 ### M5 — v1.0
 *Goal: finished, shippable, pleasant.*
 
-The M5.Q tasks come first, before M5.1. They are the proposals from the quality comparison (three AI reviews, November 2026). The owner added them directly on 2026‑11‑23 instead of waiting for the comparison's pass rule. Each still needs a decision record where it changes behaviour, the file format or the frozen command table.
+**Quality comparison first.** Phases A–D come before M5.1, in order. They follow from the three independent AI reviews of November 2026: Gemini 4 Neon and MiMo‑V2.6‑Flash at `18f27aa`, GPT‑6.2 Sol at `aa3b461`. All three scored ours 8 or higher on every feature once the five bugs fixed in `471a18f` are counted, and nothing passed the comparison's pass rule. The owner put these tasks in the plan directly on 2026‑11‑23. Any task that changes behaviour, the file format or the frozen command table still needs a decision record. A phase ends when every one of its tasks is done or explicitly declined.
+
+**Phase A: check the open findings** (no behaviour changes)
 
 | ID | Task | Size |
 |---|---|---|
-| M5.Q1 | Sinc resampler: blend the two neighbouring cutoff levels, so that vibrato, slides and arpeggios on a bright sample don't switch the filter in one step (now a 6‑cent rise can drop a tone near the cutoff from 1.0 to 0.12). Add a test of pitch changing during a note | S |
-| M5.Q2 | Table rate: a table property for how fast it steps (default: one row per tick, as now), so modulation can run slower without copying rows (from LGPT; replaces the backlog's "groove‑paced tables") | S |
-| M5.Q3 | Groove normalise: an editor action that changes a groove's feel while keeping its cycle length, within whole ticks (from OpenMPT) | S |
-| M5.Q4 | Command chooser: pick a CMD from a list with a one‑line description of each, reachable with the controller; direct entry stays (from Trackerboy) | M |
-| M5.Q5 | Envelope sustain loop: optional repeating stages in the instrument envelope; plain ADSR stays the default (from OpenMPT; needs bytes in the instrument block) | M |
-| M5.Q6 | Live mode option: a playing track can change at its next phrase instead of at its chain's end; saved with the project (from LGPT; was a post‑v1 backlog idea, decision 0036) | S |
-| M5.Q7 | MIDI program‑change command, so a MIDI instrument can change program mid‑phrase, with note‑off ordering tested (from LGPT; adds to the frozen command table) | S |
-| M5.Q8 | Undo history: a read‑only screen listing the grouped edits, built from the existing undo groups (from Trackerboy) | M |
-| M5.Q9 | Export a chosen set of stems without changing the mix (from OpenMPT) | S |
-| M5.Q10 | Rebind keys on the Settings screen ("press the key for A"), ahead of the chord grammar (from LGPT; was the M5 backlog idea, decision 0038) | S |
+| M5.A1 | Check each unverified review finding against the code and its tests, and record it as a confirmed bug, by design, or wrong: EQ smoothing stopping up to 7 samples short; no denormal flush in `BusDelay`; the filter recalculating coefficients every sample; busses running while silent; the Table screen not flagging `0G`/`0S` as "NOT IN TABLES"; `0C 00` turning a note‑on into a note‑off; the `ZT` limit against `kMaxTempo`; `0G 00` keeping no slide speed; table slides resetting at step boundaries; Delay unable to reach 100 % wet; no `fsync`/`FlushFileBuffers` before the atomic rename; Windows sleep granularity in the MIDI clock sender | S |
+| M5.A2 | Limiter: check whether its caller smooths drive and ceiling before `Limiter::set` (the limiter itself applies them in one step) | S |
+
+**Phase B: fix the confirmed defects** (before any feature work; each fix gets a test that fails on the old code)
+
+| ID | Task | Size |
+|---|---|---|
+| M5.B1 | Sinc resampler: blend the two neighbouring cutoff levels, so vibrato, slides and arpeggios on a bright sample no longer switch the filter in one step. A 6‑cent rise can now drop a tone near the cutoff from 1.0 to 0.12. Add a test of pitch changing during a note (found by Sol) | S |
+| M5.B2 | Limiter drive and ceiling glide instead of jumping, if A2 confirms nothing upstream smooths them (Gemini) | S |
+| M5.B3 | Fix every finding A1 confirms, smallest first | S–M |
+| M5.B4 | Decide two behaviours and write them in decision records: whether tapping B while a D‑pad direction is held, between repeat ticks, counts as a chord (now it fires Back on release); and whether an envelope's release time is measured from full level (now) or from the sustain level | S |
+
+**Phase C: the proposals with the most support**
+
+| ID | Task | Size |
+|---|---|---|
+| M5.C1 | Instrument table: an instrument names a table (or none) that starts with every note, so the phrase's single CMD slot stays free; `0Z` on the step still overrides it. The only proposal scored 8 (Gemini 8, MiMo 5; from LGPT; was the backlog's M5 idea, decision 0020) | M |
+| M5.C2 | Live mode: a playing track can change at its next phrase instead of at its chain's end. Pressing START a second time on a queued cell moves the change to the next phrase; a third press cancels. The mode is saved with the project (Gemini 6, Sol 6; from LGPT; decision 0036) | S |
+| M5.C3 | Undo shows what it undid: the HUD names the edit ("UNDO PASTE", "REDO NOTE") instead of only "UNDO" (Gemini; first step towards D7) | S |
+
+**Phase D: the owner decides, after making music with it.** Each was proposed by one reviewer only. The owner scores each one, as the human vote the pass rule needs, and builds or declines it.
+
+| ID | Task | Size |
+|---|---|---|
+| M5.D1 | Table rate: a table property for how fast it steps (default: one row per tick, as now), so modulation can run slower without copying rows (Sol 6; from LGPT; replaces the backlog's "groove‑paced tables") | S |
+| M5.D2 | Command chooser: pick a CMD from a list with a one‑line description of each, reachable with the controller; direct entry stays (Sol 6; from Trackerboy) | M |
+| M5.D3 | Rebind keys on the Settings screen ("press the key for A"), ahead of the chord grammar (Sol 6; from LGPT; was the backlog's M5 idea, decision 0038) | S |
+| M5.D4 | MIDI out: count held notes per channel and note, so one track's note‑off doesn't cut the same note still held by another track on that channel (Gemini 6; from OpenMPT) | S |
+| M5.D5 | Export: decide which gap matters, since all three reviewers wanted a different one: a chosen set of stems (Sol 5), 16/24‑bit WAV with dither and a mix‑only option (Gemini 6), or recording a live take while playing (MiMo 6) | S–M |
+| M5.D6 | Groove normalise: an editor action that changes a groove's feel while keeping its cycle length, within whole ticks (Sol 5; from OpenMPT) | S |
+| M5.D7 | Undo history: a read‑only screen listing the grouped edits (Sol 5; from Trackerboy; builds on C3) | M |
+| M5.D8 | Envelope sustain loop: optional repeating stages; plain ADSR stays the default (Sol 5; from OpenMPT; needs bytes in the instrument block) | M |
+| M5.D9 | MIDI program‑change command, so a MIDI instrument can change program mid‑phrase, with note‑off ordering tested (Sol 5; from LGPT; adds to the frozen command table) | S |
+
+**Then the rest of M5**
+
+| ID | Task | Size |
+|---|---|---|
 | M5.1 | Themes/palettes; complete custom glyph set | S |
 | M5.2 | Performance and latency pass on both platforms | M |
 | M5.3 | MANUAL complete; 3 demo songs shipped with the app | M |
