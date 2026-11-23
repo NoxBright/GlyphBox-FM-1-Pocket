@@ -29,10 +29,17 @@ private:
 // SDL version linked into the build, e.g. "3.4.20".
 std::string sdlVersion();
 
-// The per-user folder for Tracker's data (projects, settings), e.g.
-// %APPDATA%/NoxBright/Tracker on Windows, ~/Library/Application Support/... on
-// macOS. Created if missing. Empty if the OS gives none.
+// The per-user folder for the app's data (projects, settings), e.g.
+// %APPDATA%/NoxBright/Glyph-Box on Windows, ~/Library/Application Support/... on
+// macOS. Created if missing. Empty if the OS gives none. The first time, the data
+// of the working name's folder (NoxBright/Tracker) is moved into it (decision 0048).
 std::filesystem::path userDataDir();
+
+// Moves everything in `from` into `to`, merging folders, but never over a file
+// already in `to` (that one stays in `from`). Anything that can't be moved now (a
+// locked folder) is tried again on the next call. `from` is removed once empty.
+// True if anything moved.
+bool adoptDataFolder(const std::filesystem::path& from, const std::filesystem::path& to);
 
 // The user's home folder (where the File screen starts by default). Empty if unknown.
 std::filesystem::path homeDir();

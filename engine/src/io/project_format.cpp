@@ -147,12 +147,12 @@ DecodeResult decodeProject(std::span<const std::uint8_t> bytes)
 {
     DecodeResult r;
     if (bytes.size() < kHeaderSize || !std::equal(kMagic.begin(), kMagic.end(), bytes.begin())) {
-        r.error = "not a Tracker project file";
+        r.error = "not a Glyph-Box project file";
         return r;
     }
     const std::uint16_t version = get16(bytes.data() + 4);
     if (version == 0 || version > kFormatVersion) {
-        r.error = "made by a newer version of Tracker (format " + std::to_string(version) + ")";
+        r.error = "made by a newer version of Glyph-Box (format " + std::to_string(version) + ")";
         return r;
     }
 

@@ -19,13 +19,16 @@ add_executable(tracker
 target_link_libraries(tracker PRIVATE tracker_appcore tracker_session tracker_platform tracker_ui tracker_engine)
 tracker_set_warnings(tracker)
 
-# macOS: an app bundle, Tracker.app (M5.4). Unsigned: no signing identity in this project yet.
+# The app is Glyph-Box (decision 0048): Glyph-Box.exe on Windows, Glyph-Box.app on macOS.
+# The CMake targets keep their working names (tracker, tracker_render).
+set_target_properties(tracker PROPERTIES OUTPUT_NAME Glyph-Box)
+
+# macOS: an app bundle (M5.4). Unsigned: no signing identity in this project yet.
 if(APPLE)
     set_target_properties(tracker PROPERTIES
         MACOSX_BUNDLE TRUE
-        OUTPUT_NAME Tracker
-        MACOSX_BUNDLE_BUNDLE_NAME Tracker
-        MACOSX_BUNDLE_GUI_IDENTIFIER io.github.noxbright.tracker
+        MACOSX_BUNDLE_BUNDLE_NAME Glyph-Box
+        MACOSX_BUNDLE_GUI_IDENTIFIER io.github.noxbright.glyph-box
         MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
         MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION})
     set(TRACKER_RESOURCES_DIR $<TARGET_BUNDLE_CONTENT_DIR:tracker>/Resources)
@@ -43,12 +46,12 @@ add_custom_command(TARGET tracker POST_BUILD
 # Headless renderer: a project file in, a WAV out (M1.8). No window, no audio
 # device: only the engine and file access.
 add_executable(tracker_render render_main.cpp ${PROJECT_SOURCE_DIR}/cmake/realtime_alloc_guard.cpp)
-set_target_properties(tracker_render PROPERTIES OUTPUT_NAME tracker-render)
+set_target_properties(tracker_render PROPERTIES OUTPUT_NAME glyph-box-render)
 target_link_libraries(tracker_render PRIVATE tracker_session tracker_engine tracker_platform)
 tracker_set_warnings(tracker_render)
 
 # Packaging (M5.4): `cpack --config build/<preset>/CPackConfig.cmake -C Release` makes
-# Tracker-<version>-<system>.zip with the app, tracker-render, the demos and the documents.
+# Glyph-Box-<version>-<system>.zip with the app, glyph-box-render, the demos and the documents.
 if(APPLE)
     install(TARGETS tracker BUNDLE DESTINATION .) # the demos are inside the bundle
     install(TARGETS tracker_render RUNTIME DESTINATION .)

@@ -1,8 +1,8 @@
-# Tracker — Manual
+# Glyph-Box — Manual
 
 *For v1.0 (M5). It describes what is built today; what is planned but not built is listed at the end.*
 
-Tracker is a music tracker played with a game controller, in the spirit of LSDJ. Everything works with the D‑pad, A, B, SELECT, START and the L/R shoulders. A keyboard works too, as a stand‑in for the controller.
+Glyph-Box is a music tracker played with a game controller, in the spirit of LSDJ. Everything works with the D‑pad, A, B, SELECT, START and the L/R shoulders. A keyboard works too, as a stand‑in for the controller.
 
 ---
 
@@ -335,7 +335,7 @@ Options override the Settings screen for that run only; they are never saved.
 | `--record FILE` / `--replay FILE` | record or replay the controller (`--realtime` replays at normal speed) |
 | `--screenshot FILE` / `--final-shot FILE` | save the first / last frame |
 
-**Headless rendering:** `tracker-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]` plays a saved project and writes a WAV, without a window. `tracker-render PROJECT.trk --export DIR [--mix-only] [--bits 32|24|16]` exports it like the Project screen does.
+**Headless rendering:** `glyph-box-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]` plays a saved project and writes a WAV, without a window. `glyph-box-render PROJECT.trk --export DIR [--mix-only] [--bits 32|24|16]` exports it like the Project screen does.
 
 ---
 

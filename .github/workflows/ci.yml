@@ -55,7 +55,7 @@ jobs:
       - name: Test (Release)
         run: ctest --preset ninja-release
 
-      # M5.4: the Release build as a zip (Windows: tracker.exe and its runtime; macOS: Tracker.app).
+      # M5.4: the Release build as a zip (Windows: Glyph-Box.exe and its runtime; macOS: Glyph-Box.app).
       - name: Package
         run: cpack --config build/ninja/CPackConfig.cmake -C Release -B build/package
 
@@ -64,17 +64,17 @@ jobs:
         run: |
           ls -l build/package
           if [ "$RUNNER_OS" = "macOS" ]; then
-            unzip -l build/package/*.zip | grep -q "Tracker.app/Contents/Resources/demos/1-kit-groove.trk"
-            unzip -l build/package/*.zip | grep -q "Tracker.app/Contents/MacOS/Tracker"
+            unzip -l build/package/*.zip | grep -q "Glyph-Box.app/Contents/Resources/demos/1-kit-groove.trk"
+            unzip -l build/package/*.zip | grep -q "Glyph-Box.app/Contents/MacOS/Glyph-Box"
           else
             unzip -l build/package/*.zip | grep -q "demos/1-kit-groove.trk"
-            unzip -l build/package/*.zip | grep -q "tracker.exe"
+            unzip -l build/package/*.zip | grep -q "Glyph-Box.exe"
           fi
 
       - name: Upload the package
         uses: actions/upload-artifact@v7
         with:
-          name: tracker-${{ runner.os }}
+          name: glyph-box-${{ runner.os }}
           path: build/package/*.zip
           if-no-files-found: error
 

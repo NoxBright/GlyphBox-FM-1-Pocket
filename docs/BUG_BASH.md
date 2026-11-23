@@ -3,7 +3,7 @@
 The last M5 task, and it needs a person: every line of PLAN.md §2.2 tried on **both Windows and macOS**, **from a clean install**, with **a controller only** (no keyboard, no mouse). M5 is done when every box is ticked on both platforms and no open bug is tagged *glitch*, *crash* or *data loss*.
 
 **Setup, each platform:**
-1. Download the CI artifact for the commit under test (`tracker-Windows` or `tracker-macOS`) and unzip it somewhere new.
+1. Download the CI artifact for the commit under test (`glyph-box-Windows` or `glyph-box-macOS`) and unzip it somewhere new.
 2. Start from nothing: delete or rename the user data folder (the app prints its path at start, under `projects:`; `settings.txt` lives there too).
 3. macOS: the app is not signed, so the first start needs right‑click → Open (or System Settings → Privacy & Security → Open Anyway).
 4. Plug in the controller before starting. Keep the keyboard out of reach.

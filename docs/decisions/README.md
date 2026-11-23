@@ -51,3 +51,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0045](0045-export-formats.md) | Export formats: 24- and 16-bit WAV, and the mix alone | accepted |
 | [0046](0046-envelope-repeat.md) | Envelope repeat | accepted |
 | [0047](0047-midi-program-command.md) | ZP: MIDI program change | accepted |
+| [0048](0048-name-glyph-box.md) | The app is named Glyph-Box | accepted |

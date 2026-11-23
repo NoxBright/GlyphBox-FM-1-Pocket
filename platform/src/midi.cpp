@@ -73,7 +73,7 @@ std::unique_ptr<MidiOut> MidiOut::open(int index, std::string& error)
             return nullptr;
         }
         const std::string name = impl->port.getPortName(static_cast<unsigned>(index));
-        impl->port.openPort(static_cast<unsigned>(index), "Tracker");
+        impl->port.openPort(static_cast<unsigned>(index), "Glyph-Box");
         return std::unique_ptr<MidiOut>(new MidiOut(std::move(impl), name));
     } catch (const RtMidiError& e) {
         error = e.getMessage();
@@ -134,7 +134,7 @@ std::unique_ptr<MidiIn> MidiIn::open(int index, Callback callback, void* user, s
         const std::string name = impl->port.getPortName(static_cast<unsigned>(index));
         impl->port.ignoreTypes(true, false, true); // keep timing (clock, start, stop); drop SysEx and active sensing
         impl->port.setCallback(&onMessage, impl.get());
-        impl->port.openPort(static_cast<unsigned>(index), "Tracker");
+        impl->port.openPort(static_cast<unsigned>(index), "Glyph-Box");
         return std::unique_ptr<MidiIn>(new MidiIn(std::move(impl), name));
     } catch (const RtMidiError& e) {
         error = e.getMessage();

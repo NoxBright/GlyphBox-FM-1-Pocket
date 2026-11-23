@@ -1,6 +1,6 @@
 # Third‑party code, assets and dependencies
 
-Tracker is MIT‑licensed. Everything listed here must be MIT‑compatible (MIT, BSD, zlib, Boost, public domain/CC0). **No GPL/LGPL.** See PLAN.md §5.1.
+Glyph-Box is MIT‑licensed. Everything listed here must be MIT‑compatible (MIT, BSD, zlib, Boost, public domain/CC0). **No GPL/LGPL.** See PLAN.md §5.1.
 
 Add a row in the same change that brings anything in. Code copied from a reference project keeps its original licence header.
 

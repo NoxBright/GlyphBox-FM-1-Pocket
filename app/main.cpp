@@ -1,4 +1,4 @@
-// Tracker entry point.
+// Glyph-Box entry point.
 // M1.7: a new project with the built-in starter kit opens on the Phrase screen.
 // Song, Chain, Phrase, Instrument and Project screens, edited with a controller
 // or keyboard, played through the audio engine; projects are saved to and loaded
@@ -362,7 +362,7 @@ int main(int argc, char** argv)
     }
 
     const std::string version(engine::versionString());
-    std::printf("Tracker %s (SDL %s)\n", version.c_str(), platform::sdlVersion().c_str());
+    std::printf("Glyph-Box %s (SDL %s)\n", version.c_str(), platform::sdlVersion().c_str());
 
     platform::Runtime runtime;
     if (!runtime.ok()) {
@@ -370,7 +370,7 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    opts.window.title = "Tracker " + version;
+    opts.window.title = "Glyph-Box " + version;
     opts.window.logicalWidth = ui::layout::kScreenW;
     opts.window.logicalHeight = ui::layout::kScreenH;
 

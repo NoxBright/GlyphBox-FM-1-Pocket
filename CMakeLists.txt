@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(Tracker
+project(GlyphBox
     VERSION 0.0.1
     DESCRIPTION "LSDJ-inspired controller-driven music tracker"
     LANGUAGES C CXX)
@@ -32,7 +32,7 @@ add_subdirectory(platform)
 add_subdirectory(app)
 
 # Packaging (M5.4): one zip per platform (see app/CMakeLists.txt for what goes in).
-set(CPACK_PACKAGE_NAME Tracker)
+set(CPACK_PACKAGE_NAME Glyph-Box)
 set(CPACK_PACKAGE_VENDOR NoxBright)
 set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
 set(CPACK_GENERATOR ZIP)
@@ -41,7 +41,7 @@ if(APPLE)
 elseif(WIN32)
     set(CPACK_SYSTEM_NAME Windows)
 endif()
-set(CPACK_PACKAGE_FILE_NAME "Tracker-${PROJECT_VERSION}-${CPACK_SYSTEM_NAME}")
+set(CPACK_PACKAGE_FILE_NAME "Glyph-Box-${PROJECT_VERSION}-${CPACK_SYSTEM_NAME}")
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)
 # Windows: the Visual C++ runtime DLLs go beside tracker.exe, so it runs without installing them.
 set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)

@@ -70,7 +70,7 @@ std::string_view padButtonKey(PadButton b) noexcept
 std::string formatSettings(const Settings& s)
 {
     std::ostringstream o;
-    o << "# Tracker settings (M4.6). The Settings screen writes this file; you can also edit it\n"
+    o << "# Glyph-Box settings (M4.6). The Settings screen writes this file; you can also edit it\n"
          "# while the app is closed. Lines are \"key = value\"; an empty value means the default.\n\n";
     o << "# Audio: the output device by name (empty: the system default) and the buffer in frames\n"
          "# (64, 128, 256, 512, 1024 or 2048; smaller is snappier, larger is safer).\n";

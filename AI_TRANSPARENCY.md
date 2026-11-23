@@ -1,6 +1,6 @@
 # AI transparency
 
-How AI is used to build Tracker, who does what, and what has been checked by a person.
+How AI is used to build Glyph-Box, who does what, and what has been checked by a person.
 
 **In short:** AI writes the code and the documents. Other AI models review that work. The project owner sets the design, decides every change, and owns the result.
 

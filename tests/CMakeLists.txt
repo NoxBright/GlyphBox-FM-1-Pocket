@@ -4,6 +4,7 @@ add_executable(tracker_unit_tests
     unit/test_autosave.cpp
     unit/test_chip.cpp
     unit/test_commands.cpp
+    unit/test_data_folder.cpp
     unit/test_demos.cpp
     unit/test_edit.cpp
     unit/test_effects.cpp
@@ -64,7 +65,7 @@ add_test(NAME golden COMMAND tracker_golden_tests)
 
 # --- Golden audio -------------------------------------------------------------
 # The fixture song is written as a project file, rendered by the real
-# tracker-render CLI, and compared with tests/audio/demo.wav (PLAN.md 5.3).
+# glyph-box-render CLI, and compared with tests/audio/demo.wav (PLAN.md 5.3).
 # To accept an intended change: set TRACKER_UPDATE_GOLDENS=1, run
 # `ctest -R golden_audio`, listen to the new WAV, then commit it.
 add_executable(tracker_golden_audio audio/golden_audio.cpp)
@@ -128,7 +129,7 @@ add_test(NAME golden_audio_sweep
 set_tests_properties(golden_audio_sweep_fixture PROPERTIES FIXTURES_SETUP sweep_trk)
 set_tests_properties(golden_audio_sweep_render PROPERTIES FIXTURES_REQUIRED sweep_trk FIXTURES_SETUP sweep_wav)
 set_tests_properties(golden_audio_sweep PROPERTIES FIXTURES_REQUIRED sweep_wav)
-# tracker-render reads imported samples from the project's samples/ folder (M2.7).
+# glyph-box-render reads imported samples from the project's samples/ folder (M2.7).
 add_test(NAME render_samples_fixture
          COMMAND tracker_golden_audio --write-sample-project ${TRACKER_AUDIO_OUT}/sample_project)
 add_test(NAME render_samples
@@ -174,7 +175,7 @@ add_test(NAME app_record
 # (the app exits non-zero if any happen).
 add_test(NAME app_tone COMMAND tracker --no-vsync --tone --frames 120)
 # Save a project with controller input only (a replayed log), then render the
-# saved file headless: the app's save path and tracker-render agree (M1 exit).
+# saved file headless: the app's save path and glyph-box-render agree (M1 exit).
 add_test(NAME app_save
          COMMAND tracker --no-vsync --no-audio --replay ${CMAKE_CURRENT_SOURCE_DIR}/golden/app_save.log
                  --projects ${CMAKE_CURRENT_BINARY_DIR}/app_projects)
@@ -196,7 +197,7 @@ add_test(NAME benchmark COMMAND tracker_bench --seconds 10)
 
 
 # --- Export (M4.1) and the M4 exit criterion ----------------------------------
-# tracker-render exports the M3 demo: the song once plus its tail, mix and stems.
+# glyph-box-render exports the M3 demo: the song once plus its tail, mix and stems.
 add_test(NAME export_render
          COMMAND tracker_render ${TRACKER_AUDIO_OUT}/mix_demo.trk --export ${CMAKE_CURRENT_BINARY_DIR}/export_render)
 set_tests_properties(export_render PROPERTIES FIXTURES_REQUIRED mix_trk)
