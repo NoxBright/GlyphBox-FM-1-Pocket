@@ -468,6 +468,7 @@ int main(int argc, char** argv)
     app::ProjectSession session(doc, library, projectsDir, kSampleRate, samplesDir);
     session.newProject();
     session.setAutosaveInterval(sessionSettings.autosaveSeconds);
+    session.setDemoFolder(platform::appDir() / "demos"); // M5.3: copied beside the app by the build
     std::printf("  projects: %s\n", projectsDir.string().c_str());
     const ui::Recovery recovery = session.recovery();
     if (recovery.available) {

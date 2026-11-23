@@ -19,6 +19,11 @@ add_executable(tracker
 target_link_libraries(tracker PRIVATE tracker_appcore tracker_session tracker_platform tracker_ui tracker_engine)
 tracker_set_warnings(tracker)
 
+# The demo songs (M5.3) go beside the app, where it looks for them (platform::appDir()/demos).
+add_custom_command(TARGET tracker POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SOURCE_DIR}/assets/demos $<TARGET_FILE_DIR:tracker>/demos
+    VERBATIM)
+
 # Headless renderer: a project file in, a WAV out (M1.8). No window, no audio
 # device: only the engine and file access.
 add_executable(tracker_render render_main.cpp ${PROJECT_SOURCE_DIR}/cmake/realtime_alloc_guard.cpp)

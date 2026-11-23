@@ -358,6 +358,65 @@ ui::StoreResult ProjectSession::load(int slot)
     return {true, message};
 }
 
+void ProjectSession::setDemoFolder(const fs::path& folder)
+{
+    demos_.clear();
+    std::error_code ec;
+    std::vector<fs::path> files;
+    for (const auto& entry : fs::directory_iterator(folder, ec)) {
+        if (entry.is_regular_file(ec) && entry.path().extension() == ".trk") {
+            files.push_back(entry.path());
+        }
+    }
+    std::sort(files.begin(), files.end());
+    for (const fs::path& f : files) {
+        std::vector<std::uint8_t> bytes;
+        std::string error;
+        if (!platform::readFile(f, bytes, error)) {
+            continue;
+        }
+        const engine::io::DecodeResult r = engine::io::decodeProject(bytes);
+        if (!r.song) {
+            std::fprintf(stderr, "demo %s: %s\n", f.string().c_str(), r.error.c_str());
+            continue;
+        }
+        const auto& raw = r.song->project.name;
+        std::string name(raw.begin(), std::find(raw.begin(), raw.end(), '\0'));
+        demos_.push_back({f, name.empty() ? screenText(f.stem().string()) : name});
+    }
+}
+
+std::string ProjectSession::demoName(int index) const
+{
+    return index >= 0 && index < demoCount() ? demos_[static_cast<std::size_t>(index)].name : std::string();
+}
+
+ui::StoreResult ProjectSession::loadDemo(int index)
+{
+    if (index < 0 || index >= demoCount()) {
+        return {false, "NO SUCH DEMO"};
+    }
+    const Demo& demo = demos_[static_cast<std::size_t>(index)];
+    std::vector<std::uint8_t> bytes;
+    std::string error;
+    if (!platform::readFile(demo.file, bytes, error)) {
+        return {false, screenText(error)};
+    }
+    engine::io::DecodeResult r = engine::io::decodeProject(bytes);
+    if (!r.song) {
+        return {false, screenText(r.error)};
+    }
+    // Like a new project: no slot, nothing unsaved; SAVE puts it in a slot of the user's.
+    warnings_ = std::move(r.warnings);
+    cache_.clear();
+    doc_.replaceSong(*r.song);
+    slot_ = -1;
+    sync();
+    markClean();
+    removeOwnAutosave();
+    return {true, screenText("DEMO: " + demo.name)};
+}
+
 ui::StoreResult ProjectSession::newProject()
 {
     warnings_.clear();

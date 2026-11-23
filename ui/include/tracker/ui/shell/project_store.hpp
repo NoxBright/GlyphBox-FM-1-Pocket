@@ -74,6 +74,12 @@ public:
     // Where exports of the open project go, for the screen (upper case).
     virtual std::string exportFolder() const { return {}; }
 
+    // Demo songs shipped with the app (M5.3). loadDemo() opens one as a new,
+    // unsaved project without a slot, so the demo itself is never overwritten.
+    virtual int demoCount() const { return 0; }
+    virtual std::string demoName(int /*index*/) const { return {}; }
+    virtual StoreResult loadDemo(int /*index*/) { return {false, "NO DEMOS"}; }
+
     // Autosave (M4.5): the newest unsaved work left by an earlier run.
     virtual Recovery recovery() const { return {}; }
     // Opens it as the current project (still unsaved), or throws it away.

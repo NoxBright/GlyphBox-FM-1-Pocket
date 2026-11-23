@@ -309,7 +309,7 @@ TEST_CASE("recovery prompt: RECOVER is there only with unsaved work; A opens it,
     for (int i = 0; i < 10; ++i) {
         r.act(ui::ActionType::Move, ui::Direction::Down);
     }
-    CHECK(r.screen.field() == ui::ProjectScreen::Export);
+    CHECK(r.screen.field() == ui::ProjectScreen::Demo); // the last field without a recovery (DEMO, M5.3)
 
     r.store.rec = {true, -1, "2026-11-21 10:00"};
     r.act(ui::ActionType::Move, ui::Direction::Down);

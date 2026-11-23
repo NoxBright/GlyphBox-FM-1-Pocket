@@ -44,6 +44,16 @@ std::filesystem::path userDataDir()
     return out;
 }
 
+std::filesystem::path appDir()
+{
+    const char* path = SDL_GetBasePath(); // owned by SDL
+    if (path == nullptr) {
+        return {};
+    }
+    const std::string utf8(path);
+    return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
+}
+
 std::filesystem::path homeDir()
 {
     const char* path = SDL_GetUserFolder(SDL_FOLDER_HOME); // owned by SDL

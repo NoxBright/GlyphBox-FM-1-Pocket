@@ -37,6 +37,10 @@ std::filesystem::path userDataDir();
 // The user's home folder (where the File screen starts by default). Empty if unknown.
 std::filesystem::path homeDir();
 
+// The folder the app runs from: its resources (demos/) sit beside it; on macOS,
+// an app bundle's Resources folder (M5.3, M5.4). Empty if unknown.
+std::filesystem::path appDir();
+
 // Monotonic clock in nanoseconds, and a precise sleep.
 std::uint64_t nowNs() noexcept;
 void sleepNs(std::uint64_t ns) noexcept;

@@ -100,6 +100,12 @@ public:
     void finish();
     const std::filesystem::path& autosaveFolder() const noexcept { return autosaveDir_; }
 
+    // Demo songs (M5.3): the .trk files in `folder`, in file-name order, named by their project names.
+    void setDemoFolder(const std::filesystem::path& folder);
+    int demoCount() const override { return static_cast<int>(demos_.size()); }
+    std::string demoName(int index) const override;
+    ui::StoreResult loadDemo(int index) override;
+
     ui::Recovery recovery() const override { return recovery_; }
     ui::StoreResult recover() override;
     ui::StoreResult discardRecovery() override;
@@ -144,6 +150,12 @@ private:
     std::uint64_t autosavedEdits_ = 0;       // editsMade() at the last autosave (or clean point)
     std::uint64_t lastAutosaveNs_ = 0;
     std::uint64_t intervalNs_ = 10'000'000'000ull;
+
+    struct Demo {
+        std::filesystem::path file;
+        std::string name;
+    };
+    std::vector<Demo> demos_;
 
     // The export worker and what it reports.
     int exportBits_ = 32;

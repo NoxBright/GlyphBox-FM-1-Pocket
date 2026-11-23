@@ -4,6 +4,7 @@ add_executable(tracker_unit_tests
     unit/test_autosave.cpp
     unit/test_chip.cpp
     unit/test_commands.cpp
+    unit/test_demos.cpp
     unit/test_edit.cpp
     unit/test_effects.cpp
     unit/test_engine.cpp

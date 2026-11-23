@@ -8,6 +8,8 @@
 //   SAVE / LOAD / NEW   press A. An action that would lose work asks for a
 //              second press of A: SAVE over another project's slot, LOAD or NEW
 //              with unsaved changes. Any other action cancels the question.
+//   DEMO       a demo song shipped with the app (M5.3): A + Left/Right chooses,
+//              A opens it as a new unsaved project (asking again if there are changes)
 //   EXPORT     A: the song once, as a mix and stems, in the background (M4.1);
 //              A again while it runs stops it.
 //   RECOVER    only when an earlier run left unsaved work (M4.5): A opens it
@@ -22,7 +24,7 @@ namespace tracker::ui {
 
 class ProjectScreen : public Screen {
 public:
-    enum Field : int { Tempo = 0, Transpose, Slot, Save, Load, New, Export, Recover, FieldCount };
+    enum Field : int { Tempo = 0, Transpose, Slot, Save, Load, New, Export, Demo, Recover, FieldCount };
     static constexpr int kDiscard = 100; // pending_: B + A on RECOVER waits for a second B + A
 
     void handle(const Action& action, ScreenContext& ctx) override;
@@ -44,6 +46,7 @@ private:
     int field_ = Tempo;
     int slot_ = 0;
     int pending_ = -1;
+    int demo_ = 0; // the demo song DEMO opens (M5.3)
     std::string message_;
     bool messageOk_ = true;
 };

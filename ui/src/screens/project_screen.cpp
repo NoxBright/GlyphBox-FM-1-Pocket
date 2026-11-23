@@ -17,8 +17,8 @@ using namespace engine::model;
 
 constexpr int kDecodeRow = kRows - 1;
 constexpr int kValueCol = 11;
-constexpr int kFieldRow[ProjectScreen::FieldCount] = {2, 3, 7, 9, 10, 11, 13, 18};
-constexpr const char* kActionName[ProjectScreen::FieldCount] = {"", "", "", "SAVE", "LOAD", "NEW", "MIX+STEMS", "RECOVER"};
+constexpr int kFieldRow[ProjectScreen::FieldCount] = {2, 3, 7, 9, 10, 11, 13, 14, 18};
+constexpr const char* kActionName[ProjectScreen::FieldCount] = {"", "", "", "SAVE", "LOAD", "NEW", "WAV FILES", "DEMO", "RECOVER"};
 
 bool recoverable(const ProjectStore* store) { return store != nullptr && store->recovery().available; }
 
@@ -31,7 +31,7 @@ bool ProjectScreen::needsConfirm(int action, const ProjectStore& store) const
     if (action == Save) {
         return store.exists(slot_) && store.currentSlot() != slot_;
     }
-    return store.modified(); // Load, New, Recover
+    return store.modified(); // Load, New, Demo, Recover
 }
 
 void ProjectScreen::run(int action, ScreenContext& ctx)
@@ -61,6 +61,7 @@ void ProjectScreen::run(int action, ScreenContext& ctx)
     const StoreResult r = action == Save     ? store.save(slot_)
                           : action == Load     ? store.load(slot_)
                           : action == Recover  ? store.recover()
+                          : action == Demo     ? store.loadDemo(demo_)
                                                : store.newProject();
     message_ = r.message;
     messageOk_ = r.ok;
@@ -84,7 +85,7 @@ void ProjectScreen::handle(const Action& a, ScreenContext& ctx)
         if (a.dir == Direction::Up) {
             field_ = std::max(0, field_ - 1);
         } else if (a.dir == Direction::Down) {
-            field_ = std::min<int>(recoverable(ctx.store) ? Recover : Export, field_ + 1);
+            field_ = std::min<int>(recoverable(ctx.store) ? Recover : Demo, field_ + 1);
         }
         message_.clear();
         break;
@@ -99,6 +100,9 @@ void ProjectScreen::handle(const Action& a, ScreenContext& ctx)
             ctx.doc.edit(setProjectTranspose(ctx.doc.song(), static_cast<std::int8_t>(t)));
         } else if (field_ == Slot) {
             slot_ = std::clamp(slot_ + sign * (big ? 10 : 1), 0, ProjectStore::kSlotCount - 1);
+            message_.clear();
+        } else if (field_ == Demo && ctx.store != nullptr && ctx.store->demoCount() > 0) {
+            demo_ = std::clamp(demo_ + sign, 0, ctx.store->demoCount() - 1); // M5.3
             message_.clear();
         }
         break;
@@ -172,6 +176,11 @@ void ProjectScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     for (int f = Save; f < Export; ++f) {
         drawTextAt(fb, kValueCol, kFieldRow[f], kActionName[f], store != nullptr ? Colour::Name : Colour::Empty);
     }
+    // Demo songs (M5.3): the one A opens.
+    const int demos = store != nullptr ? store->demoCount() : 0;
+    const std::string demoName = demos > 0 ? store->demoName(std::min(demo_, demos - 1)) : std::string("--");
+    label(Demo, "DEMO");
+    drawTextAt(fb, kValueCol, kFieldRow[Demo], demoName, demos > 0 ? Colour::Name : Colour::Empty);
     label(Save, "FILE");
     label(Export, "EXPORT");
     const ExportStatus exporting = store != nullptr ? store->exportStatus() : ExportStatus{};
@@ -209,6 +218,8 @@ void ProjectScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         drawCursor(fb, kValueCol, kFieldRow[field_], slot);
     } else if (field_ == Export) {
         drawCursor(fb, kValueCol, kFieldRow[field_], exportText);
+    } else if (field_ == Demo) {
+        drawCursor(fb, kValueCol, kFieldRow[field_], demoName);
     } else {
         drawCursor(fb, kValueCol, kFieldRow[field_], kActionName[field_]);
     }
@@ -236,8 +247,9 @@ void ProjectScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     if (pending_ == Save) {
         std::snprintf(text, sizeof(text), "A AGAIN: SAVE OVER SLOT %02d", slot_);
         drawTextAt(fb, 0, kDecodeRow, text, Colour::Warn);
-    } else if (pending_ == Load || pending_ == New) {
-        drawTextAt(fb, 0, kDecodeRow, pending_ == Load ? "A AGAIN: LOAD, LOSING CHANGES" : "A AGAIN: NEW, LOSING CHANGES",
+    } else if (pending_ == Load || pending_ == New || pending_ == Demo) {
+        drawTextAt(fb, 0, kDecodeRow,
+                   pending_ == Load ? "A AGAIN: LOAD, LOSING CHANGES" : pending_ == New ? "A AGAIN: NEW, LOSING CHANGES" : "A AGAIN: DEMO, LOSING CHANGES",
                    Colour::Warn);
     } else if (pending_ == Recover) {
         drawTextAt(fb, 0, kDecodeRow, "A AGAIN: RECOVER, LOSING CHANGES", Colour::Warn);
@@ -270,6 +282,8 @@ void ProjectScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         drawTextAt(fb, 0, kDecodeRow, text, Colour::Text);
     } else if (field_ == Recover) {
         drawTextAt(fb, 0, kDecodeRow, "A: OPEN IT  B+A: THROW IT AWAY", Colour::Text);
+    } else if (field_ == Demo) {
+        drawTextAt(fb, 0, kDecodeRow, demos > 0 ? "A: OPEN THIS DEMO  A+L/R: ANOTHER" : "NO DEMO SONGS FOUND", demos > 0 ? Colour::Text : Colour::Empty);
     } else {
         drawTextAt(fb, 0, kDecodeRow, "A: NEW PROJECT WITH THE STARTER KIT", Colour::Text);
     }
