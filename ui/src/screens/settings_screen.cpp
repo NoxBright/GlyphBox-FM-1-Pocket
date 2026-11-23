@@ -36,6 +36,11 @@ constexpr Group kGroups[] = {{1, "AUDIO"}, {5, "MIDI"}, {10, "PAD"}, {14, "VIEW"
 
 bool isDeviceField(int f) noexcept { return f == F::Output || f == F::Buffer || f == F::MidiOut || f == F::MidiIn; }
 
+// Settings that wait for A before they apply: devices (reopening on every step
+// would stutter) and FACE (swapping A and B while A is held turns the held
+// button into B, so the next step needs the other button).
+bool waitsForA(int f) noexcept { return isDeviceField(f) || f == F::Face; }
+
 // System device names, shown in the font's upper case; anything outside ASCII as '?'.
 std::string screenName(const std::string& name)
 {
@@ -139,8 +144,7 @@ void SettingsScreen::change(ScreenContext& ctx, int direction, bool toEnd)
     }
     default: return;
     }
-    if (isDeviceField(field_)) {
-        // Reopening a device on every step would stutter: wait for A.
+    if (waitsForA(field_)) {
         draft_ = next;
         drafting_ = next == host.settings() ? -1 : field_;
         message_.clear();
@@ -390,7 +394,9 @@ void SettingsScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         decode = message_.empty() ? "PRESS THE KEY FOR " + button + " (ESC: CANCEL)" : message_;
         decodeColour = message_.empty() ? Colour::Accent2 : Colour::Warn;
     } else if (drafting_ == field_) {
-        decode = field_ == Output || field_ == Buffer ? "A: RESTART AUDIO WITH THIS" : "A: OPEN THIS PORT";
+        decode = field_ == Output || field_ == Buffer ? "A: RESTART AUDIO WITH THIS"
+                 : field_ == Face                    ? "A: USE THESE BUTTONS"
+                                                     : "A: OPEN THIS PORT";
         decodeColour = Colour::Accent2;
     } else if (!message_.empty()) {
         decode = message_;

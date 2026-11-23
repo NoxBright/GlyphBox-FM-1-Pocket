@@ -258,8 +258,28 @@ TEST_CASE("settings screen: most settings apply at once; B + A restores the defa
     }
     CHECK(r.host.s.scale == 4); // no further than fits
 
+}
+
+TEST_CASE("settings screen: FACE waits for A, so A and B never swap while A is held")
+{
+    ScreenRig r;
     r.to(SettingsScreen::Face);
     r.act(ActionType::ValueChange, Direction::Right);
+    r.act(ActionType::ValueChange, Direction::Right); // still the same held A: BY LABEL -> XBOX -> NINTENDO
+    CHECK(r.screen.drafting() == SettingsScreen::Face);
+    CHECK(r.screen.draft().face == FaceSetting::Nintendo);
+    CHECK(r.host.applies == 0);
+    CHECK(r.host.s.face == FaceSetting::ByLabel);
+    r.act(ActionType::ValueChange, Direction::Left); // and back, with the same button
+    CHECK(r.screen.draft().face == FaceSetting::Xbox);
+    r.act(ActionType::Confirm);
+    CHECK(r.host.applies == 1);
+    CHECK(r.host.s.face == FaceSetting::Xbox);
+    CHECK(r.screen.drafting() == -1);
+
+    r.act(ActionType::ValueChange, Direction::Right); // NINTENDO, then away: forgotten
+    r.act(ActionType::Move, Direction::Down);
+    CHECK(r.screen.drafting() == -1);
     CHECK(r.host.s.face == FaceSetting::Xbox);
 }
 
