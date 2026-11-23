@@ -241,8 +241,29 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 
 | ID | Task | Size |
 |---|---|---|
-| M5.A1 | Check each unverified review finding against the code and its tests, and record it as a confirmed bug, by design, or wrong: EQ smoothing stopping up to 7 samples short; no denormal flush in `BusDelay`; the filter recalculating coefficients every sample; busses running while silent; the Table screen not flagging `0G`/`0S` as "NOT IN TABLES"; `0C 00` turning a note‑on into a note‑off; the `ZT` limit against `kMaxTempo`; `0G 00` keeping no slide speed; table slides resetting at step boundaries; Delay unable to reach 100 % wet; no `fsync`/`FlushFileBuffers` before the atomic rename; Windows sleep granularity in the MIDI clock sender | S |
-| M5.A2 | Limiter: check whether its caller smooths drive and ceiling before `Limiter::set` (the limiter itself applies them in one step) | S |
+| M5.A1 | Check each unverified review finding against the code and its tests, and record it as a confirmed bug, by design, or wrong: EQ smoothing stopping up to 7 samples short; no denormal flush in `BusDelay`; the filter recalculating coefficients every sample; busses running while silent; the Table screen not flagging `0G`/`0S` as "NOT IN TABLES"; `0C 00` turning a note‑on into a note‑off; the `ZT` limit against `kMaxTempo`; `0G 00` keeping no slide speed; table slides resetting at step boundaries; Delay unable to reach 100 % wet; no `fsync`/`FlushFileBuffers` before the atomic rename; Windows sleep granularity in the MIDI clock sender — done (results below) | S |
+| M5.A2 | Limiter: check whether its caller smooths drive and ceiling before `Limiter::set` (the limiter itself applies them in one step) — done: nothing smooths them (`engine.cpp:610` passes the stored values straight in), so B2 goes ahead | S |
+
+*Phase A results (2026‑11‑23), each checked in the code:*
+
+- **Confirmed defects (for B3):**
+  1. **EQ glide ends short.** The coefficients follow a glide every 8 frames, but nothing redesigns them when the glide ends between those frames. They then stay up to 7 frames behind the target until the next change: up to about 3 % of the move, about 0.35 dB on a 12 dB change (`effects.cpp:215`). Affects the rack EQ and the master EQ.
+  2. **No denormal protection** except in the reverb's combs and allpasses. Filter, EQ, chorus, delay and bus‑delay states decay into denormal numbers after the sound stops, which can make the CPU spike on x86. Wider than reported: the review named only the bus delay.
+  3. **Table screen decode.** `0G` does nothing in a table, but the decode line doesn't say so. `0S` acts only on a tick where a note starts or retriggers. The comment on `tickTable` also leaves `0G` out (`table_screen.cpp:364`, `sequencer.cpp:480`).
+  4. **No flush to disk before the atomic rename** (`files.cpp:51–59`). A power cut right after a save could leave an empty project file; the five backups limit the damage.
+- **Confirmed, performance only** (not defects; for M5.2 if the budget needs them):
+  5. The filter recalculates `exp2` and `tan` every sample, even when nothing moves.
+  6. The delay and reverb busses always run, even when silent. Skipping them needs tails that end cleanly (item 2), and export must still equal live playback.
+- **By design:**
+  7. The Delay's MIX adds the echo on top of the dry signal, as decision 0028 says for the Delay. But 0028's shared rule says every mix is `dry × (1 − mix) + wet × mix`, so the record contradicts itself: correct its wording in B3.
+  8. `0C 00`: x = 0 releases the note at tick y, as the manual says, so at tick 0 the note never sounds. It acts as an OFF.
+  9. `ZT` takes one byte, 14–FF, as the manual says. The Project screen's tempo reaches 999.
+  10. `0G 00` plays an ordinary note. No command remembers an earlier value; this is consistent across the set.
+  11. Slides and fades in a table have step scope, like phrase commands: they start on the next tick and stop at the next phrase step. This is surprising in a slow table, so it bears on D1 (table rate).
+  12. `ZG` takes effect from the next step, as the manual says. MIDI Continue starts from the top (decision 0034).
+- **Wrong:**
+  13. Windows sleep granularity: the MIDI sender sleeps with `SDL_DelayPrecise`, which is built to wake at a precise time. The real DAW test (M4 exit criteria) remains the check.
+- **For B4, both confirmed:** tapping B while a D‑pad direction is held, between repeat ticks, fires Back on release (`pad_grammar.cpp:59,98`). An envelope's release takes its full time only from full level (`envelope.hpp:34`).
 
 **Phase B: fix the confirmed defects** (before any feature work; each fix gets a test that fails on the old code)
 
@@ -250,7 +271,7 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 |---|---|---|
 | M5.B1 | Sinc resampler: blend the two neighbouring cutoff levels, so vibrato, slides and arpeggios on a bright sample no longer switch the filter in one step. A 6‑cent rise can now drop a tone near the cutoff from 1.0 to 0.12. Add a test of pitch changing during a note (found by Sol) | S |
 | M5.B2 | Limiter drive and ceiling glide instead of jumping, if A2 confirms nothing upstream smooths them (Gemini) | S |
-| M5.B3 | Fix every finding A1 confirms, smallest first | S–M |
+| M5.B3 | Fix the defects A1 confirmed (items 1–4), smallest first, and correct decision 0028's mix rule (item 7) | S–M |
 | M5.B4 | Decide two behaviours and write them in decision records: whether tapping B while a D‑pad direction is held, between repeat ticks, counts as a chord (now it fires Back on release); and whether an envelope's release time is measured from full level (now) or from the sustain level | S |
 
 **Phase C: the proposals with the most support**
