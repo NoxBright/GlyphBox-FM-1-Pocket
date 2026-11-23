@@ -19,10 +19,26 @@ add_executable(tracker
 target_link_libraries(tracker PRIVATE tracker_appcore tracker_session tracker_platform tracker_ui tracker_engine)
 tracker_set_warnings(tracker)
 
-# The demo songs (M5.3) go beside the app, where it looks for them (platform::appDir()/demos).
+# macOS: an app bundle, Tracker.app (M5.4). Unsigned: no signing identity in this project yet.
+if(APPLE)
+    set_target_properties(tracker PROPERTIES
+        MACOSX_BUNDLE TRUE
+        OUTPUT_NAME Tracker
+        MACOSX_BUNDLE_BUNDLE_NAME Tracker
+        MACOSX_BUNDLE_GUI_IDENTIFIER io.github.noxbright.tracker
+        MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
+        MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION})
+    set(TRACKER_RESOURCES_DIR $<TARGET_BUNDLE_CONTENT_DIR:tracker>/Resources)
+else()
+    set(TRACKER_RESOURCES_DIR $<TARGET_FILE_DIR:tracker>)
+endif()
+
+# The demo songs (M5.3) go where the app looks for them (platform::appDir()/demos):
+# beside the executable, or in the bundle's Resources folder.
 add_custom_command(TARGET tracker POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SOURCE_DIR}/assets/demos $<TARGET_FILE_DIR:tracker>/demos
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SOURCE_DIR}/assets/demos ${TRACKER_RESOURCES_DIR}/demos
     VERBATIM)
+
 
 # Headless renderer: a project file in, a WAV out (M1.8). No window, no audio
 # device: only the engine and file access.
@@ -30,3 +46,20 @@ add_executable(tracker_render render_main.cpp ${PROJECT_SOURCE_DIR}/cmake/realti
 set_target_properties(tracker_render PROPERTIES OUTPUT_NAME tracker-render)
 target_link_libraries(tracker_render PRIVATE tracker_session tracker_engine tracker_platform)
 tracker_set_warnings(tracker_render)
+
+# Packaging (M5.4): `cpack --config build/<preset>/CPackConfig.cmake -C Release` makes
+# Tracker-<version>-<system>.zip with the app, tracker-render, the demos and the documents.
+if(APPLE)
+    install(TARGETS tracker BUNDLE DESTINATION .) # the demos are inside the bundle
+    install(TARGETS tracker_render RUNTIME DESTINATION .)
+else()
+    install(TARGETS tracker tracker_render RUNTIME DESTINATION .)
+    install(DIRECTORY ${PROJECT_SOURCE_DIR}/assets/demos DESTINATION .)
+endif()
+install(FILES
+    ${PROJECT_SOURCE_DIR}/README.md
+    ${PROJECT_SOURCE_DIR}/LICENSE
+    ${PROJECT_SOURCE_DIR}/THIRD_PARTY.md
+    ${PROJECT_SOURCE_DIR}/AI_TRANSPARENCY.md
+    ${PROJECT_SOURCE_DIR}/docs/MANUAL.md
+    DESTINATION .)

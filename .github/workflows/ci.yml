@@ -55,6 +55,29 @@ jobs:
       - name: Test (Release)
         run: ctest --preset ninja-release
 
+      # M5.4: the Release build as a zip (Windows: tracker.exe and its runtime; macOS: Tracker.app).
+      - name: Package
+        run: cpack --config build/ninja/CPackConfig.cmake -C Release -B build/package
+
+      - name: Check the package
+        shell: bash
+        run: |
+          ls -l build/package
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            unzip -l build/package/*.zip | grep -q "Tracker.app/Contents/Resources/demos/1-kit-groove.trk"
+            unzip -l build/package/*.zip | grep -q "Tracker.app/Contents/MacOS/Tracker"
+          else
+            unzip -l build/package/*.zip | grep -q "demos/1-kit-groove.trk"
+            unzip -l build/package/*.zip | grep -q "tracker.exe"
+          fi
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v7
+        with:
+          name: tracker-${{ runner.os }}
+          path: build/package/*.zip
+          if-no-files-found: error
+
       - name: Upload golden-screen diffs
         if: failure()
         uses: actions/upload-artifact@v7

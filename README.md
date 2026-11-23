@@ -51,7 +51,9 @@ cmake --build --preset ninja-debug
 ctest --preset ninja-debug
 ```
 
-The executable is `build/<preset>/app/<Config>/tracker` (`.exe` on Windows).
+The executable is `build/<preset>/app/<Config>/tracker` (`.exe` on Windows; on macOS the app bundle `Tracker.app`).
+
+**Packaging:** after a Release build, `cpack --config build/<preset>/CPackConfig.cmake -C Release` makes `Tracker-<version>-<system>.zip`: on Windows `tracker.exe` with its runtime DLLs, on macOS `Tracker.app` (not signed), each with `tracker-render`, the demo songs and the documents. CI builds both and keeps them as artifacts.
 
 **Controls** (gamepad: SELECT is also the X button and START also the Y button; keyboard: A = X, B = Z, L = A key, R = S, SELECT = Shift, START = Return):
 

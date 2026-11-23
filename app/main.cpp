@@ -469,6 +469,7 @@ int main(int argc, char** argv)
     session.newProject();
     session.setAutosaveInterval(sessionSettings.autosaveSeconds);
     session.setDemoFolder(platform::appDir() / "demos"); // M5.3: copied beside the app by the build
+    std::printf("  demos: %d in %s\n", session.demoCount(), (platform::appDir() / "demos").string().c_str());
     std::printf("  projects: %s\n", projectsDir.string().c_str());
     const ui::Recovery recovery = session.recovery();
     if (recovery.available) {
