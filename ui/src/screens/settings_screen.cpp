@@ -23,15 +23,15 @@ constexpr int kValueCol = 16;
 constexpr int kValueWidth = kCols - kValueCol;
 constexpr int kInUseRow = 4;
 
-constexpr int kFieldRow[SettingsScreen::FieldCount] = {2, 3, 6, 7, 8, 9, 11, 12, 13, 15, 16, 17, 19};
-constexpr const char* kFieldLabel[SettingsScreen::FieldCount] = {"OUTPUT", "BUFFER", "OUT",    "CLOCK",   "IN",
-                                                                 "OFFSET", "FACE",   "STICK",  "KEYS",    "SCALE",
-                                                                 "SCREEN", "COLOURS", "AUTOSAVE"};
+constexpr int kFieldRow[SettingsScreen::FieldCount] = {2, 3, 6, 7, 8, 9, 11, 12, 13, 15, 16, 17, 19, 21, 22};
+constexpr const char* kFieldLabel[SettingsScreen::FieldCount] = {"OUTPUT", "BUFFER",  "OUT",      "CLOCK",  "IN",
+                                                                 "OFFSET", "FACE",    "STICK",    "KEYS",   "SCALE",
+                                                                 "SCREEN", "COLOURS", "AUTOSAVE", "FORMAT", "STEMS"};
 struct Group {
     int row;
     const char* name;
 };
-constexpr Group kGroups[] = {{2, "AUDIO"}, {6, "MIDI"}, {11, "PAD"}, {15, "VIEW"}, {19, "SAVE"}};
+constexpr Group kGroups[] = {{2, "AUDIO"}, {6, "MIDI"}, {11, "PAD"}, {15, "VIEW"}, {19, "SAVE"}, {21, "EXPORT"}};
 
 bool isDeviceField(int f) noexcept { return f == F::Output || f == F::Buffer || f == F::MidiOut || f == F::MidiIn; }
 
@@ -121,6 +121,15 @@ void SettingsScreen::change(ScreenContext& ctx, int direction, bool toEnd)
         next.palette = toEnd ? (direction > 0 ? kPaletteCount - 1 : 0) : std::clamp(next.palette + direction, 0, kPaletteCount - 1);
         break;
     case Autosave: next.autosaveSeconds = stepChoice(kAutosaveChoices, next.autosaveSeconds, direction, toEnd); break;
+    case ExportBits: {
+        // 32 float, 24, 16: Right goes towards fewer bits.
+        const auto it = std::find(kExportBitChoices.begin(), kExportBitChoices.end(), next.exportBits);
+        const int at = it == kExportBitChoices.end() ? 0 : static_cast<int>(it - kExportBitChoices.begin());
+        const int last = static_cast<int>(kExportBitChoices.size()) - 1;
+        next.exportBits = kExportBitChoices[static_cast<std::size_t>(toEnd ? (direction > 0 ? last : 0) : std::clamp(at + direction, 0, last))];
+        break;
+    }
+    case ExportStems: next.exportStems = direction > 0; break;
     default: return;
     }
     if (isDeviceField(field_)) {
@@ -153,6 +162,8 @@ void SettingsScreen::reset(ScreenContext& ctx)
     case Display: next.fullscreen = defaults.fullscreen; break;
     case Colours: next.palette = defaults.palette; break;
     case Autosave: next.autosaveSeconds = defaults.autosaveSeconds; break;
+    case ExportBits: next.exportBits = defaults.exportBits; break;
+    case ExportStems: next.exportStems = defaults.exportStems; break;
     default: break;
     }
     drafting_ = -1;
@@ -329,6 +340,14 @@ void SettingsScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
                 value = text;
             }
             break;
+        case ExportBits:
+            value = shown.exportBits == 32 ? "32-BIT FLOAT" : shown.exportBits == 24 ? "24-BIT" : "16-BIT";
+            colour = Colour::Name;
+            break;
+        case ExportStems:
+            value = shown.exportStems ? "ON" : "OFF: MIX ONLY";
+            colour = shown.exportStems ? Colour::Name : Colour::Empty;
+            break;
         default: break;
         }
         if (f == drafting_) {
@@ -390,6 +409,12 @@ void SettingsScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         case Display: decode = "F11 OR ALT+ENTER SWITCH IT TOO"; break;
         case Colours: decode = "MORE THEMES COME LATER"; break;
         case Autosave: decode = now.autosaveSeconds == 0 ? "A CRASH LOSES EVERYTHING UNSAVED" : "AT MOST THIS MUCH WORK IS AT RISK"; break;
+        case ExportBits:
+            decode = now.exportBits == 32 ? "EXACT; FOR A DAW OR MORE MIXING"
+                     : now.exportBits == 24 ? "STUDIO PCM, DITHERED"
+                                            : "CD QUALITY, DITHERED; PLAYS ANYWHERE";
+            break;
+        case ExportStems: decode = now.exportStems ? "MIX + A FILE PER TRACK AND SEND" : "ONLY MIX.WAV"; break;
         default: break;
         }
     }

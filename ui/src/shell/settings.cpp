@@ -98,7 +98,10 @@ std::string formatSettings(const Settings& s)
     o << "display.fullscreen = " << onOff(s.fullscreen) << "\n";
     o << "display.palette = " << s.palette << "\n\n";
     o << "# Autosave of unsaved work, every this many seconds (0: off).\n";
-    o << "project.autosave_seconds = " << s.autosaveSeconds << "\n";
+    o << "project.autosave_seconds = " << s.autosaveSeconds << "\n\n";
+    o << "# Export: WAV sample format (32: float, 24, or 16 with dither) and whether stems are written.\n";
+    o << "export.bits = " << s.exportBits << "\n";
+    o << "export.stems = " << onOff(s.exportStems) << "\n";
     return o.str();
 }
 
@@ -161,6 +164,14 @@ Settings parseSettings(std::string_view text, std::vector<std::string>& warnings
             ok = parseInt(value, 0, 255, s.palette);
         } else if (key == "project.autosave_seconds") {
             ok = parseInt(value, 0, 3600, s.autosaveSeconds);
+        } else if (key == "export.bits") {
+            int bits = 32;
+            ok = parseInt(value, 16, 32, bits) && (bits == 16 || bits == 24 || bits == 32);
+            if (ok) {
+                s.exportBits = bits;
+            }
+        } else if (key == "export.stems") {
+            ok = parseBool(value, s.exportStems);
         } else {
             warnings.push_back("line " + std::to_string(lineNo) + ": unknown setting \"" + std::string(key) + "\"");
             continue;

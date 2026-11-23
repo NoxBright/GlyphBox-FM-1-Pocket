@@ -1,7 +1,8 @@
 #pragma once
 
 // Export to files (M4.1, decision 0033): the engine's exportSong() streamed into
-// 32-bit float WAVs in one folder, so a long song never sits in memory.
+// WAVs in one folder, so a long song never sits in memory. `bits` (M5.D5):
+// 32 = float (the engine's samples exactly), 24 or 16 = PCM with TPDF dither.
 //
 //   mix.wav                 the song as it sounds (master included)
 //   track-1.wav..track-8.wav   with stems: each track after its channel strip
@@ -35,6 +36,6 @@ std::string exportFileName(int stream);
 ExportFilesResult exportToFolder(const engine::model::Song& song, const engine::SampleBank& samples, int sampleRate,
                                  const std::filesystem::path& folder, const engine::ExportOptions& options,
                                  std::atomic<std::uint64_t>* framesDone = nullptr,
-                                 const std::atomic<bool>* cancel = nullptr);
+                                 const std::atomic<bool>* cancel = nullptr, int bits = 32);
 
 } // namespace tracker::app

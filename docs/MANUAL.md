@@ -91,6 +91,7 @@ App settings, not the project's: they are kept in `settings.txt` in your user da
 - **PAD:** FACE says which face button is A (BY LABEL, XBOX: bottom, NINTENDO: right); STICK makes the left stick move like the D‑pad. KEYS shows whether the keyboard keeps its default keys. **A** on KEYS asks for the key of each button in turn (UP, DOWN, LEFT, RIGHT, A, B, SELECT, START, L, R): press one key for each; a key already given is refused; **Escape** cancels and keeps the old keys. While it asks, nothing else reacts. `settings.txt` can also give a button several keys. B+A puts every key back.
 - **VIEW:** SCALE is the window's whole‑number size (AUTO: the largest that fits); SCREEN is WINDOW or FULL (F11 and Alt+Enter still switch it); COLOURS chooses the palette (DEFAULT or HIGH CONTRAST).
 - **SAVE:** AUTOSAVE is OFF or every 5–120 seconds.
+- **EXPORT:** FORMAT is 32‑BIT FLOAT (exact, the default), 24‑BIT or 16‑BIT (both dithered, for players that don't take float files); STEMS ON writes a file per track and send beside the mix, OFF only `mix.wav`.
 - A+Left/Right changes a setting, A+Up/Down jumps to the first or last choice (OFFSET: 10 ms), B+A restores the default. A setting waiting for A shows in amber; moving away forgets it.
 
 ### Chain
@@ -154,7 +155,7 @@ Draws the 16 waves a Wave instrument can play as DRAWN 0–F. A wave has up to 1
 - **EXPORT:** A renders the song once from row 00, plus the echoes and reverb that ring on after it, faster than real time, in the background; you can keep working. The line shows `EXPORTING` and the time written so far; A again stops it. The files go to the `exports` folder next to your project slots (`exports/slot-NN`, or `exports/new` for a project not saved yet):
   - `mix.wav`: the song as you hear it.
   - `track-1.wav` … `track-8.wav`: each track after its channel strip (volume, pan, width), and `send-a.wav`, `send-b.wav`: the delay and reverb returns. Together these stems are the mix before the master section; tracks that never sound are left out.
-  - All are 32‑bit float WAVs at 48 kHz, which any audio editor or DAW opens. An export sounds exactly like playing the song from the top.
+  - All are WAVs at 48 kHz: 32‑bit float unless the Settings screen's EXPORT FORMAT says 24‑ or 16‑bit (with dither). A float export sounds exactly like playing the song from the top. With STEMS OFF only `mix.wav` is written.
 - **RECOVER** appears only when an earlier run ended with unsaved work (a crash, or quitting without saving). The line above it says when that work was last autosaved, and from which slot. A opens it as the current project, still unsaved, so save it to keep it. If the open project has unsaved changes, A is asked for twice. B+A twice throws the work away. When there is such work, the app starts on this screen with the cursor on RECOVER.
 
 ### Groove (below Chain)

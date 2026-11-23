@@ -17,6 +17,8 @@
 //          SCREEN   WINDOW or FULL
 //          COLOURS  the palette
 //   SAVE   AUTOSAVE OFF or every 5-120 s
+//   EXPORT FORMAT   32-BIT FLOAT, 24-BIT or 16-BIT (dithered) WAVs (M5.D5)
+//          STEMS    ON: the mix and a file per track and send; OFF: the mix alone
 // Controls:
 //   Up/Down          choose a setting
 //   A + Left/Right   change it (A + Up/Down: the first/last choice). OUTPUT,
@@ -35,7 +37,8 @@ namespace tracker::ui {
 class SettingsScreen : public Screen {
 public:
     enum Field : int {
-        Output = 0, Buffer, MidiOut, Clock, MidiIn, Offset, Face, Stick, Keys, Scale, Display, Colours, Autosave, FieldCount
+        Output = 0, Buffer, MidiOut, Clock, MidiIn, Offset, Face, Stick, Keys, Scale, Display, Colours, Autosave,
+        ExportBits, ExportStems, FieldCount
     };
 
     void handle(const Action& action, ScreenContext& ctx) override;

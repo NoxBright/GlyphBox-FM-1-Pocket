@@ -184,6 +184,7 @@ void AppSettings::start(std::vector<std::string>& log)
     updateLatency();
     if (hooks_.session != nullptr) {
         hooks_.session->setAutosaveInterval(session_.autosaveSeconds);
+        hooks_.session->setExportFormat(session_.exportBits, session_.exportStems);
     }
     if (hooks_.palette != nullptr) {
         *hooks_.palette = ui::builtInPalette(session_.palette);
@@ -254,6 +255,9 @@ ui::StoreResult AppSettings::apply(const ui::Settings& next)
     if (next.autosaveSeconds != old.autosaveSeconds && hooks_.session != nullptr) {
         hooks_.session->setAutosaveInterval(next.autosaveSeconds);
     }
+    if (hooks_.session != nullptr) {
+        hooks_.session->setExportFormat(next.exportBits, next.exportStems);
+    }
 
     // The file gets exactly the settings the user changed (not this run's command-line options).
 #define TRACKER_TAKE(field)            \
@@ -273,6 +277,8 @@ ui::StoreResult AppSettings::apply(const ui::Settings& next)
     TRACKER_TAKE(fullscreen)
     TRACKER_TAKE(palette)
     TRACKER_TAKE(autosaveSeconds)
+    TRACKER_TAKE(exportBits)
+    TRACKER_TAKE(exportStems)
 #undef TRACKER_TAKE
     if (!path_.empty()) {
         std::string error;

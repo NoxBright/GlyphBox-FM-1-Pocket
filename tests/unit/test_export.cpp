@@ -18,7 +18,9 @@
 
 #include <doctest.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <memory>
@@ -268,6 +270,49 @@ TEST_CASE("export to files: 32-bit float WAVs, silent stems left out, an earlier
     float first = 0.0f;
     std::memcpy(&first, bytes.data() + io::kFloatHeaderBytes, sizeof(float));
     CHECK(std::isfinite(first));
+}
+
+TEST_CASE("export to files: 24- and 16-bit PCM with dither match the float mix; the same export gives the same bytes; mix only (M5.D5)")
+{
+    const auto song = test::rackDemoSong();
+    MemorySink memory;
+    exportToMemory(*song, memory, false);
+    const std::vector<float>& mix = memory.streams[0];
+    std::string error;
+    for (int bits : {24, 16}) {
+        CAPTURE(bits);
+        TempDir dir;
+        ExportOptions o;
+        o.stems = false; // the mix alone
+        const app::ExportFilesResult r = app::exportToFolder(*song, kitSamplesFor(*song, kRate), kRate, dir.path, o, nullptr, nullptr, bits);
+        REQUIRE(r.ok);
+        REQUIRE(r.files.size() == 1);
+        CHECK_FALSE(fs::exists(dir.path / "track-1.wav"));
+        std::vector<std::uint8_t> bytes;
+        REQUIRE(platform::readFile(dir.path / "mix.wav", bytes, error));
+        const std::size_t width = static_cast<std::size_t>(bits / 8);
+        REQUIRE(bytes.size() == io::kPcmHeaderBytes + mix.size() * width);
+        const auto header = io::wavPcmHeader(r.report.frames, 2, kRate, bits);
+        CHECK(std::equal(header.begin(), header.end(), bytes.begin()));
+        // Every sample is the float mix, rounded with at most 1.5 LSB of dither and rounding.
+        const double full = bits == 24 ? 8388607.0 : 32767.0;
+        double worst = 0.0;
+        for (std::size_t i = 0; i < mix.size(); ++i) {
+            const std::uint8_t* p = bytes.data() + io::kPcmHeaderBytes + i * width;
+            std::int32_t v = bits == 24 ? static_cast<std::int32_t>(p[0] | (p[1] << 8) | (p[2] << 16)) : static_cast<std::int16_t>(p[0] | (p[1] << 8));
+            if (bits == 24 && (v & 0x800000) != 0) {
+                v -= 0x1000000;
+            }
+            worst = std::max(worst, std::fabs(v - std::clamp(static_cast<double>(mix[i]), -1.0, 1.0) * full));
+        }
+        CHECK(worst <= 1.5);
+        // Deterministic: a second export writes the same bytes.
+        TempDir again;
+        REQUIRE(app::exportToFolder(*song, kitSamplesFor(*song, kRate), kRate, again.path, o, nullptr, nullptr, bits).ok);
+        std::vector<std::uint8_t> second;
+        REQUIRE(platform::readFile(again.path / "mix.wav", second, error));
+        CHECK(second == bytes);
+    }
 }
 
 TEST_CASE("the session exports in the background into exports/; an empty song row says so")

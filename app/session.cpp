@@ -237,15 +237,18 @@ ui::StoreResult ProjectSession::startExport()
         exportMessage_.clear();
         exportOk_ = true;
     }
-    worker_ = std::thread([this, song, bank, where, label, rate] {
+    const int bits = exportBits_;
+    const bool stems = exportStems_;
+    worker_ = std::thread([this, song, bank, where, label, rate, bits, stems] {
         engine::ExportOptions options;
-        options.stems = true;
-        const ExportFilesResult r = exportToFolder(*song, bank, rate, where, options, &exportFrames_, &cancel_);
+        options.stems = stems;
+        const ExportFilesResult r = exportToFolder(*song, bank, rate, where, options, &exportFrames_, &cancel_, bits);
         std::string message;
         if (r.ok) {
             const auto seconds = static_cast<int>(r.report.frames / static_cast<std::uint64_t>(rate));
             message = "EXPORTED " + std::to_string(seconds / 60) + ":" + (seconds % 60 < 10 ? "0" : "") +
-                      std::to_string(seconds % 60) + " + " + std::to_string(r.files.size() - 1) + " STEMS";
+                      std::to_string(seconds % 60) + (stems ? " + " + std::to_string(r.files.size() - 1) + " STEMS" : std::string(" MIX")) +
+                      (bits == 32 ? "" : bits == 24 ? " 24-BIT" : " 16-BIT");
             std::printf("export: %s (%zu files, %llu frames, song %llu, peak %.3f)\n", where.string().c_str(),
                         r.files.size(), static_cast<unsigned long long>(r.report.frames),
                         static_cast<unsigned long long>(r.report.songFrames), static_cast<double>(r.report.peak));

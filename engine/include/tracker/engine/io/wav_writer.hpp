@@ -20,4 +20,13 @@ inline constexpr std::size_t kFloatHeaderBytes = 58;
 std::vector<std::uint8_t> wavFloatHeader(std::uint64_t frames, int channels, int sampleRate);
 std::vector<std::uint8_t> encodeWavFloat(std::span<const float> interleaved, int channels, int sampleRate);
 
+// 16- or 24-bit PCM WAV for export (M5.D5): the header alone (kPcmHeaderBytes),
+// and the samples, appended a block at a time. Each sample gets triangular
+// (TPDF) dither of +-1 LSB before rounding, so quiet passages fade into noise
+// instead of distorting. `rng` carries the dither between calls: the same
+// floats and starting state always give the same bytes, however they are split.
+inline constexpr std::size_t kPcmHeaderBytes = 44;
+std::vector<std::uint8_t> wavPcmHeader(std::uint64_t frames, int channels, int sampleRate, int bits);
+void appendPcm(std::span<const float> interleaved, int bits, std::uint32_t& rng, std::vector<std::uint8_t>& out);
+
 } // namespace tracker::engine::io

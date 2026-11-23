@@ -75,6 +75,12 @@ public:
     std::filesystem::path exportPath() const;
     // Blocks until no export is running (tests, and before the app quits).
     void waitForExport();
+    // Export format (M5.D5, from the settings): WAV bits (32 float, 24, 16) and whether to write stems.
+    void setExportFormat(int bits, bool stems) noexcept
+    {
+        exportBits_ = bits;
+        exportStems_ = stems;
+    }
 
     // Gives every sample slot the audio its current name calls for. Call once
     // per UI frame (after edits): cheap when nothing changed.
@@ -140,6 +146,8 @@ private:
     std::uint64_t intervalNs_ = 10'000'000'000ull;
 
     // The export worker and what it reports.
+    int exportBits_ = 32;
+    bool exportStems_ = true;
     std::thread worker_;
     std::atomic<bool> running_{false};
     std::atomic<bool> cancel_{false};

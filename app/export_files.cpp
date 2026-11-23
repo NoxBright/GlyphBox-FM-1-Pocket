@@ -23,25 +23,33 @@ struct WavStream {
     fs::path part;
     std::ofstream out;
     std::uint64_t frames = 0;
+    std::uint32_t dither = 0;          // PCM: the dither's state (M5.D5)
+    std::vector<std::uint8_t> pcm;     // PCM: the block being converted
 };
 
 class FileSink : public engine::ExportSink {
 public:
-    FileSink(const fs::path& folder, bool stems, int rate) : rate_(rate)
+    FileSink(const fs::path& folder, bool stems, int rate, int bits) : rate_(rate), bits_(bits == 16 || bits == 24 ? bits : 32)
     {
         for (int s = 0; s < (stems ? kStreams : 1); ++s) {
             auto w = std::make_unique<WavStream>();
             w->final = folder / exportFileName(s);
             w->part = folder / (exportFileName(s) + ".part");
+            w->dither = 0x9E3779B9u + static_cast<std::uint32_t>(s) * 0x85EBCA6Bu; // fixed: the same export, the same bytes
             w->out.open(w->part, std::ios::binary | std::ios::trunc);
             if (!w->out) {
                 error_ = "cannot write " + w->part.string();
                 return;
             }
-            const auto header = engine::io::wavFloatHeader(0, 2, rate_);
-            w->out.write(reinterpret_cast<const char*>(header.data()), static_cast<std::streamsize>(header.size()));
+            const auto head = header(0);
+            w->out.write(reinterpret_cast<const char*>(head.data()), static_cast<std::streamsize>(head.size()));
             streams_[static_cast<std::size_t>(s)] = std::move(w);
         }
+    }
+
+    std::vector<std::uint8_t> header(std::uint64_t frames) const
+    {
+        return bits_ == 32 ? engine::io::wavFloatHeader(frames, 2, rate_) : engine::io::wavPcmHeader(frames, 2, rate_, bits_);
     }
 
     bool ok() const noexcept { return error_.empty(); }
@@ -53,7 +61,13 @@ public:
         if (w == nullptr) {
             return true; // not wanted
         }
-        w->out.write(reinterpret_cast<const char*>(stereo.data()), static_cast<std::streamsize>(stereo.size_bytes()));
+        if (bits_ == 32) {
+            w->out.write(reinterpret_cast<const char*>(stereo.data()), static_cast<std::streamsize>(stereo.size_bytes()));
+        } else {
+            w->pcm.clear();
+            engine::io::appendPcm(stereo, bits_, w->dither, w->pcm);
+            w->out.write(reinterpret_cast<const char*>(w->pcm.data()), static_cast<std::streamsize>(w->pcm.size()));
+        }
         w->frames += stereo.size() / 2;
         if (!w->out) {
             error_ = "write failed: " + w->part.string();
@@ -71,9 +85,9 @@ public:
             if (w == nullptr) {
                 continue;
             }
-            const auto header = engine::io::wavFloatHeader(w->frames, 2, rate_);
+            const auto head = header(w->frames);
             w->out.seekp(0);
-            w->out.write(reinterpret_cast<const char*>(header.data()), static_cast<std::streamsize>(header.size()));
+            w->out.write(reinterpret_cast<const char*>(head.data()), static_cast<std::streamsize>(head.size()));
             w->out.close();
             std::error_code ec;
             if (!w->out.good() && error_.empty()) {
@@ -96,6 +110,7 @@ public:
 
 private:
     int rate_;
+    int bits_;
     std::array<std::unique_ptr<WavStream>, kStreams> streams_{};
     std::string error_;
 };
@@ -119,7 +134,7 @@ std::string exportFileName(int stream)
 
 ExportFilesResult exportToFolder(const engine::model::Song& song, const engine::SampleBank& samples, int sampleRate,
                                  const fs::path& folder, const engine::ExportOptions& options,
-                                 std::atomic<std::uint64_t>* framesDone, const std::atomic<bool>* cancel)
+                                 std::atomic<std::uint64_t>* framesDone, const std::atomic<bool>* cancel, int bits)
 {
     ExportFilesResult result;
     std::error_code ec;
@@ -130,7 +145,7 @@ ExportFilesResult exportToFolder(const engine::model::Song& song, const engine::
     }
     // An earlier export's files stay until this one has succeeded (see below), so a cancelled
     // or failed export never costs the last good one.
-    FileSink sink(folder, options.stems, sampleRate);
+    FileSink sink(folder, options.stems, sampleRate, bits);
     if (!sink.ok()) {
         result.error = sink.error();
         sink.finish({});

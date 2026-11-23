@@ -1,7 +1,7 @@
 // tracker-render: renders a project file to a WAV, headless (M1.8, DESIGN.md §5.5).
 //
 //   tracker-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]
-//   tracker-render PROJECT.trk --export DIR [--mix-only] [--row R] [--rate HZ]
+//   tracker-render PROJECT.trk --export DIR [--mix-only] [--bits 32|24|16] [--row R] [--rate HZ]
 //
 // The first form plays the song from row R (default 00) for S seconds
 // (default 10) at HZ (default 48000) through the same engine as the app, as
@@ -34,7 +34,7 @@ namespace {
 int usage()
 {
     std::fprintf(stderr, "usage: tracker-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]\n"
-                         "       tracker-render PROJECT.trk --export DIR [--mix-only] [--row R] [--rate HZ]\n");
+                         "       tracker-render PROJECT.trk --export DIR [--mix-only] [--bits 32|24|16] [--row R] [--rate HZ]\n");
     return 2;
 }
 
@@ -49,12 +49,19 @@ int main(int argc, char** argv)
     int rate = 48000;
     std::string exportDir;
     bool mixOnly = false;
+    int bits = 32; // export WAV format (M5.D5)
     for (int i = 1; i < argc; ++i) {
         const bool hasValue = i + 1 < argc;
         if (std::strcmp(argv[i], "--export") == 0 && hasValue) {
             exportDir = argv[++i];
         } else if (std::strcmp(argv[i], "--mix-only") == 0) {
             mixOnly = true;
+        } else if (std::strcmp(argv[i], "--bits") == 0 && hasValue) {
+            bits = std::atoi(argv[++i]);
+            if (bits != 16 && bits != 24 && bits != 32) {
+                std::fprintf(stderr, "--bits takes 32, 24 or 16\n");
+                return usage();
+            }
         } else if (std::strcmp(argv[i], "--seconds") == 0 && hasValue) {
             seconds = std::atof(argv[++i]);
         } else if (std::strcmp(argv[i], "--row") == 0 && hasValue) {
@@ -113,7 +120,7 @@ int main(int argc, char** argv)
         options.startRow = row;
         options.stems = !mixOnly;
         const auto start = std::chrono::steady_clock::now();
-        const app::ExportFilesResult r = app::exportToFolder(*project.song, bank, rate, exportDir, options);
+        const app::ExportFilesResult r = app::exportToFolder(*project.song, bank, rate, exportDir, options, nullptr, nullptr, bits);
         const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         if (!r.ok) {
             std::fprintf(stderr, "export failed: %s\n", r.error.c_str());

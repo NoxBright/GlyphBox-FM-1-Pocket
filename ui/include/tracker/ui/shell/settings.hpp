@@ -37,9 +37,14 @@ struct Settings {
     int palette = 0;        // index into builtInPalettes()
     // Projects (M4.5).
     int autosaveSeconds = 10; // 0 = off
+    // Export (M5.D5): WAV format, 32 (float, as before), 24 or 16 (with TPDF dither); stems or the mix alone.
+    int exportBits = 32;
+    bool exportStems = true;
 
     bool operator==(const Settings&) const = default;
 };
+
+inline constexpr std::array<int, 3> kExportBitChoices = {32, 24, 16};
 
 // The choices the screen steps through.
 inline constexpr std::array<int, 6> kBufferChoices = {64, 128, 256, 512, 1024, 2048};
