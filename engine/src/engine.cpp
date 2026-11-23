@@ -123,6 +123,9 @@ void Engine::resetForPlay() noexcept
 {
     midiAllOff(framesRendered_);
     midiForget(); // a play sends program, bend and volume afresh: the same MIDI every time
+    for (MidiTrack& mt : midiTracks_) {
+        mt.programOverride = -1; // ZP lasts until the next play
+    }
     for (TrackVoices& tv : voices_) {
         tv = TrackVoices{};
     }
@@ -246,6 +249,18 @@ void Engine::midiEvent(const StepEvent& e) noexcept
         const MidiParams p = readMidiParams(*inst);
         pushMidi(at, static_cast<std::uint8_t>(0xB0 | p.channel), p.cc, static_cast<std::uint8_t>(e.midiCc));
     }
+    if (midi && e.midiProgram >= 0) {
+        // ZP (decision 0047): this track's notes use the program from now on. With a note on the
+        // step it goes out with the note (after the old note's release); without one, at once.
+        mt.programOverride = e.midiProgram;
+        if (e.action != StepEvent::NoteAction::NoteOn) {
+            const std::uint8_t ch = readMidiParams(*inst).channel;
+            if (midiProgram_[ch] != e.midiProgram) {
+                pushMidi(at, static_cast<std::uint8_t>(0xC0 | ch), static_cast<std::uint8_t>(e.midiProgram), 0, 2);
+                midiProgram_[ch] = e.midiProgram;
+            }
+        }
+    }
     switch (e.action) {
     case StepEvent::NoteAction::NoteOn: {
         if (e.legato && mt.note >= 0) {
@@ -267,9 +282,10 @@ void Engine::midiEvent(const StepEvent& e) noexcept
         mt.volume = e.hasVolume ? e.volume : std::uint8_t{0xFF};
         // The level scales the velocity too, so a fading retrigger (0R) plays softer.
         mt.velocity = static_cast<std::uint8_t>(std::max(1, midiVelocity(e.hasVolume, e.volume, p) * e.level / 0xFF));
-        if (p.program != 0 && midiProgram_[p.channel] != p.program - 1) {
-            pushMidi(at, static_cast<std::uint8_t>(0xC0 | p.channel), static_cast<std::uint8_t>(p.program - 1), 0, 2);
-            midiProgram_[p.channel] = p.program - 1;
+        const int program = mt.programOverride >= 0 ? mt.programOverride : p.program - 1; // -1: none
+        if (program >= 0 && midiProgram_[p.channel] != program) {
+            pushMidi(at, static_cast<std::uint8_t>(0xC0 | p.channel), static_cast<std::uint8_t>(program), 0, 2);
+            midiProgram_[p.channel] = program;
         }
         midiModulate(mt, e.pitch, e.level, at); // bend and volume before the note
         const MidiPitch pitch = midiPitch(mt.base, e.pitch, mt.bendRange);

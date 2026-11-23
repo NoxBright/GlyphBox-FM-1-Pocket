@@ -199,6 +199,37 @@ TEST_CASE("MIDI out: one track's note-off never cuts the same note another track
     CHECK(offs[0] == p + 6 * kStep / kBlock * kBlock);
 }
 
+TEST_CASE("MIDI out: ZP changes the track's program mid-phrase, after the old note's release (decision 0047)")
+{
+    Rig r;
+    r.step(0, 48);                      // C-4: the instrument's program 5
+    r.step(2, 52, kCmdProgram, 0x0A);   // E-4 with ZP 0A
+    r.step(4, 55);                      // G-4: program 10 stays, nothing resent
+    r.step(5, kNoteEmpty, kCmdProgram, 0x0B); // ZP alone: sent at once
+    const std::uint64_t p = r.play(6 * kStep);
+    const auto m = r.messages();
+    std::vector<B> at2;
+    for (const Msg& x : m) {
+        if (x.frame == p + 2 * kStep) {
+            at2.push_back(x.bytes);
+        }
+    }
+    REQUIRE(at2.size() == 3);
+    CHECK(at2[0] == B{0x81, 60, 0x40}); // the old note ends first
+    CHECK(at2[1] == B{0xC1, 0x0A});     // then the program
+    CHECK(at2[2] == B{0x91, 64, 100});  // then the new note
+    int programs = 0;
+    bool sentAlone = false;
+    for (const Msg& x : m) {
+        if (x.bytes[0] == 0xC1) {
+            ++programs;
+            sentAlone = sentAlone || (x.frame == p + 5 * kStep && x.bytes[1] == 0x0B);
+        }
+    }
+    CHECK(programs == 3); // 5 at the start, 0A at step 2, 0B at step 5: none at step 4
+    CHECK(sentAlone);
+}
+
 TEST_CASE("MIDI out: an arpeggio plays new notes, each starting before the last one ends")
 {
     Rig r;

@@ -356,6 +356,7 @@ private:
         std::uint8_t volume = 0xFF;     // Volume column, for the volume CC
         std::uint8_t bendRange = 0;
         std::uint8_t volumeCc = 0;
+        int programOverride = -1;       // ZP: the program this track's notes use from now on, -1 = the instrument's
     };
     void midiNoteOn(std::uint8_t channel, std::uint8_t note, std::uint8_t velocity, std::uint64_t frame) noexcept;
     void midiNoteOff(std::uint8_t channel, std::uint8_t note, std::uint64_t frame) noexcept;

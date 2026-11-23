@@ -218,6 +218,7 @@ A new note resets the pitch and level left by slides and fades. Level `FF` is fu
 | 0Z | TABLE | xx | run table xx on this track | note |
 | ZB | HOP | xx | after this step, the next phrase starts at step x | step |
 | ZG | GROOVE | xx | this track uses groove xx from the next step | track |
+| ZP | MIDI PROGRAM | xx | MIDI instruments: this track's notes use program xx (00–7F) from here, instead of the instrument's PROGRAM; sent with the step's note, or at once | track |
 | ZT | TEMPO | xx | playback tempo xx BPM (14–FF); the song's tempo is unchanged | track |
 <!-- commands:end -->
 

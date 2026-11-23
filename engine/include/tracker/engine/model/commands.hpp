@@ -41,6 +41,7 @@ enum CommandId : std::uint8_t {
     kCmdGroove = 0x11,    // ZG xx  this track uses groove xx from the next step
     kCmdTable = 0x12,     // 0Z xx  run table xx on this track until the next note (decision 0020)
     kCmdMidiCc = 0x13,    // 0M xx  MIDI instruments: set the instrument's CC to xx (00-7F; decision 0035)
+    kCmdProgram = 0x14,   // ZP xx  MIDI instruments: program xx (00-7F) for this track from here (decision 0047)
 };
 
 enum class CommandValue : std::uint8_t { Byte, TwoDigits }; // xx, or x and y
@@ -53,7 +54,7 @@ struct CommandInfo {
 };
 
 // Sorted by code (the order A + Left/Right steps through).
-inline constexpr std::array<CommandInfo, 19> kCommands = {{
+inline constexpr std::array<CommandInfo, 20> kCommands = {{
     {kCmdArpeggio, "0A", "ARPEGGIO", CommandValue::TwoDigits},
     {kCmdCut, "0C", "CUT", CommandValue::TwoDigits},
     {kCmdSlideDown, "0D", "SLIDE DOWN", CommandValue::Byte},
@@ -72,6 +73,7 @@ inline constexpr std::array<CommandInfo, 19> kCommands = {{
     {kCmdTable, "0Z", "TABLE", CommandValue::Byte},
     {kCmdHop, "ZB", "HOP", CommandValue::Byte},
     {kCmdGroove, "ZG", "GROOVE", CommandValue::Byte},
+    {kCmdProgram, "ZP", "MIDI PROGRAM", CommandValue::Byte},
     {kCmdTempo, "ZT", "TEMPO", CommandValue::Byte},
 }};
 

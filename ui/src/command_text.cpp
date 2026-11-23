@@ -105,6 +105,9 @@ std::string commandDetail(std::uint8_t id, std::uint8_t v)
     case kCmdMidiCc:
         std::snprintf(b, sizeof(b), "MIDI CC VALUE %02X", v > 0x7F ? 0x7F : static_cast<int>(v));
         return b;
+    case kCmdProgram:
+        std::snprintf(b, sizeof(b), "PROGRAM %d", v > 0x7F ? 0x7F : static_cast<int>(v));
+        return b;
     default: return "UNKNOWN COMMAND";
     }
 }
@@ -131,6 +134,7 @@ std::string_view commandHelp(std::uint8_t id) noexcept
     case kCmdHop: return "END THE PHRASE, NEXT FROM STEP X";
     case kCmdGroove: return "USE GROOVE XX FROM THE NEXT STEP";
     case kCmdTempo: return "PLAY AT XX BPM (14-FF)";
+    case kCmdProgram: return "MIDI: PROGRAM XX FOR THIS TRACK";
     default: return {};
     }
 }
