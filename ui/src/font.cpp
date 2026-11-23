@@ -52,7 +52,7 @@ constexpr std::uint16_t setCodepoint(char c) noexcept
 }
 static_assert(setCodepoint(glyph::Dither0) == 0xE000 && setCodepoint(glyph::PlayIcon) == 0xE011 &&
                   setCodepoint(glyph::Stop) == 0xE012 && setCodepoint(glyph::Record) == 0xE013 &&
-                  setCodepoint(glyph::Folder) == 0xE030 && setCodepoint(glyph::Save) == 0xE031 &&
+                  setCodepoint(glyph::Folder) == 0xE030 && setCodepoint(glyph::Save) == 0xE031 && setCodepoint(glyph::Menu) == 0xE032 &&
                   setCodepoint(glyph::Star) == 0xE037 && setCodepoint(glyph::Hourglass) == 0xE039 &&
                   setCodepoint(glyph::File) == 0xE03B && setCodepoint(glyph::Clock) == 0xE03C &&
                   setCodepoint(glyph::Metronome) == 0xE03D && setCodepoint(glyph::Theme) == 0xE03F &&

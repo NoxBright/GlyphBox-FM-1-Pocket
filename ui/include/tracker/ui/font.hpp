@@ -40,6 +40,7 @@ inline constexpr char Stop = '\x9F';
 inline constexpr char Record = '\xA0';
 inline constexpr char Folder = '\xB1';
 inline constexpr char Save = '\xB2';
+inline constexpr char Menu = '\xB3';     // three bars: the Settings screen on the mini-map
 inline constexpr char Star = '\xB8';
 inline constexpr char Hourglass = '\xBA';
 inline constexpr char File = '\xBC';

@@ -15,7 +15,8 @@ namespace {
 
 // Screen map letters (DESIGN.md §3.3).
 constexpr std::string_view kMainRow = "SCPIT";
-constexpr char kAbove[AppShell::ScreenCount] = {'*', 'P', 'F', 0, 0}; // * = Settings (M4.6)
+// Settings (M4.6) is the glyph set's MENU mark (three bars), not a letter.
+constexpr char kAbove[AppShell::ScreenCount] = {glyph::Menu, 'P', 'F', 0, 0};
 constexpr char kBelow[AppShell::ScreenCount] = {'H', 'G', 'R', 'W', 0}; // H = History (M5.D7)
 
 } // namespace

@@ -87,7 +87,7 @@ Every screen has a **decode line** at the bottom that explains the field under t
 - Live play starts like any play (racks, effects and voices reset) and sends MIDI clock like the song. The mode is not saved with the project.
 
 ### Settings (above Song)
-App settings, not the project's: they are kept in `settings.txt` in the app's folder (see *Where your files live*) and take effect at once. The mini‑map shows `*` above `S`.
+App settings, not the project's: they are kept in `settings.txt` in the app's folder (see *Where your files live*) and take effect at once. The mini‑map shows a three‑bar menu mark above `S`.
 - **AUDIO:** OUTPUT is the sound device (SYSTEM DEFAULT, or one by name); BUFFER is 64–2048 frames (smaller reacts faster, larger is safer against dropouts). The line below says what the device really uses. Changing either restarts the audio, so it waits for **A**.
 - **MIDI:** OUT is the port the MIDI instruments' notes go to (and the clock, if CLOCK is ON); IN is the port whose clock the tracker follows; OFFSET sends MIDI up to 100 ms earlier or later than the audio, if other gear sounds ahead of or behind the tracker. Choosing a port waits for **A**.
 - **PAD:** FACE says which face button is A (BY LABEL, XBOX: bottom, NINTENDO: right); STICK makes the left stick move like the D‑pad. KEYS shows whether the keyboard keeps its default keys. **A** on KEYS asks for the key of each button in turn (UP, DOWN, LEFT, RIGHT, A, B, SELECT, START, L, R): press one key for each; a key already given is refused; **Escape** cancels and keeps the old keys. While it asks, nothing else reacts. `settings.txt` can also give a button several keys. B+A puts every key back.
