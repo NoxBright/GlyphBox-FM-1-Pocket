@@ -16,7 +16,8 @@
 //   clamped to C-0..B-9. The Instrument column sets the track's instrument
 //   until changed. OFF releases the note. Stopping releases every note.
 // - Tables (decision 0020): 0Z starts one on a track; it plays one row per
-//   tick (volume, transpose, FX, CMD), loops after row F (ZB in a row jumps),
+//   tick, or every N ticks with its RATE (decision 0044) (volume, transpose,
+//   FX, CMD), loops after row F (ZB in a row jumps),
 //   and stops at the next note that does not start it again. An instrument can
 //   name a table that every one of its notes starts (decision 0042); 0Z on the
 //   note replaces it, and 0Z with no such table (80-FF) plays the note without one.
@@ -171,6 +172,7 @@ private:
         int tableJump = -1;                  // ZB in a table row: the next row
         int tableTranspose = 0;              // semitones from the current row
         bool tableFresh = false;             // started this tick: play row 0, do not advance
+        int tableWait = 0;                   // ticks the current row still holds (table rate, decision 0044)
         int previewNote = -1;                // >= 0: table preview of this note
         int previewTable = -1;               // ... with this table
         int queued = kLiveNone;              // live mode: song row next, kLiveStop, or kLiveNone

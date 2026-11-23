@@ -511,12 +511,18 @@ bool Sequencer::tickTable(const Song& song, Track& t, StepEvent& e) noexcept
     if (t.table < 0) {
         return false;
     }
+    const Table& table = song.tables[static_cast<std::size_t>(t.table)];
     if (!t.tableFresh) {
+        if (t.tableWait > 0) {
+            --t.tableWait; // a slower table (decision 0044): the row holds, its transpose stays
+            return false;
+        }
         t.tableRow = t.tableJump >= 0 ? t.tableJump : (t.tableRow + 1) % kTableSteps;
     }
     t.tableFresh = false;
     t.tableJump = -1;
-    const TableStep& ts = song.tables[static_cast<std::size_t>(t.table)].steps[static_cast<std::size_t>(t.tableRow)];
+    t.tableWait = tableTicksPerRow(table) - 1;
+    const TableStep& ts = table.steps[static_cast<std::size_t>(t.tableRow)];
     t.tableTranspose = ts.transpose;
     bool any = false;
     if ((ts.flags & kStepHasVolume) != 0) {
@@ -548,6 +554,7 @@ bool Sequencer::tickTable(const Song& song, Track& t, StepEvent& e) noexcept
             applyCommand(t, e, ts.cmd, ts.cmdValue); // switch tables: its row 0 plays next tick
             t.tableFresh = false;
             t.tableRow = kTableSteps - 1;
+            t.tableWait = 0;
         } // no such table: the running one carries on undisturbed
         break;
     default: applyCommand(t, e, ts.cmd, ts.cmdValue); break;

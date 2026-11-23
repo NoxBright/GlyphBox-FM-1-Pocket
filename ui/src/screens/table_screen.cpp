@@ -24,6 +24,7 @@ using namespace engine::model;
 using screen_util::hexDigit;
 
 constexpr int kFirstRow = 3;
+constexpr int kRateCol = 16; // the RATE value, on the title row (decision 0044)
 constexpr int kDecodeRow = kRows - 1;
 constexpr int kFieldCol[TableScreen::FieldCount] = {2, 5, 9, 11, 14, 16};
 constexpr int kFieldWidth[TableScreen::FieldCount] = {2, 3, 2, 2, 2, 2};
@@ -194,8 +195,39 @@ void TableScreen::clear(ScreenContext& ctx)
     ctx.doc.edit(setTableStep(ctx.doc.song(), table_, row_, s));
 }
 
+void TableScreen::changeRate(ScreenContext& ctx, int delta)
+{
+    TableStep s = ctx.doc.song().tables[static_cast<std::size_t>(table_)].steps[0];
+    const int ticks = delta == 0 ? 1 : std::clamp(s.rate + 1 + delta, 1, kMaxTableTicksPerRow);
+    s.rate = static_cast<std::uint8_t>(ticks - 1);
+    ctx.doc.edit(setTableStep(ctx.doc.song(), table_, 0, s));
+}
+
 void TableScreen::handle(const Action& a, ScreenContext& ctx)
 {
+    if (row_ < 0) {
+        // The RATE field above the rows (decision 0044).
+        switch (a.type) {
+        case ActionType::Move:
+        case ActionType::PageJump:
+            if (a.dir == Direction::Down) {
+                row_ = 0;
+            }
+            break;
+        case ActionType::ValueChange:
+            changeRate(ctx, a.dir == Direction::Right ? 1 : a.dir == Direction::Left ? -1 : a.dir == Direction::Up ? 4 : -4);
+            break;
+        case ActionType::Cut: changeRate(ctx, 0); break; // back to every tick
+        case ActionType::PrevItem: table_ = std::max(0, table_ - 1); break;
+        case ActionType::NextItem: table_ = std::min(kTableCount - 1, table_ + 1); break;
+        default: break;
+        }
+        return;
+    }
+    if (a.type == ActionType::Move && a.dir == Direction::Up && row_ == 0 && !sel_.active) {
+        row_ = -1;
+        return;
+    }
     if (blockAction(a, sel_, clip_, row_, kGroupOf[field_], kGroupCount,
                     ctx.doc.song().tables[static_cast<std::size_t>(table_)].steps, copyGroups, clearGroups,
                     [&](int r, const TableStep& s) { ctx.doc.edit(setTableStep(ctx.doc.song(), table_, r, s)); })) {
@@ -246,6 +278,10 @@ void TableScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
 
     drawTextAt(fb, 0, 0, "TABLE", Colour::Title);
     drawTextAt(fb, 6, 0, hex2(static_cast<std::uint8_t>(table_)).view(), Colour::Value);
+    const int ticks = tableTicksPerRow(table);
+    const Hex2 rate = hex2(static_cast<std::uint8_t>(ticks));
+    drawTextAt(fb, kRateCol - 5, 0, "RATE", row_ < 0 ? Colour::Text : Colour::Label);
+    drawTextAt(fb, kRateCol, 0, rate.view(), ticks == 1 ? Colour::Empty : Colour::Value);
 
     constexpr std::string_view labels[] = {"VL", "TSP", "FX", "CMD"};
     constexpr int labelCol[] = {2, 5, 9, 14};
@@ -304,7 +340,11 @@ void TableScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
             }
         }
     }
-    drawCursor(fb, kFieldCol[field_], kFirstRow + row_, cursorText.substr(0, static_cast<std::size_t>(kFieldWidth[field_])));
+    if (row_ < 0) {
+        drawCursor(fb, kRateCol, 0, rate.view());
+    } else {
+        drawCursor(fb, kFieldCol[field_], kFirstRow + row_, cursorText.substr(0, static_cast<std::size_t>(kFieldWidth[field_])));
+    }
 
     // What START auditions.
     const int infoRow = kFirstRow + kTableSteps + 1;
@@ -320,8 +360,17 @@ void TableScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
 
     // Decode line.
     fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);
-    const TableStep& s = table.steps[static_cast<std::size_t>(row_)];
     char text[40];
+    if (row_ < 0) {
+        if (ticks == 1) {
+            drawTextAt(fb, 0, kDecodeRow, "RATE 01: ONE ROW EVERY TICK", Colour::Label);
+        } else {
+            std::snprintf(text, sizeof(text), "RATE %02X: ONE ROW EVERY %d TICKS", static_cast<unsigned>(ticks), ticks);
+            drawTextAt(fb, 0, kDecodeRow, text, Colour::Text);
+        }
+        return;
+    }
+    const TableStep& s = table.steps[static_cast<std::size_t>(row_)];
     if (drawSelectionStatus(fb, sel_, sel_.bottom(row_) - sel_.top(row_) + 1)) {
         return;
     }

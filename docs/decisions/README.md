@@ -47,3 +47,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0041](0041-release-time-from-current-level.md) | Envelope release is timed from the level reached (amends 0026's release) | accepted |
 | [0042](0042-instrument-table.md) | The instrument table | accepted |
 | [0043](0043-live-change-at-phrase.md) | Live mode: change at the next phrase | accepted |
+| [0044](0044-table-rate.md) | Table rate | accepted |

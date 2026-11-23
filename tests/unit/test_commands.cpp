@@ -549,6 +549,25 @@ TEST_CASE("an instrument table starts with every note; 0Z replaces it, 0Z with n
     CHECK(instrumentTable(plain->instruments[0]) == -1);
 }
 
+TEST_CASE("a table's RATE holds each row for that many ticks; its volume and FX go out once per row (decision 0044)")
+{
+    auto s = song();
+    row(*s, 3, 0, 0, kCmdNone, 0, 0x40);
+    row(*s, 3, 1, 12, kCmdNone, 0, 0x80);
+    row(*s, 3, 2, 7, kCmdHop, 0x00);
+    s->tables[3].steps[0].rate = 2; // 3 ticks per row
+    set(*s, 0, step(48, kCmdTable, 0x03));
+    const auto ev = run(*s, 12);
+    CHECK(pitchPerTick(ev, 12) == V{0, 0, 0, 192, 192, 192, 112, 112, 112, 0, 0, 0});
+    int volumes = 0;
+    for (const Tick& t : ev) {
+        volumes += t.e.hasVolume ? 1 : 0;
+    }
+    CHECK(volumes == 3); // rows 0, 1 and 0 again: once each, not every tick
+    CHECK(tableTicksPerRow(s->tables[3]) == 3);
+    CHECK(tableTicksPerRow(s->tables[0]) == 1); // the default: every tick, as before
+}
+
 TEST_CASE("a 0Z with no such table, inside a table, leaves the running table alone (review fix)")
 {
     auto s = song();

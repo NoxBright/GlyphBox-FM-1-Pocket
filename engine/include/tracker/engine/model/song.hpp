@@ -67,7 +67,7 @@ struct TableStep {
     std::uint8_t fxValue = 0;
     std::uint8_t cmd = kCmdNone;
     std::uint8_t cmdValue = 0;
-    std::uint8_t reserved = 0;        // keeps the step 8 bytes; must stay 0
+    std::uint8_t rate = 0;            // step 0 only: ticks per row - 1 (decision 0044); 0 in the other steps
     bool operator==(const TableStep&) const = default;
 };
 
@@ -75,6 +75,15 @@ struct Table {
     std::array<TableStep, kTableSteps> steps{};
     bool operator==(const Table&) const = default;
 };
+
+inline constexpr int kMaxTableTicksPerRow = 16;
+
+// How many ticks each row of `t` lasts: 1 (the default, every tick) to 16.
+constexpr int tableTicksPerRow(const Table& t) noexcept
+{
+    const int r = t.steps[0].rate + 1;
+    return r > kMaxTableTicksPerRow ? kMaxTableTicksPerRow : r;
+}
 
 // --- Groove ----------------------------------------------------------------------
 

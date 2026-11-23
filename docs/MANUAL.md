@@ -142,8 +142,9 @@ Draws the 16 waves a Wave instrument can play as DRAWN 0–F. A wave has up to 1
 ### Table
 16 rows, played **one per tick** while a table runs: `VL TSP FX CMD`.
 - **TSP** shifts the playing note by semitones for that tick; it does not add up over rows. So rows 0 / +4 / +7 with `ZB00` on the last one make an arpeggio.
-- A table starts with `0Zxx` on a phrase step and stops at the next note that doesn't start it again.
+- A table starts with `0Zxx` on a phrase step (or with every note of an instrument whose TABLE names it) and stops at the next note that doesn't start it again.
 - After row F it loops to row 0, and `ZB x` jumps to row x.
+- **RATE** (Up from row 0, on the title row) slows the table down: each row lasts `01`–`10` ticks. `01`, the default, is one row per tick. A row's volume, FX and command act once when the row starts; its transpose holds until the next row.
 - **START** plays one note of the current instrument with the table running.
 
 ### Project (above Chain)
