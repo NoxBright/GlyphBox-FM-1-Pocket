@@ -172,10 +172,31 @@ void Engine::midiForget() noexcept
     midiLevel_.fill(-1);
 }
 
+// Notes on and off, counted per channel and note (M5.D4): when two tracks hold
+// the same note on the same channel, the note-off goes out only when the last
+// of them lets go, so one track never cuts off another's note.
+void Engine::midiNoteOn(std::uint8_t channel, std::uint8_t note, std::uint8_t velocity, std::uint64_t frame) noexcept
+{
+    pushMidi(frame, static_cast<std::uint8_t>(0x90 | channel), note, velocity);
+    std::uint8_t& held = midiHeld_[static_cast<std::size_t>(channel) * 128 + note];
+    held = static_cast<std::uint8_t>(std::min(255, held + 1));
+}
+
+void Engine::midiNoteOff(std::uint8_t channel, std::uint8_t note, std::uint64_t frame) noexcept
+{
+    std::uint8_t& held = midiHeld_[static_cast<std::size_t>(channel) * 128 + note];
+    if (held > 0) {
+        --held;
+    }
+    if (held == 0) {
+        pushMidi(frame, static_cast<std::uint8_t>(0x80 | channel), note, 0x40);
+    }
+}
+
 void Engine::midiRelease(MidiTrack& mt, std::uint64_t frame) noexcept
 {
     if (mt.note >= 0) {
-        pushMidi(frame, static_cast<std::uint8_t>(0x80 | mt.channel), static_cast<std::uint8_t>(mt.note), 0x40);
+        midiNoteOff(mt.channel, static_cast<std::uint8_t>(mt.note), frame);
         mt.note = -1;
     }
 }
@@ -185,6 +206,7 @@ void Engine::midiAllOff(std::uint64_t frame) noexcept
     for (MidiTrack& mt : midiTracks_) {
         midiRelease(mt, frame);
     }
+    midiHeld_.fill(0);
 }
 
 // The sounding note follows the track's pitch offset and level: bend within the
@@ -207,8 +229,8 @@ void Engine::midiModulate(MidiTrack& mt, std::int16_t pitch, std::uint8_t level,
     }
     if (mt.note >= 0 && mt.note != p.note) {
         // Legato: the new note starts before the old one ends.
-        pushMidi(frame, static_cast<std::uint8_t>(0x90 | ch), p.note, mt.velocity);
-        pushMidi(frame, static_cast<std::uint8_t>(0x80 | ch), static_cast<std::uint8_t>(mt.note), 0x40);
+        midiNoteOn(ch, p.note, mt.velocity, frame);
+        midiNoteOff(ch, static_cast<std::uint8_t>(mt.note), frame);
         mt.note = p.note;
     }
 }
@@ -251,7 +273,7 @@ void Engine::midiEvent(const StepEvent& e) noexcept
         }
         midiModulate(mt, e.pitch, e.level, at); // bend and volume before the note
         const MidiPitch pitch = midiPitch(mt.base, e.pitch, mt.bendRange);
-        pushMidi(at, static_cast<std::uint8_t>(0x90 | p.channel), pitch.note, mt.velocity);
+        midiNoteOn(p.channel, pitch.note, mt.velocity, at);
         mt.note = pitch.note;
         return;
     }

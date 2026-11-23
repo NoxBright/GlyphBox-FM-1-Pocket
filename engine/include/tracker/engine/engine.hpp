@@ -357,10 +357,13 @@ private:
         std::uint8_t bendRange = 0;
         std::uint8_t volumeCc = 0;
     };
+    void midiNoteOn(std::uint8_t channel, std::uint8_t note, std::uint8_t velocity, std::uint64_t frame) noexcept;
+    void midiNoteOff(std::uint8_t channel, std::uint8_t note, std::uint64_t frame) noexcept;
     void midiRelease(MidiTrack& mt, std::uint64_t frame) noexcept;
     void midiModulate(MidiTrack& mt, std::int16_t pitch, std::uint8_t level, std::uint64_t frame) noexcept;
     void midiForget() noexcept;
     std::array<MidiTrack, model::kTrackCount> midiTracks_{};
+    std::array<std::uint8_t, 16 * 128> midiHeld_{}; // tracks holding each [channel][note] (M5.D4)
     std::array<int, 16> midiProgram_{}; // last program sent per channel, -1 = unknown
     std::array<int, 16> midiBend_{};    // last bend sent, -1 = unknown
     std::array<int, 16> midiLevel_{};   // last volume CC value sent, -1 = unknown

@@ -168,6 +168,37 @@ TEST_CASE("MIDI out: notes, program, offs and CC at their steps' frames; nothing
     CHECK(r.loudest == 0.0f);
 }
 
+TEST_CASE("MIDI out: one track's note-off never cuts the same note another track still holds (M5.D4)")
+{
+    // Track 1 holds C-4; track 2 plays C-4 on the same channel and releases it at step 2.
+    // Before the fix that release sent the note-off and the synth stopped track 1's note too.
+    Rig r;
+    r.step(0, 48);
+    r.edit(setChainStep(r.doc.song(), 1, 0, ChainStep{1, 0}));
+    r.edit(setSongCell(r.doc.song(), 0, 1, 1));
+    PhraseStep on;
+    on.note = 48;
+    on.instrument = 0;
+    PhraseStep off;
+    off.note = kNoteOff;
+    r.edit(setPhraseStep(r.doc.song(), 1, 0, on));
+    r.edit(setPhraseStep(r.doc.song(), 1, 2, off));
+    const std::uint64_t p = r.play(6 * kStep);
+    int ons = 0;
+    std::vector<std::uint64_t> offs;
+    for (const Msg& m : r.messages()) {
+        if (m.bytes[0] == 0x91 && m.bytes[1] == 60) {
+            ++ons;
+        }
+        if (m.bytes[0] == 0x81 && m.bytes[1] == 60) {
+            offs.push_back(m.frame);
+        }
+    }
+    CHECK(ons == 2);
+    REQUIRE(offs.size() == 1); // only when the last holder lets go: at the Stop
+    CHECK(offs[0] == p + 6 * kStep / kBlock * kBlock);
+}
+
 TEST_CASE("MIDI out: an arpeggio plays new notes, each starting before the last one ends")
 {
     Rig r;
