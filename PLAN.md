@@ -235,8 +235,20 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 ### M5 — v1.0
 *Goal: finished, shippable, pleasant.*
 
+The M5.Q tasks come first, before M5.1. They are the proposals from the quality comparison (three AI reviews, November 2026). The owner added them directly on 2026‑11‑23 instead of waiting for the comparison's pass rule. Each still needs a decision record where it changes behaviour, the file format or the frozen command table.
+
 | ID | Task | Size |
 |---|---|---|
+| M5.Q1 | Sinc resampler: blend the two neighbouring cutoff levels, so that vibrato, slides and arpeggios on a bright sample don't switch the filter in one step (now a 6‑cent rise can drop a tone near the cutoff from 1.0 to 0.12). Add a test of pitch changing during a note | S |
+| M5.Q2 | Table rate: a table property for how fast it steps (default: one row per tick, as now), so modulation can run slower without copying rows (from LGPT; replaces the backlog's "groove‑paced tables") | S |
+| M5.Q3 | Groove normalise: an editor action that changes a groove's feel while keeping its cycle length, within whole ticks (from OpenMPT) | S |
+| M5.Q4 | Command chooser: pick a CMD from a list with a one‑line description of each, reachable with the controller; direct entry stays (from Trackerboy) | M |
+| M5.Q5 | Envelope sustain loop: optional repeating stages in the instrument envelope; plain ADSR stays the default (from OpenMPT; needs bytes in the instrument block) | M |
+| M5.Q6 | Live mode option: a playing track can change at its next phrase instead of at its chain's end; saved with the project (from LGPT; was a post‑v1 backlog idea, decision 0036) | S |
+| M5.Q7 | MIDI program‑change command, so a MIDI instrument can change program mid‑phrase, with note‑off ordering tested (from LGPT; adds to the frozen command table) | S |
+| M5.Q8 | Undo history: a read‑only screen listing the grouped edits, built from the existing undo groups (from Trackerboy) | M |
+| M5.Q9 | Export a chosen set of stems without changing the mix (from OpenMPT) | S |
+| M5.Q10 | Rebind keys on the Settings screen ("press the key for A"), ahead of the chord grammar (from LGPT; was the M5 backlog idea, decision 0038) | S |
 | M5.1 | Themes/palettes; complete custom glyph set | S |
 | M5.2 | Performance and latency pass on both platforms | M |
 | M5.3 | MANUAL complete; 3 demo songs shipped with the app | M |

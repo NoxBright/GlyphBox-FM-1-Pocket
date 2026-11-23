@@ -18,16 +18,14 @@ Format: **Idea** — why it's parked · *earliest sensible point*
 - **Chasing FX/CMD state when starting mid‑song** — v1 resets racks on play for determinism · *post‑v1*
 - **More than 16 steps per phrase** · *needs a decision record*
 - **Instrument table** (every note of an instrument starts its table, LSDJ‑style) — tables start with `0Z` for now (decision 0020) · *M5*
-- **Groove‑paced tables** (one row per step instead of per tick) · *after M2 review*
 - **Resume mid‑song on MIDI Continue** (read Song Position Pointer, F2) — Continue starts from the top for now (decision 0034) · *post‑v1*
-- **Live mode options:** change now, or at the next phrase, instead of at the chain's end; save the mode with the project (decision 0036) · *post‑v1*
+- **Live mode: change now** instead of at the chain's end (changing at the next phrase is M5.Q6; decision 0036) · *post‑v1*
 
 ## Workflow
 - **Import .mod/.xm/.it songs or samples** (via libopenmpt) · *post‑v1*
 - **Audition a WAV in the File screen before importing it** · *after M2 review*
 - **FLAC import** (dr_flac) · *after M2 review*
 - **Text entry** for project, instrument and sample names (on‑screen keyboard) · *M5*
-- **Rebind keys on the Settings screen** ("press the key for A") — bindings are edited in settings.txt for now (decision 0038) · *M5*
 - **Browse projects by folder** instead of numbered slots · *after M2 review*
 - **Backup browser:** load one of a slot's five backups from the Project screen — restored by hand for now (decision 0037) · *M5*
 - **MIDI file export** of the song's MIDI instrument notes (decision 0035) · *post‑v1*
