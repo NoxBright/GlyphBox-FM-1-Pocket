@@ -44,21 +44,21 @@ constexpr int kWaveRows = 8;
 
 // Screen row of each field (the Sample layout; chips move VOLUME up a row).
 constexpr int kFieldRow[InstrumentScreen::FieldCount] = {2, 5, 6, 7, 8, 10, 11, 12, 13, 6, 7, 10, 5, 6, 7, 8, 14, 7,
-                                                         5, 6, 7, 8, 10, 11, 10};
+                                                         5, 6, 7, 8, 10, 11, 10, 9};
 constexpr std::string_view kFieldLabel[InstrumentScreen::FieldCount] = {
     "TYPE",  "SAMPLE", "VOLUME", "ROOT", "FINE",  "START", "END", "LOOP",
     "LOOP ST", "SHAPE", "SWEEP", "CRUSH", "ATT", "DEC", "SUS", "REL", "INTERP", "MORPH",
-    "CHANNEL", "VEL", "PROGRAM", "BEND", "CC", "VOL CC", "TABLE"};
+    "CHANNEL", "VEL", "PROGRAM", "BEND", "CC", "VOL CC", "TABLE", "RPT"};
 
 constexpr int kNoneFields[] = {F::Type};
-constexpr int kSampleFields[] = {F::Type,      F::Sample, F::Volume, F::Root,    F::Fine,    F::Start,  F::End,  F::Loop,
-                                 F::LoopStart, F::Interp, F::Attack, F::Decay,   F::Sustain, F::Release, F::Table};
-constexpr int kPulseFields[] = {F::Type,   F::Volume, F::Shape,   F::Sweep,   F::Fine,
-                                F::Crush, F::Attack, F::Decay, F::Sustain, F::Release, F::Table};
-constexpr int kWaveFields[] = {F::Type,  F::Volume, F::Shape,   F::Morph,   F::Fine,
-                               F::Crush, F::Attack, F::Decay,  F::Sustain, F::Release, F::Table};
-constexpr int kNoiseFields[] = {F::Type,   F::Volume, F::Shape,   F::Fine,    F::Crush,
-                                F::Attack, F::Decay,  F::Sustain, F::Release, F::Table};
+constexpr int kSampleFields[] = {F::Type,      F::Sample, F::Volume, F::Root,    F::Fine,    F::Start,   F::End,    F::Loop,
+                                 F::LoopStart, F::Interp, F::Attack, F::Decay,   F::Sustain, F::Release, F::Repeat, F::Table};
+constexpr int kPulseFields[] = {F::Type,   F::Volume, F::Shape,   F::Sweep,   F::Fine,   F::Crush,
+                                F::Attack, F::Decay,  F::Sustain, F::Release, F::Repeat, F::Table};
+constexpr int kWaveFields[] = {F::Type,   F::Volume, F::Shape,   F::Morph,   F::Fine,   F::Crush,
+                               F::Attack, F::Decay,  F::Sustain, F::Release, F::Repeat, F::Table};
+constexpr int kNoiseFields[] = {F::Type,   F::Volume, F::Shape,   F::Fine,   F::Crush,
+                                F::Attack, F::Decay,  F::Sustain, F::Release, F::Repeat, F::Table};
 
 constexpr int kMidiFields[] = {F::Type, F::Channel, F::Velocity, F::Program, F::Bend, F::Cc, F::VolumeCc, F::Table};
 
@@ -101,7 +101,7 @@ std::uint8_t midiDefault(int f) noexcept
 
 bool isEnvelope(int f) noexcept { return f >= F::Attack && f <= F::Release; }
 // The right-hand column: the envelope and the instrument table.
-bool isRight(int f) noexcept { return isEnvelope(f) || f == F::Table; }
+bool isRight(int f) noexcept { return isEnvelope(f) || f == F::Table || f == F::Repeat; }
 
 int rowOf(int f, InstrumentType t) noexcept
 {
@@ -239,6 +239,10 @@ void InstrumentScreen::change(ScreenContext& ctx, int small, int big, bool isBig
         write8(ctx, instrument_, ip::kTable, static_cast<std::uint8_t>(std::clamp(now + step, 0, kTableCount)));
         return;
     }
+    if (field_ == F::Repeat) {
+        write8(ctx, instrument_, ip::kEnvRepeat, step > 0 ? std::uint8_t{1} : std::uint8_t{0});
+        return;
+    }
     if (isMidiField(field_)) {
         const MidiField m = midiField(field_);
         const int now = inst.params[static_cast<std::size_t>(m.offset)];
@@ -319,6 +323,10 @@ void InstrumentScreen::reset(ScreenContext& ctx)
     }
     if (field_ == F::Table) {
         write8(ctx, instrument_, ip::kTable, 0); // none
+        return;
+    }
+    if (field_ == F::Repeat) {
+        write8(ctx, instrument_, ip::kEnvRepeat, 0); // off
         return;
     }
     if (isMidiField(field_)) {
@@ -546,6 +554,17 @@ void drawDecode(Framebuffer& fb, int field, const Instrument& inst, const engine
         }
         return;
     }
+    if (field == InstrumentScreen::Repeat) {
+        const EnvelopeParams e = engine::readEnvelope(inst);
+        if (!e.repeat) {
+            drawTextAt(fb, 0, r, "OFF: ATTACK, DECAY, THEN SUSTAIN", Colour::Label);
+        } else if (e.decay == 0 || e.sustain == 0xFF) {
+            drawTextAt(fb, 0, r, "ON, BUT NEEDS DECAY AND SUS BELOW FF", Colour::Warn);
+        } else {
+            drawTextAt(fb, 0, r, "ATTACK AND DECAY CYCLE WHILE HELD", Colour::Text);
+        }
+        return;
+    }
     if (field == InstrumentScreen::Table) {
         const int table = engine::instrumentTable(inst);
         if (table < 0) {
@@ -756,6 +775,12 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
             if (f == field_) {
                 put(hex2(env[i]).view());
             }
+        }
+        label(F::Repeat, kFieldLabel[F::Repeat]);
+        const std::string_view rpt = e.repeat ? "ON" : "--";
+        drawTextAt(fb, kEnvValueCol, rowOf(F::Repeat, type), rpt, e.repeat ? Colour::Name : Colour::Empty);
+        if (field_ == F::Repeat) {
+            put(rpt);
         }
     }
 

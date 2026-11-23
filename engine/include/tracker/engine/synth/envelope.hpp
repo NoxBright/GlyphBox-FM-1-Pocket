@@ -33,6 +33,10 @@ public:
         decayStep_ = decaySeconds <= 0.0f || sustain_ >= 1.0f ? 0.0f : (1.0f - sustain_) / std::max(1.0f, decaySeconds * r);
         releaseFrames_ = p.release == 0 ? 0.0f : std::max(1.0f, static_cast<float>(envelopeSeconds(p.release)) * r);
         releaseStep_ = 0.0f; // set by release(), from the level reached then
+        // Repeat (decision 0046): from the sustain level back up to full, and down again, while held.
+        // An instant attack still takes the de-click time, so each cycle starts without a click.
+        repeat_ = p.repeat && decayStep_ > 0.0f;
+        repeatStep_ = !repeat_ ? 0.0f : attackStep_ > 0.0f ? attackStep_ : 1.0f / std::max(1.0f, kDeclickSeconds * r);
         stage_ = p.attack != 0 ? Stage::Attack : decayStep_ > 0.0f ? Stage::Decay : Stage::Sustain;
         level_ = p.attack == 0 ? 1.0f : 0.0f;
         if (stage_ == Stage::Sustain) {
@@ -82,7 +86,14 @@ public:
             level_ -= decayStep_;
             if (level_ <= sustain_) {
                 level_ = sustain_;
-                stage_ = Stage::Sustain;
+                stage_ = repeat_ ? Stage::Rise : Stage::Sustain;
+            }
+            break;
+        case Stage::Rise: // repeat: back up to full at the attack's rate, then decay again
+            level_ += repeatStep_;
+            if (level_ >= 1.0f) {
+                level_ = 1.0f;
+                stage_ = Stage::Decay;
             }
             break;
         case Stage::Sustain: break;
@@ -101,8 +112,10 @@ public:
     }
 
 private:
-    enum class Stage : std::uint8_t { Attack, Decay, Sustain, Release, Done };
+    enum class Stage : std::uint8_t { Attack, Decay, Sustain, Release, Done, Rise };
     Stage stage_ = Stage::Sustain;
+    bool repeat_ = false;
+    float repeatStep_ = 0.0f;
     float level_ = 1.0f;
     float sustain_ = 1.0f;
     float attackStep_ = 0.0f;

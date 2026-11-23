@@ -21,6 +21,7 @@ EnvelopeParams readEnvelope(const Instrument& inst) noexcept
     e.decay = inst.params[ip::kDecay];
     e.sustain = static_cast<std::uint8_t>(0xFF - inst.params[ip::kSustainDrop]);
     e.release = inst.params[ip::kRelease];
+    e.repeat = inst.params[ip::kEnvRepeat] != 0;
     return e;
 }
 
@@ -30,6 +31,7 @@ void writeEnvelope(Instrument& inst, const EnvelopeParams& e) noexcept
     inst.params[ip::kDecay] = e.decay;
     inst.params[ip::kSustainDrop] = static_cast<std::uint8_t>(0xFF - e.sustain);
     inst.params[ip::kRelease] = e.release;
+    inst.params[ip::kEnvRepeat] = e.repeat ? std::uint8_t{1} : std::uint8_t{0};
 }
 
 int chipParamOffset(InstrumentType t, int field) noexcept

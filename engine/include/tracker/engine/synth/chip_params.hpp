@@ -12,6 +12,7 @@
 //   bytes 24-26  Sample again: reverse, normalise, slices (sample_params.hpp)
 //   bytes 32-36  every type: attack, decay, sustain drop, release, crush
 //   byte  37     every type: the instrument table, 00 = none, 01-80 = table 00-7F (decision 0042)
+//   byte  38     every type: envelope repeat, 00 off, 01 on (decision 0046)
 //
 // The envelope bytes are stored so that all zeros means "no envelope": attack
 // and decay 0 (instant), sustain FF (stored as FF - sustain), release 0 (the
@@ -31,6 +32,7 @@ struct EnvelopeParams {
     std::uint8_t decay = 0;    // 00-FF: (v/FF)^2 x 10 s, from full to the sustain level
     std::uint8_t sustain = 0xFF;
     std::uint8_t release = 0;  // 00 = 5 ms de-click; otherwise (v/FF)^2 x 10 s from the level reached (decision 0041)
+    bool repeat = false;       // attack and decay cycle while the note is held (decision 0046)
     bool operator==(const EnvelopeParams&) const = default;
 };
 
@@ -71,6 +73,7 @@ inline constexpr int kSustainDrop = 34; // FF - sustain
 inline constexpr int kRelease = 35;
 inline constexpr int kCrush = 36;
 inline constexpr int kTable = 37; // 00 = none, else table + 1
+inline constexpr int kEnvRepeat = 38; // 00 = off, 01 = attack and decay repeat while held (decision 0046)
 } // namespace instrument_param
 
 // The table every note of `inst` starts (decision 0042), or -1 for none.

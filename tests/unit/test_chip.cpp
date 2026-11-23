@@ -126,6 +126,60 @@ TEST_CASE("envelope: the default is exactly 1; attack, decay, sustain and releas
     CHECK(m == doctest::Approx(t).epsilon(0.02));
 }
 
+TEST_CASE("envelope repeat: attack and decay cycle while held; release still ends it (decision 0046)")
+{
+    EnvelopeParams p;
+    p.attack = 0x10;
+    p.decay = 0x10;
+    p.sustain = 0x80;
+    p.release = 0x10;
+    p.repeat = true;
+    Envelope e;
+    e.start(p, 48000);
+    const int t = static_cast<int>(envelopeSeconds(0x10) * 48000);
+    // Count the times the level comes back to full over five attack-and-decay lengths.
+    int peaks = 0;
+    float lowest = 1.0f;
+    float previous = 0.0f;
+    bool rising = true;
+    for (int i = 0; i < 10 * t; ++i) {
+        const float v = e.next();
+        if (rising && v < previous) {
+            ++peaks; // turned down: a peak
+            rising = false;
+        } else if (!rising && v > previous) {
+            rising = true;
+        }
+        if (i > 2 * t) {
+            lowest = std::min(lowest, v);
+        }
+        previous = v;
+    }
+    CHECK(peaks >= 4);
+    CHECK(lowest == doctest::Approx(128.0f / 255.0f).epsilon(0.01)); // never below the sustain level
+    e.release();
+    int n = 0;
+    while (!e.finished() && n < 10 * t) {
+        e.next();
+        ++n;
+    }
+    CHECK(e.finished());
+
+    // Stored in byte 38; off by default, and without a decay to sustain it changes nothing.
+    Instrument inst = makeChipInstrument(InstrumentType::Pulse, "P");
+    CHECK_FALSE(readEnvelope(inst).repeat);
+    writeEnvelope(inst, p);
+    CHECK(inst.params[instrument_param::kEnvRepeat] == 1);
+    CHECK(readEnvelope(inst) == p);
+    EnvelopeParams flat;
+    flat.repeat = true;
+    Envelope d;
+    d.start(flat, 48000);
+    for (int i = 0; i < 1000; ++i) {
+        REQUIRE(d.next() == 1.0f);
+    }
+}
+
 TEST_CASE("chip params: regions per type, envelope stored so zeros mean none")
 {
     Instrument inst;

@@ -9,7 +9,8 @@
 //   Noise:  VOLUME, MODE (long, short, white), FINE, CRUSH
 //   MIDI:   CHANNEL, VEL (velocity), PROGRAM, BEND range, CC (for 0M), VOL CC
 //           (decision 0035): notes go to the MIDI out port, nothing sounds here
-//   every sounding type: the envelope ATTACK, DECAY, SUSTAIN, RELEASE (right column)
+//   every sounding type: the envelope ATTACK, DECAY, SUSTAIN, RELEASE and RPT
+//                        (repeat: attack and decay cycle while held) (right column)
 //   every type: TABLE, the table each note starts (right column; decision 0042)
 // Controls:
 //   Up/Down        choose a setting (Left/Right: the other column)
@@ -56,6 +57,7 @@ public:
         Cc,
         VolumeCc,
         Table, // every type: the table each note starts (decision 0042)
+        Repeat, // every sounding type: the envelope's attack and decay repeat while held (decision 0046)
         FieldCount
     };
 

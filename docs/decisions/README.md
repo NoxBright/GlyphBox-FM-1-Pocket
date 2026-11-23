@@ -49,3 +49,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0043](0043-live-change-at-phrase.md) | Live mode: change at the next phrase | accepted |
 | [0044](0044-table-rate.md) | Table rate | accepted |
 | [0045](0045-export-formats.md) | Export formats: 24- and 16-bit WAV, and the mix alone | accepted |
+| [0046](0046-envelope-repeat.md) | Envelope repeat | accepted |
