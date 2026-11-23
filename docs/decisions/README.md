@@ -43,3 +43,5 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0037](0037-autosave-and-recovery.md) | Autosave, backups and crash recovery | accepted |
 | [0038](0038-settings.md) | Settings: the file, the screen, and applying changes live | accepted |
 | [0039](0039-sinc-cutoff-blend.md) | Sinc cutoff blended between tables (amends 0031's cutoff steps) | accepted |
+| [0040](0040-b-with-a-held-direction.md) | B held with a direction or a shoulder is a chord | accepted |
+| [0041](0041-release-time-from-current-level.md) | Envelope release is timed from the level reached (amends 0026's release) | accepted |

@@ -131,6 +131,21 @@ TEST_CASE("B + d-pad page-jumps and suppresses Back")
     CHECK(g.update(0).empty());
 }
 
+TEST_CASE("B tapped while a direction is held is a chord, even between repeat ticks (decision 0040)")
+{
+    // Hold Down (it moves once), then tap B before the next repeat: no page jump fires, and before
+    // the fix releasing B went Back. Now it does nothing; the same for B tapped while L is held.
+    PadGrammar g({15, 3});
+    int clock = 0;
+    run(g, bits({PadButton::Down}), 5, clock);
+    CHECK(run(g, bits({PadButton::Down, PadButton::B}), 2, clock).empty());
+    CHECK(run(g, bits({PadButton::Down}), 1, clock).empty()); // B released: no Back
+    PadGrammar s({15, 3});
+    run(s, bits({PadButton::L}), 5, clock);
+    run(s, bits({PadButton::L, PadButton::B}), 2, clock);
+    CHECK(run(s, bits({PadButton::L}), 1, clock).empty());
+}
+
 TEST_CASE("SELECT + B starts a selection")
 {
     PadGrammar g;

@@ -31,7 +31,8 @@ public:
         // de-click time instead. (Without an attack the note simply starts at the sustain level.)
         const float decaySeconds = p.decay != 0 ? static_cast<float>(envelopeSeconds(p.decay)) : p.attack != 0 ? kDeclickSeconds : 0.0f;
         decayStep_ = decaySeconds <= 0.0f || sustain_ >= 1.0f ? 0.0f : (1.0f - sustain_) / std::max(1.0f, decaySeconds * r);
-        releaseStep_ = p.release == 0 ? 0.0f : 1.0f / std::max(1.0f, static_cast<float>(envelopeSeconds(p.release)) * r);
+        releaseFrames_ = p.release == 0 ? 0.0f : std::max(1.0f, static_cast<float>(envelopeSeconds(p.release)) * r);
+        releaseStep_ = 0.0f; // set by release(), from the level reached then
         stage_ = p.attack != 0 ? Stage::Attack : decayStep_ > 0.0f ? Stage::Decay : Stage::Sustain;
         level_ = p.attack == 0 ? 1.0f : 0.0f;
         if (stage_ == Stage::Sustain) {
@@ -40,12 +41,22 @@ public:
     }
 
     // True if this envelope has its own release time (otherwise the voice de-clicks).
-    bool ownsRelease() const noexcept { return releaseStep_ > 0.0f; }
+    bool ownsRelease() const noexcept { return releaseFrames_ > 0.0f; }
 
+    // RELEASE is the time the fade takes from the level the note has reached (decision 0041).
     void release() noexcept
     {
-        if (stage_ != Stage::Done) {
-            stage_ = Stage::Release;
+        if (stage_ == Stage::Done || stage_ == Stage::Release) {
+            return;
+        }
+        stage_ = Stage::Release;
+        if (releaseFrames_ > 0.0f) {
+            if (level_ <= 0.0f) {
+                level_ = 0.0f;
+                stage_ = Stage::Done;
+                return;
+            }
+            releaseStep_ = level_ / releaseFrames_;
         }
     }
 
@@ -96,6 +107,7 @@ private:
     float sustain_ = 1.0f;
     float attackStep_ = 0.0f;
     float decayStep_ = 0.0f;
+    float releaseFrames_ = 0.0f; // RELEASE in frames; 0 = the voice's own 5 ms de-click
     float releaseStep_ = 0.0f;
 };
 

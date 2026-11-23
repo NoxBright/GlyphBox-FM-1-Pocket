@@ -107,7 +107,23 @@ TEST_CASE("envelope: the default is exactly 1; attack, decay, sustain and releas
         ++n;
     }
     CHECK(e.finished());
-    CHECK(n == doctest::Approx(t * 128.0 / 255.0).epsilon(0.02)); // release runs from the level reached
+    // RELEASE is the fade's length from whatever level the note is at (decision 0041). Before, it was
+    // timed from full level, so this release from sustain 80 took only about half of it.
+    CHECK(n == doctest::Approx(t).epsilon(0.02));
+
+    // Released during the attack, at a low level, it still takes the RELEASE time.
+    Envelope early;
+    early.start(p, 48000);
+    for (int i = 0; i < t / 4; ++i) {
+        early.next();
+    }
+    early.release();
+    int m = 0;
+    while (!early.finished() && m < 10 * t) {
+        early.next();
+        ++m;
+    }
+    CHECK(m == doctest::Approx(t).epsilon(0.02));
 }
 
 TEST_CASE("chip params: regions per type, envelope stored so zeros mean none")

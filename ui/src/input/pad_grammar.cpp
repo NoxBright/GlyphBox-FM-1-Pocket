@@ -134,6 +134,13 @@ ActionList PadGrammar::update(PadBits held) noexcept
         }
     }
 
+    // B held together with a direction or a shoulder is a chord, even between repeat
+    // ticks when no page jump or undo fired yet (decision 0040): it never goes Back.
+    if (b && (held & (padBit(PadButton::Up) | padBit(PadButton::Down) | padBit(PadButton::Left) |
+                      padBit(PadButton::Right) | padBit(PadButton::L) | padBit(PadButton::R))) != 0) {
+        bChorded_ = true;
+    }
+
     // B tap: Back on release, unless B took part in a chord.
     if (isHeld(released, PadButton::B) && !bChorded_) {
         out.push({ActionType::Back});
