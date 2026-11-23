@@ -213,6 +213,26 @@ TEST_CASE("shell: one action is one step; a held A + D-pad run is one step; a pa
     r.shell.draw(r.fb, r.ctx);
 }
 
+TEST_CASE("the HUD names what an undo or redo changed (M5.C3)")
+{
+    ShellRig r;
+    r.act(ActionType::Confirm); // a note on phrase 00
+    r.act(ActionType::Undo);
+    CHECK(r.doc.lastStepTarget().pool == Pool::Phrases);
+    CHECK(r.doc.lastStepTarget().index == 0);
+    CHECK(r.shell.undoWhat() == "PHR 00");
+    r.act(ActionType::Redo);
+    CHECK(r.shell.undoWhat() == "PHR 00");
+    r.act(ActionType::Redo); // nothing to redo: the HUD says NO REDO and names nothing
+    CHECK(r.shell.undoWhat().empty());
+
+    // A tempo change is the project.
+    REQUIRE(r.doc.edit(setTempo(r.doc.song(), 140)));
+    r.act(ActionType::Undo);
+    CHECK(r.shell.undoWhat() == "PROJ");
+    r.shell.draw(r.fb, r.ctx);
+}
+
 TEST_CASE("100 random edit and undo sequences leave the song byte-identical (M2 exit criterion)")
 {
     const ActionType kinds[] = {ActionType::Move,     ActionType::Move,      ActionType::ValueChange, ActionType::ValueChange,

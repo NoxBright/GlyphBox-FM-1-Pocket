@@ -141,6 +141,30 @@ TEST_CASE("live: a playing track changes at the end of its chain, then loops the
     CHECK(r.seq.position(0).songRow == 2);
 }
 
+TEST_CASE("live: a change queued at the phrase happens at the end of the current phrase (decision 0043)")
+{
+    Run r;
+    r.seq.queueLive(*r.song, 0, 1); // chain 2: two phrases
+    r.advance(10000);
+    // Asked during the first phrase of the two-phrase chain: row 2 (chain 1) at the phrase's end, not the chain's.
+    r.seq.queueLive(*r.song, 0, 2, true);
+    CHECK(r.seq.position(0).queuedAtPhrase);
+    r.advance(kPhrase); // to just past the first phrase's end: the chain's end would be a phrase later
+    CHECK(r.noteAt(0, kPhrase) == 72); // chain 1's phrase
+    CHECK(r.seq.position(0).songRow == 2);
+    CHECK(r.seq.position(0).queued == kLiveNone);
+    CHECK_FALSE(r.seq.position(0).queuedAtPhrase);
+
+    // A stop queued at the phrase ends the track there; asking at the chain's end is unchanged.
+    Run s;
+    s.seq.queueLive(*s.song, 0, 1);
+    s.advance(10000);
+    s.seq.queueLive(*s.song, 0, kLiveStop, true);
+    s.advance(kPhrase);
+    CHECK(s.noteOns(0, kPhrase, 2 * kPhrase) == 0); // stopped a phrase before the chain's end
+    CHECK_FALSE(s.seq.position(0).playing);
+}
+
 TEST_CASE("live: a queued stop ends the track at its chain's end; a row queues every track")
 {
     Run r;
@@ -209,7 +233,12 @@ struct Recorder : ui::Transport {
     void playSong(int row) override { songs.push_back(row); }
     void playPhrase(int, int) override {}
     void stop() override { ++stops; }
-    void queueLive(int track, int row) override { queued.emplace_back(track, row); }
+    std::vector<bool> atPhrase;
+    void queueLive(int track, int row, bool phrase) override
+    {
+        queued.emplace_back(track, row);
+        atPhrase.push_back(phrase);
+    }
     void queueLiveRow(int row) override { rows.push_back(row); }
 };
 
@@ -235,7 +264,7 @@ struct Rig {
 
 } // namespace
 
-TEST_CASE("live controls: L/R switch the Song screen to LIVE; START queues, START again cancels")
+TEST_CASE("live controls: L/R switch the Song screen to LIVE; START queues, again moves it to the phrase, again cancels")
 {
     Rig r;
     r.act(ui::ActionType::PlayStop);
@@ -256,9 +285,16 @@ TEST_CASE("live controls: L/R switch the Song screen to LIVE; START queues, STAR
     r.act(ui::ActionType::Move, ui::Direction::Down);
     r.act(ui::ActionType::PlayStop);
     CHECK(r.transport.queued.back() == std::pair{0, 1});
+    CHECK_FALSE(r.transport.atPhrase.back());
     r.telemetry.tracks[0].queued = 1;
-    r.act(ui::ActionType::PlayStop); // asked again: cancel
+    r.act(ui::ActionType::PlayStop); // asked again: the same chain, at the next phrase (decision 0043)
+    CHECK(r.transport.queued.back() == std::pair{0, 1});
+    CHECK(r.transport.atPhrase.back());
+    r.telemetry.tracks[0].queuedAtPhrase = true;
+    r.act(ui::ActionType::PlayStop); // a third time: cancel
     CHECK(r.transport.queued.back() == std::pair{0, int{kLiveNone}});
+    r.telemetry.tracks[0].queued = kLiveNone;
+    r.telemetry.tracks[0].queuedAtPhrase = false;
     r.act(ui::ActionType::Move, ui::Direction::Right); // an empty cell: stop
     r.act(ui::ActionType::PlayStop);
     CHECK(r.transport.queued.back() == std::pair{1, int{kLiveStop}});

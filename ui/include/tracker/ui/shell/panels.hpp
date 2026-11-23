@@ -22,6 +22,7 @@ struct PanelState {
     const Telemetry* telemetry = nullptr;
     PadBits held = 0;
     std::string_view lastAction; // empty = none yet
+    std::string_view lastDetail; // a second line under it: what an undo / redo changed (M5.C3)
 };
 
 // Clears the screen, draws bezels and both side panels, and fills the centre

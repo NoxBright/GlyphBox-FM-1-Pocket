@@ -77,10 +77,10 @@ Every screen has a **decode line** at the bottom that explains the field under t
 - **L / R** switches the screen between **SONG** and **LIVE** (the title shows which).
 
 **Live mode** is for performing. Every track loops the chain it plays until you tell it otherwise:
-- **START** on a cell queues that chain on its track. START on the chain the track is already playing, or on an empty cell, queues a stop. START again on what is queued cancels it.
+- **START** on a cell queues that chain on its track. START on the chain the track is already playing, or on an empty cell, queues a stop. On a playing track, **START again** on what is queued moves the change forward to the end of the current phrase (NEXT shows `AT PHRASE`); a third press cancels it. On an idle track the second press cancels.
 - **B + START** queues the whole row: each track gets its cell's chain, and tracks with an empty cell stop.
 - **SELECT + START** stops everything at once.
-- A playing track changes at the **end of its chain**. An idle track starts at the next phrase start of the lowest‑numbered track that is playing, so it lands in time; if nothing plays, it starts at once.
+- A playing track changes at the **end of its chain**, or at the end of its phrase if you pressed START twice. An idle track starts at the next phrase start of the lowest‑numbered track that is playing, so it lands in time; if nothing plays, it starts at once.
 - The ▶ marks what each track plays. A ▶ in the FX‑value colour marks the row queued next. A ▶ in the warning colour means the track stops at the end of its chain. **NEXT** under the grid says what the cursor's track does next: ROW `xx`, STOP, LOOP or `--` (idle).
 - Live play starts like any play (racks, effects and voices reset) and sends MIDI clock like the song. The mode is not saved with the project.
 
@@ -117,6 +117,7 @@ App settings, not the project's: they are kept in `settings.txt` in your user da
 - **MIDI:** plays nothing itself; its notes go to the MIDI out port (choose it on the Settings screen) for a synth or DAW to play. CHANNEL (1–16), VEL (the velocity of notes without a Volume value; a Volume value `vv` plays at velocity `vv`/2), PROGRAM (`--` none; otherwise sent before the next note whenever it differs), BEND (`--`: pitch commands move in whole semitones, so an arpeggio plays new notes; otherwise set it to your synth's pitch‑bend range and slides, vibrato and glides bend within it), CC (the controller `0M` sets, `01` the mod wheel) and VOL CC (`--`, or a controller such as `07` volume or `0B` expression that follows fades, tremolo and Volume changes). Each track plays one MIDI note at a time, like every instrument; Stop and a new play end any note still on. Middle C is C‑4 (MIDI note 60). Exports contain no MIDI.
 - **CRUSH** `1`–`F` makes a chip sound rougher on purpose; `C` is the classic 4‑bit sound.
 - **Envelope (every type, right column):** ATT (attack), DEC (decay), SUS (sustain level) and REL (release). Times go from `00` (instant) to `FF` (10 s); the decode line shows each one in seconds. REL is the time the fade takes from whatever level the note has reached, so a note at a low sustain fades out over the same time as a loud one.
+- **TABLE (every type, right column):** a table that every note of this instrument starts, so a sound-designed drum or lead doesn't need a `0Z` on each note. `--` is none. A `0Z` on the note starts its own table instead, and `0Z` with a number that is not a table (`80`–`FF`) plays that note without one. **SELECT+Right** opens the table.
 - **START** plays the instrument: a sample at its root note, a chip at C‑4.
 - Chip types draw two cycles of their wave.
 - **SELECT+Down** opens the Sample screen for a Sample instrument, or the Wave screen for any other. The mini‑map shows `S` or `W` under `I`.
@@ -273,7 +274,7 @@ Clones use the first chain or phrase that is empty and not used anywhere.
 
 ## 6. Undo
 
-**B + L** undoes and **B + R** redoes. One button action is one step, so a paste or a clone undoes in one press. The left panel shows `UNDO`, or `NO UNDO` when there is nothing left to undo. Loading a project or starting a new one clears the history.
+**B + L** undoes and **B + R** redoes. One button action is one step, so a paste or a clone undoes in one press. The left panel shows `UNDO` (or `REDO`) and, below it, what changed: `PHR 05` (a phrase), `CHN`, `ROW` (a song row), `INS`, `TBL`, `GRV`, `SMP`, `WAVE`, `RACK` and its track, `MIXER` or `PROJ`. It shows `NO UNDO` when there is nothing left to undo. Loading a project or starting a new one clears the history.
 
 ---
 

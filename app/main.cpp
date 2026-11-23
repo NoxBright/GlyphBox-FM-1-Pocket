@@ -313,10 +313,11 @@ public:
         engine_.post(c);
     }
 
-    void queueLive(int track, int row) override
+    void queueLive(int track, int row, bool atPhrase) override
     {
         tracker::engine::Command c{tracker::engine::Command::Type::LiveQueue, static_cast<float>(row)};
         c.track = static_cast<std::uint8_t>(track);
+        c.atPhrase = atPhrase;
         engine_.post(c);
     }
     void queueLiveRow(int row) override
@@ -623,6 +624,7 @@ int main(int argc, char** argv)
             tt.chain = p.chain;
             tt.tableRow = p.tableRow;
             tt.queued = p.queued;
+            tt.queuedAtPhrase = p.queuedAtPhrase;
         }
         telemetry.mode = engine->playMode();
         telemetry.rack.valid = true;

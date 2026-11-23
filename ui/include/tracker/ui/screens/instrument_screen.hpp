@@ -10,6 +10,7 @@
 //   MIDI:   CHANNEL, VEL (velocity), PROGRAM, BEND range, CC (for 0M), VOL CC
 //           (decision 0035): notes go to the MIDI out port, nothing sounds here
 //   every sounding type: the envelope ATTACK, DECAY, SUSTAIN, RELEASE (right column)
+//   every type: TABLE, the table each note starts (right column; decision 0042)
 // Controls:
 //   Up/Down        choose a setting (Left/Right: the other column)
 //   A + Left/Right change by 1 (points: 1/256 of the sample)
@@ -54,6 +55,7 @@ public:
         Bend,
         Cc,
         VolumeCc,
+        Table, // every type: the table each note starts (decision 0042)
         FieldCount
     };
 

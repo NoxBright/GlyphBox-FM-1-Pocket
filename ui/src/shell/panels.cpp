@@ -46,6 +46,9 @@ void drawPadDiagnostic(Framebuffer& fb, int x, int y, const PanelState& st)
     y += 12;
     drawText(fb, x, y, "LAST", Colour::Label);
     drawText(fb, x, y + 9, st.lastAction.empty() ? std::string_view("-") : st.lastAction, Colour::Value);
+    if (!st.lastDetail.empty()) {
+        drawText(fb, x, y + 18, st.lastDetail, Colour::Name);
+    }
 }
 
 void drawLeftPanel(Framebuffer& fb, const PanelState& st)

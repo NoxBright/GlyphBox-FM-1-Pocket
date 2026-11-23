@@ -205,17 +205,24 @@ void SongScreen::play(ScreenContext& ctx)
         return;
     }
     // Live: the cell's chain next on its track; an empty cell or the chain
-    // already playing stops the track; asking again for what is queued cancels it.
+    // already playing stops the track. Asking again for what is queued moves a
+    // playing track's change up to its next phrase (decision 0043); asking a
+    // third time (or a second, for an idle track) cancels it.
     const TrackTelemetry& tt = ctx.telemetry.tracks[static_cast<std::size_t>(track_)];
-    const bool livePlaying = ctx.telemetry.mode == engine::PlayMode::Live && tt.playing;
+    const bool live = ctx.telemetry.mode == engine::PlayMode::Live;
+    const bool livePlaying = live && tt.playing;
     int target = row_;
     if (chainAtCursor(ctx.doc.song()) == kEmpty || (livePlaying && tt.songRow == row_)) {
         target = engine::kLiveStop;
     }
-    if (ctx.telemetry.mode == engine::PlayMode::Live && tt.queued == target) {
+    if (live && tt.queued == target) {
+        if (livePlaying && !tt.queuedAtPhrase) {
+            ctx.transport.queueLive(track_, target, true);
+            return;
+        }
         target = engine::kLiveNone;
     }
-    ctx.transport.queueLive(track_, target);
+    ctx.transport.queueLive(track_, target, false);
 }
 
 void SongScreen::queueRow(ScreenContext& ctx) { ctx.transport.queueLiveRow(row_); }
@@ -272,6 +279,9 @@ void SongScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         // What the cursor's track does next.
         const std::int16_t q = livePlay ? ctx.telemetry.tracks[static_cast<std::size_t>(track_)].queued : engine::kLiveNone;
         drawTextAt(fb, 15, 20, "NEXT", Colour::Label);
+        if (q != engine::kLiveNone && ctx.telemetry.tracks[static_cast<std::size_t>(track_)].queuedAtPhrase) {
+            drawTextAt(fb, 27, 20, "AT PHRASE", Colour::Accent2);
+        }
         if (q >= 0) {
             drawTextAt(fb, 20, 20, "ROW", Colour::Label);
             drawTextAt(fb, 24, 20, hex2(static_cast<std::uint8_t>(q)).view(), Colour::Accent2);

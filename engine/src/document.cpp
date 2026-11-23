@@ -94,6 +94,7 @@ bool Document::undo()
     Step step = std::move(undo_.back());
     undo_.pop_back();
     historyOps_ -= step.size();
+    stepTarget_ = step.empty() ? model::EditTarget{} : model::classify(step.front().offset);
     for (auto it = step.rbegin(); it != step.rend(); ++it) {
         applyOp(model::invert(*it)); // cannot fail: history is linear
     }
@@ -108,6 +109,7 @@ bool Document::redo()
     }
     Step step = std::move(redo_.back());
     redo_.pop_back();
+    stepTarget_ = step.empty() ? model::EditTarget{} : model::classify(step.front().offset);
     for (const model::EditOp& op : step) {
         applyOp(op);
     }

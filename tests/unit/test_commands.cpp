@@ -9,6 +9,7 @@
 #include "tracker/engine/sample/sample_params.hpp"
 #include "tracker/engine/sample/sample_voice.hpp"
 #include "tracker/engine/sequencer.hpp"
+#include "tracker/engine/synth/chip_params.hpp"
 #include "tracker/ui/command_text.hpp"
 
 #include <doctest.h>
@@ -518,6 +519,34 @@ TEST_CASE("table preview plays one note with the table and reports the row")
     }
     CHECK(noteOns == 1);
     CHECK_FALSE(seq.position(0).playing);
+}
+
+TEST_CASE("an instrument table starts with every note; 0Z replaces it, 0Z with no such table skips it (decision 0042)")
+{
+    // Instrument 00 names table 03 (+0, +12, +7, looping). Step 0 is a plain note: the table runs.
+    // Step 1 (tick 6) starts table 04 (+5) with 0Z instead; step 2 (tick 12) plays no table (0Z FF).
+    // Step 3 (tick 18) is a plain note again: the instrument's table restarts from row 0.
+    auto s = song();
+    s->instruments[0].params[static_cast<std::size_t>(instrument_param::kTable)] = 0x04; // table 03
+    row(*s, 3, 0, 0);
+    row(*s, 3, 1, 12);
+    row(*s, 3, 2, 7, kCmdHop, 0x00);
+    row(*s, 4, 0, 5, kCmdHop, 0x00);
+    set(*s, 0, step(48));
+    set(*s, 1, step(48, kCmdTable, 0x04));
+    set(*s, 2, step(48, kCmdTable, 0xFF));
+    set(*s, 3, step(48));
+    const auto ev = run(*s, 21);
+    CHECK(pitchPerTick(ev, 21) == V{0, 192, 112, 0, 192, 112,   // instrument table 03
+                                    80, 80, 80, 80, 80, 80,     // 0Z 04
+                                    0, 0, 0, 0, 0, 0,           // 0Z FF: none
+                                    0, 192, 112});              // table 03 again, from row 0
+
+    // No table named (byte 00): nothing changes from before.
+    auto plain = song();
+    set(*plain, 0, step(48));
+    CHECK(pitchPerTick(run(*plain, 6), 6) == V{0, 0, 0, 0, 0, 0});
+    CHECK(instrumentTable(plain->instruments[0]) == -1);
 }
 
 TEST_CASE("a 0Z with no such table, inside a table, leaves the running table alone (review fix)")

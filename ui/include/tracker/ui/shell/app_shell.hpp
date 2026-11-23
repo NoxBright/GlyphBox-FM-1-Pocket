@@ -23,7 +23,9 @@
 #include "tracker/ui/shell/screen.hpp"
 
 #include <array>
+#include <cstddef>
 #include <memory>
+#include <string_view>
 
 namespace tracker::ui {
 
@@ -95,6 +97,12 @@ private:
     ActionType last_ = ActionType::Move;
     bool valueRun_ = false; // the last step was an A + D-pad change and A is still held
     bool lastUndoFailed_ = false;
+    std::array<char, 8> undoWhat_{}; // what the last undo / redo changed, e.g. "PHR 05" (M5.C3)
+    std::size_t undoWhatLength_ = 0;
+
+public:
+    // What the HUD shows under UNDO / REDO, or empty (tests).
+    std::string_view undoWhat() const noexcept { return {undoWhat_.data(), undoWhatLength_}; }
 };
 
 } // namespace tracker::ui

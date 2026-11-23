@@ -24,6 +24,7 @@ struct TrackTelemetry {
     std::uint8_t table = engine::model::kEmpty;  // table running, or kEmpty
     std::uint8_t tableRow = 0;
     std::int16_t queued = engine::kLiveNone; // live mode: song row queued next, kLiveStop or kLiveNone
+    bool queuedAtPhrase = false;              // ... at the end of the current phrase, not the chain
     float peak = 0.0f; // output level after the strip since the last frame, linear
 };
 
@@ -109,7 +110,8 @@ public:
     virtual void playTable(int /*track*/, int /*instrument*/, int /*note*/, int /*table*/) {}
     // Live mode (M4.4): queue song row `row` on `track` (kLiveStop: stop it;
     // kLiveNone: cancel), or a whole row on every track. Starts live play if needed.
-    virtual void queueLive(int /*track*/, int /*row*/) {}
+    // `atPhrase` (decision 0043): a playing track changes at its next phrase, not its chain's end.
+    virtual void queueLive(int /*track*/, int /*row*/, bool /*atPhrase*/) {}
     virtual void queueLiveRow(int /*row*/) {}
 };
 

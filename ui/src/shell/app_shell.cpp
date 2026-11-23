@@ -6,6 +6,7 @@
 #include "tracker/ui/text.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <string_view>
 
 namespace tracker::ui {
@@ -16,6 +17,33 @@ namespace {
 constexpr std::string_view kMainRow = "SCPIT";
 constexpr char kAbove[AppShell::ScreenCount] = {'*', 'P', 'F', 0, 0}; // * = Settings (M4.6)
 constexpr char kBelow[AppShell::ScreenCount] = {0, 'G', 'R', 'W', 0};
+
+// What an undo or redo changed, short enough for the side panel: "PHR 05", "RACK 3", "MIXER" (M5.C3).
+std::size_t describeTarget(const engine::model::EditTarget& t, std::array<char, 8>& out) noexcept
+{
+    using P = engine::model::Pool;
+    const char* name = nullptr;
+    int index = t.index;
+    bool oneDigit = false;
+    switch (t.pool) {
+    case P::Project: name = "PROJ"; index = -1; break;
+    case P::Rows: name = "ROW"; break;
+    case P::Chains: name = "CHN"; break;
+    case P::Phrases: name = "PHR"; break;
+    case P::Instruments: name = "INS"; break;
+    case P::Tables: name = "TBL"; break;
+    case P::Grooves: name = "GRV"; break;
+    case P::Racks: name = "RACK"; index = t.index + 1; oneDigit = true; break; // tracks 1-8
+    case P::Samples: name = "SMP"; break;
+    case P::Mixer: name = "MIXER"; index = -1; break;
+    case P::Waves: name = "WAVE"; oneDigit = true; break;
+    default: return 0;
+    }
+    const int n = index < 0   ? std::snprintf(out.data(), out.size(), "%s", name)
+                  : oneDigit ? std::snprintf(out.data(), out.size(), "%s %X", name, static_cast<unsigned>(index))
+                             : std::snprintf(out.data(), out.size(), "%s %02X", name, static_cast<unsigned>(index));
+    return n > 0 ? std::min(static_cast<std::size_t>(n), out.size() - 1) : 0;
+}
 
 } // namespace
 
@@ -106,9 +134,10 @@ void AppShell::navigateRight(const ScreenContext& ctx) noexcept
         instrument_->open(inst < engine::model::kInstrumentCount ? inst : instrument_->instrument(),
                           phrase_->currentTrack());
     } else if (current_ == Instrument) {
-        // The table the phrase step starts (0Z), else the one shown last.
+        // The table the phrase step starts (0Z), else the instrument's own (decision 0042), else the one shown last.
         const std::uint8_t t = phrase_->tableAtCursor(song);
-        table_->open(t < engine::model::kTableCount ? t : table_->table(), instrument_->currentTrack(),
+        const int own = engine::instrumentTable(song.instruments[static_cast<std::size_t>(instrument_->instrument())]);
+        table_->open(t < engine::model::kTableCount ? t : own >= 0 ? own : table_->table(), instrument_->currentTrack(),
                      instrument_->instrument());
     }
     setScreen(std::min(current_ + 1, ScreenCount - 1)); // the main row ends at Table: never step into Project
@@ -147,6 +176,7 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
             active().leave(); // a selection would describe rows that just changed
             lastUndoFailed_ = !(a.type == ActionType::Undo ? ctx.doc.undo() : ctx.doc.redo());
             valueRun_ = false;
+            undoWhatLength_ = lastUndoFailed_ ? 0 : describeTarget(ctx.doc.lastStepTarget(), undoWhat_);
             break;
         case ActionType::NavScreen:
             if (current_ == Settings) {
@@ -265,6 +295,9 @@ void AppShell::draw(Framebuffer& fb, const ScreenContext& ctx) const
     panels.lastAction = !hasLast_          ? std::string_view{}
                         : lastUndoFailed_ ? std::string_view(last_ == ActionType::Undo ? "NO UNDO" : "NO REDO")
                                           : actionShortName(last_);
+    if (hasLast_ && !lastUndoFailed_ && (last_ == ActionType::Undo || last_ == ActionType::Redo)) {
+        panels.lastDetail = undoWhat();
+    }
     drawFrame(fb, panels);
     active().draw(fb, ctx);
 }

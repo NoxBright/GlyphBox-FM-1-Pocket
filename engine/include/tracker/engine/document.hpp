@@ -67,6 +67,8 @@ public:
     bool canRedo() const noexcept { return !redo_.empty(); }
     std::size_t undoSteps() const noexcept { return undo_.size(); }
     std::size_t redoSteps() const noexcept { return redo_.size(); }
+    // What the last successful undo() or redo() changed (its first op's pool entry), for the HUD (M5.C3).
+    const model::EditTarget& lastStepTarget() const noexcept { return stepTarget_; }
     void clearHistory() noexcept;
 
     // Sends queued ops to the engine. Call once per UI frame.
@@ -93,6 +95,7 @@ private:
     Engine* engine_;
     std::deque<model::EditOp> overflow_;
     std::uint64_t editsMade_ = 0;
+    model::EditTarget stepTarget_{};
 };
 
 } // namespace tracker::engine

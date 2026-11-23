@@ -1,6 +1,7 @@
 #include "tracker/engine/sequencer.hpp"
 
 #include "tracker/engine/model/commands.hpp"
+#include "tracker/engine/synth/chip_params.hpp"
 
 #include <algorithm>
 #include <array>
@@ -127,7 +128,7 @@ void Sequencer::startLive(const Song& song) noexcept
     releasePending_ = release;
 }
 
-void Sequencer::queueLive(const Song& song, int track, int row) noexcept
+void Sequencer::queueLive(const Song& song, int track, int row, bool atPhrase) noexcept
 {
     if (track < 0 || track >= kTrackCount || row >= kSongRows || row < kLiveStop) {
         return;
@@ -137,6 +138,20 @@ void Sequencer::queueLive(const Song& song, int track, int row) noexcept
     }
     Track& t = tracks_[static_cast<std::size_t>(track)];
     t.queued = (row == kLiveStop && !t.active) ? kLiveNone : row;
+    t.queuedAtPhrase = atPhrase && t.queued != kLiveNone;
+}
+
+// Live: the queued change (a chain or a stop) happens now, at the end of the track's chain or phrase.
+void Sequencer::takeLiveQueue(const Song& song, Track& t) noexcept
+{
+    const int queued = t.queued;
+    t.queued = kLiveNone;
+    t.queuedAtPhrase = false;
+    if (queued == kLiveStop) {
+        t.active = false; // its note is released by tick()
+    } else if (!enterChainAt(song, t, queued >= 0 ? queued : t.songRow)) {
+        t.active = false; // the cell was emptied by an edit
+    }
 }
 
 void Sequencer::queueLiveRow(const Song& song, int row) noexcept
@@ -199,6 +214,7 @@ TrackPosition Sequencer::position(int track) const noexcept
                                                                        : chainAt_[static_cast<std::size_t>(track)];
     p.tableRow = static_cast<std::uint8_t>(t.tableRow);
     p.queued = playing_ && mode_ == PlayMode::Live ? static_cast<std::int16_t>(t.queued) : kLiveNone;
+    p.queuedAtPhrase = p.queued != kLiveNone && t.queuedAtPhrase;
     return p;
 }
 
@@ -268,6 +284,10 @@ void Sequencer::advanceStepInner(const Song& song, Track& t) noexcept
     if (t.previewPhrase >= 0) {
         return; // phrase preview: loop the same phrase
     }
+    if (mode_ == PlayMode::Live && t.queuedAtPhrase && t.queued != kLiveNone) {
+        takeLiveQueue(song, t); // asked to change at the next phrase (decision 0043)
+        return;
+    }
     if (t.previewChain >= 0) {
         // Chain preview: the next step with a phrase, or back to the first.
         const Chain& chain = song.chains[static_cast<std::size_t>(t.previewChain)];
@@ -289,13 +309,7 @@ void Sequencer::advanceStepInner(const Song& song, Track& t) noexcept
 
     if (mode_ == PlayMode::Live) {
         // Live: the chain ends; the queued one follows, or a stop, or it loops.
-        const int queued = t.queued;
-        t.queued = kLiveNone;
-        if (queued == kLiveStop) {
-            t.active = false; // its note is released by tick()
-        } else if (!enterChainAt(song, t, queued >= 0 ? queued : t.songRow)) {
-            t.active = false; // the cell was emptied by an edit
-        }
+        takeLiveQueue(song, t);
         return;
     }
 
@@ -383,8 +397,9 @@ std::uint32_t Sequencer::random() noexcept
 }
 
 // A new note: pitch and level start fresh; arpeggio, vibrato and tremolo stop
-// unless the step's own command starts them again.
-void Sequencer::startNote(Track& t, StepEvent& e) noexcept
+// unless the step's own command starts them again. The instrument's own table
+// starts with it (decision 0042); a 0Z on the step then replaces it.
+void Sequencer::startNote(const Song& song, Track& t, StepEvent& e) noexcept
 {
     t.baseNote = e.note;
     t.pitch = 0;
@@ -395,6 +410,15 @@ void Sequencer::startNote(Track& t, StepEvent& e) noexcept
     t.tremSpeed = t.tremDepth = t.tremPhase = 0;
     t.table = -1; // a table lasts until the next note (unless that note starts one)
     t.tableTranspose = 0;
+    if (e.instrument < kInstrumentCount) {
+        const int own = instrumentTable(song.instruments[e.instrument]);
+        if (own >= 0) {
+            t.table = own;
+            t.tableRow = 0;
+            t.tableJump = -1;
+            t.tableFresh = true;
+        }
+    }
     t.noteOn = true;
 }
 
@@ -687,7 +711,10 @@ void Sequencer::tick(const Song& song, std::uint32_t frame) noexcept
                     t.glide = e.cmdValue;
                     e.legato = true;
                 } else {
-                    startNote(t, e);
+                    startNote(song, t, e);
+                    if (e.cmd == kCmdTable && e.cmdValue >= kTableCount) {
+                        t.table = -1; // 0Z with no such table on a note: this note plays without one
+                    }
                 }
             } else if (e.action == StepEvent::NoteAction::NoteOff) {
                 t.noteOn = false;

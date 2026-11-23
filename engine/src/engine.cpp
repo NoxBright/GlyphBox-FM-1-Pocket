@@ -532,7 +532,7 @@ void Engine::applyCommands() noexcept
                 resetForPlay(); // live play starts like any play: the same way every time
             }
             if (c.type == Command::Type::LiveQueue) {
-                sequencer_.queueLive(*mirror_, c.track, static_cast<int>(c.value));
+                sequencer_.queueLive(*mirror_, c.track, static_cast<int>(c.value), c.atPhrase);
             } else {
                 sequencer_.queueLiveRow(*mirror_, static_cast<int>(c.value));
             }
@@ -640,6 +640,7 @@ void Engine::publishPositions() noexcept
     for (int i = 0; i < model::kTrackCount; ++i) {
         const TrackPosition p = sequencer_.position(i);
         liveQueued_[static_cast<std::size_t>(i)].store(p.queued, std::memory_order_relaxed);
+        liveAtPhrase_[static_cast<std::size_t>(i)].store(p.queuedAtPhrase, std::memory_order_relaxed);
         const std::uint32_t packed = (p.playing ? 0x01000000u : 0u) | (std::uint32_t{p.songRow} << 16) |
                                      (std::uint32_t{p.chainStep} << 8) | std::uint32_t{p.phraseStep};
         positions_[static_cast<std::size_t>(i)].store(packed, std::memory_order_relaxed);
@@ -677,6 +678,7 @@ TrackPosition Engine::playPosition(int track) const noexcept
     p.tableRow = static_cast<std::uint8_t>((info >> 24) & 0x0F);
     p.chain = chainInfo_[static_cast<std::size_t>(track)].load(std::memory_order_relaxed);
     p.queued = liveQueued_[static_cast<std::size_t>(track)].load(std::memory_order_relaxed);
+    p.queuedAtPhrase = liveAtPhrase_[static_cast<std::size_t>(track)].load(std::memory_order_relaxed);
     return p;
 }
 

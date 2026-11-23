@@ -46,7 +46,7 @@ struct Command {
         PlayChain,        // value = chain, track: loop one chain on one track
         Stop,             // stops the sequencer and releases every voice
         PlaySongOnce,     // value = song row: one pass of the song, then stop (export, M4.1)
-        LiveQueue,        // track, value = song row (or kLiveStop / kLiveNone): live mode (M4.4)
+        LiveQueue,        // track, value = song row (or kLiveStop / kLiveNone), atPhrase: live mode (M4.4)
         LiveQueueRow,     // value = song row: queue the row on every track, live
     };
     Type type = Type::ToneOff;
@@ -54,6 +54,7 @@ struct Command {
     std::uint8_t track = 0;
     std::uint8_t instrument = 0;
     std::uint8_t table = 0;
+    bool atPhrase = false; // LiveQueue: change at the next phrase, not the chain's end (decision 0043)
 };
 
 // A short slice of the output for the oscilloscope: 64 samples of the mono
@@ -296,6 +297,7 @@ private:
     std::array<std::atomic<std::uint32_t>, model::kTrackCount> trackInfo_{}; // phrase << 8 | sounding note
     std::array<std::atomic<std::uint8_t>, model::kTrackCount> chainInfo_{};
     std::array<std::atomic<std::int16_t>, model::kTrackCount> liveQueued_{};
+    std::array<std::atomic<bool>, model::kTrackCount> liveAtPhrase_{};
     std::atomic<std::uint8_t> mode_{0};
     std::array<std::atomic<std::uint8_t>, model::kTrackCount*(model::kRackSlots + 1) * model::kRackParams> liveParams_{};
     std::array<std::atomic<std::uint8_t>, model::kMixerSlots * model::kRackParams> liveMixerParams_{};
