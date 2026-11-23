@@ -3,7 +3,7 @@
 An LSDJ‑inspired music tracker for desktop, played with a game controller.
 8 tracks · samples and chip‑style instruments · per‑track effect racks · 320×180 pixel display.
 
-**Status:** pre‑alpha. Milestone M0 (Foundation) complete; M1 (first playable) next. A new project opens on the **Phrase screen** with a built‑in starter kit (kick, snare, hat, bass, lead as instruments 00–04). Write phrases, put them in chains, arrange chains on the **Song** screen's 8 tracks, shape each sound on the **Instrument** screen (with a waveform view), set the tempo on the **Project** screen, and play the whole song — all with a gamepad or the keyboard. Save/load arrive in M1.7.
+**Status:** v1.0 in its final milestone (M5): everything in v1's scope is built and tested; packaging and a hands‑on bug bash remain. Sample, pulse, wave, noise and MIDI‑out instruments with envelopes and tables; commands, grooves and live mode; an effect rack per track, two send busses and a master; MIDI clock in and out; export to WAV (mix and stems); undo, autosave and crash recovery; three demo songs (Project screen → DEMO). Everything is played with a gamepad or the keyboard. The [manual](docs/MANUAL.md) covers it all.
 
 ![Phrase screen](docs/images/m1.6a-phrase.png)
 
@@ -17,6 +17,7 @@ An LSDJ‑inspired music tracker for desktop, played with a game controller.
 | [BACKLOG.md](BACKLOG.md) | Ideas parked for later |
 | [docs/decisions/](docs/decisions/) | One record per decision |
 | [THIRD_PARTY.md](THIRD_PARTY.md) | Borrowed code, assets and dependencies, with licences |
+| [AI_TRANSPARENCY.md](AI_TRANSPARENCY.md) | How AI is used to build Tracker, and who decides |
 
 ## Layout
 
@@ -61,17 +62,18 @@ The executable is `build/<preset>/app/<Config>/tracker` (`.exe` on Windows).
 | A + Left/Right, A + Up/Down | change by 1, by 16 (notes: semitone, octave; transpose: semitone, octave) |
 | B + A | clear the field |
 | B + D‑pad | jump (4 steps, or 16 song rows; left/right: first/last column) |
-| L / R | previous / next phrase or chain |
-| SELECT + Right | open what the cursor is on (song cell → chain → phrase → instrument) |
+| L / R | previous / next phrase, chain, instrument or table |
+| SELECT + Right | open what the cursor is on (song cell → chain → phrase → instrument → table) |
 | SELECT + Left | back |
-| SELECT + Up / Down | Project screen (from Chain) / back |
-| START | play / stop: the song from the cursor row (Song), from the chain's row (Chain), the phrase alone (Phrase), or audition the instrument (Instrument) |
+| SELECT + Up / Down | the screens above and below (Settings, History, Project, Groove, File, Rack, Mixer, Sample, Wave) |
+| START | play / stop what the screen shows; SELECT + START plays the song from any screen |
+| B + L / B + R | undo / redo |
 
-The left panel shows which pad buttons are held and the last action.
+The left panel shows which pad buttons are held and the last action. Keys can be rebound on the Settings screen. The [manual](docs/MANUAL.md) has every screen and command.
 
 Options: `--screen phrase|song|layout`, `--scale N` (start at N×), `--fullscreen`, `--no-vsync`, `--frames N` (quit after N frames), `--screenshot FILE` / `--final-shot FILE` with `--shot-scale N` (save the first / last frame as PNG), `--record FILE` / `--replay FILE` (input logs; `--realtime` paces a replay at 60 fps), `--tone` (M0 test tone), `--no-audio`, `--projects DIR` (where project slots are saved; default: the per-user data folder, printed at start), `--samples DIR` (where the File screen opens; default: the home folder).
 
-Headless render: `tracker-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]` plays a saved project through the engine and writes a 16-bit WAV (project slots are `slot-NN/project.trk` in the projects folder). Keys: **F11** or **Alt+Enter** toggles fullscreen, **F12** saves `screenshot-NNN.png` at 4×.
+Headless render: `tracker-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]` plays a saved project through the engine and writes a 16-bit WAV; `tracker-render PROJECT.trk --export DIR [--mix-only] [--bits 32|24|16]` exports it as the app does (project slots are `slot-NN/project.trk` in the projects folder). Keys: **F11** or **Alt+Enter** toggles fullscreen, **F12** saves `screenshot-NNN.png` at 4×.
 
 ## Tests
 

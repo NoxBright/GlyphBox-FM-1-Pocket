@@ -1,6 +1,6 @@
 # Tracker — Manual
 
-*First draft (M2.8). It describes what is built today; features still to come are marked as such.*
+*For v1.0 (M5). It describes what is built today; what is planned but not built is listed at the end.*
 
 Tracker is a music tracker played with a game controller, in the spirit of LSDJ. Everything works with the D‑pad, A, B, SELECT, START and the L/R shoulders. A keyboard works too, as a stand‑in for the controller.
 
@@ -13,6 +13,8 @@ Start `tracker`. A new project opens on the **Phrase** screen with a starter kit
 1. Press **A** on step 0: a `C-4` with instrument `00` appears.
 2. Hold **A** and press **Left/Right** to change the note by a semitone, or **Up/Down** to change it by an octave.
 3. Press **START** to hear the phrase loop. Press **START** again to stop.
+
+To hear what it can do first, open a demo song: from the Chain screen press **SELECT+Up** for the Project screen, move down to **DEMO**, choose one with **A+Left/Right** and press **A**. Then **SELECT+START** plays it.
 
 ### Controls
 
@@ -156,6 +158,7 @@ Draws the 16 waves a Wave instrument can play as DRAWN 0–F. A wave has up to 1
   - `mix.wav`: the song as you hear it.
   - `track-1.wav` … `track-8.wav`: each track after its channel strip (volume, pan, width), and `send-a.wav`, `send-b.wav`: the delay and reverb returns. Together these stems are the mix before the master section; tracks that never sound are left out.
   - All are WAVs at 48 kHz: 32‑bit float unless the Settings screen's EXPORT FORMAT says 24‑ or 16‑bit (with dither). A float export sounds exactly like playing the song from the top. With STEMS OFF only `mix.wav` is written.
+- **DEMO** opens one of the demo songs shipped with the app: A+Left/Right chooses (KIT GROOVE, CHIP RACK, FULL MIX), A opens it as a new, unsaved project, so you can take it apart and save your own version in a slot; the demo itself never changes. A is asked for twice if you have unsaved changes.
 - **RECOVER** appears only when an earlier run ended with unsaved work (a crash, or quitting without saving). The line above it says when that work was last autosaved, and from which slot. A opens it as the current project, still unsaved, so save it to keep it. If the open project has unsaved changes, A is asked for twice. B+A twice throws the work away. When there is such work, the app starts on this screen with the cursor on RECOVER.
 
 ### Groove (below Chain)
@@ -332,7 +335,7 @@ Options override the Settings screen for that run only; they are never saved.
 | `--record FILE` / `--replay FILE` | record or replay the controller (`--realtime` replays at normal speed) |
 | `--screenshot FILE` / `--final-shot FILE` | save the first / last frame |
 
-**Headless rendering:** `tracker-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]` plays a saved project and writes a WAV, without a window. `tracker-render PROJECT.trk --export DIR [--mix-only]` exports it like the Project screen does.
+**Headless rendering:** `tracker-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]` plays a saved project and writes a WAV, without a window. `tracker-render PROJECT.trk --export DIR [--mix-only] [--bits 32|24|16]` exports it like the Project screen does.
 
 ---
 
@@ -340,6 +343,6 @@ Options override the Settings screen for that run only; they are never saved.
 
 These are planned but not built yet:
 - resuming from the middle of the song when a master sends Continue (it starts from the top);
-- an instrument table that every note starts;
 - auditioning a file before importing it;
-- typing names.
+- typing names;
+- opening a backup from inside the app (copy it over `project.trk` for now).
