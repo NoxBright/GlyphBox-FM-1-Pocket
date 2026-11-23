@@ -79,11 +79,11 @@ void drawRightPanel(Framebuffer& fb, const PanelState& st)
     int y = kRightPanel.y + 4;
     const bool playing = st.telemetry && st.telemetry->anyPlaying();
 
-    // Tempo with play state: T▶128 while playing, T■128 when stopped.
+    // Tempo with play state: the glyph set's metronome, then PLAY while playing or STOP (M5.1).
     char tempo[8];
     std::snprintf(tempo, sizeof(tempo), "%3u", static_cast<unsigned>(st.tempo));
-    drawText(fb, x, y, "T", Colour::Label);
-    drawGlyph(fb, x + kGlyphW, y, static_cast<std::uint8_t>(playing ? glyph::Play : glyph::Block),
+    drawGlyph(fb, x, y, static_cast<std::uint8_t>(glyph::Metronome), Colour::Label);
+    drawGlyph(fb, x + kGlyphW, y, static_cast<std::uint8_t>(playing ? glyph::PlayIcon : glyph::Stop),
               playing ? Colour::Play : Colour::Label);
     drawText(fb, x + 2 * kGlyphW, y, tempo, Colour::Value);
 
@@ -126,6 +126,11 @@ void drawRightPanel(Framebuffer& fb, const PanelState& st)
         default: break;
         }
         drawText(fb, x, kRightPanel.bottom() - kGlyphH - 3, mode, Colour::Play);
+    }
+    // MIDI clock in use: the glyph set's MIDI mark, bottom right.
+    if (st.telemetry && (st.telemetry->sync.clockOut || st.telemetry->sync.clockIn)) {
+        drawGlyph(fb, kRightPanel.right() - kGlyphW - 2, kRightPanel.bottom() - kGlyphH - 3,
+                  static_cast<std::uint8_t>(glyph::Midi), st.telemetry->sync.clockIn ? Colour::Accent2 : Colour::Label);
     }
 }
 

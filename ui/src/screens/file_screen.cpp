@@ -183,6 +183,7 @@ void FileScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         const int r = kFirstRow + i;
         std::string name;
         Colour colour = Colour::Value;
+        char icon = glyph::Folder; // the glyph set's FOLDER and FILE (M5.1)
         if (parent && index == 0) {
             name = "../";
             colour = Colour::Name;
@@ -190,6 +191,7 @@ void FileScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
             const FileEntry& e = entries_[static_cast<std::size_t>(index - (parent ? 1 : 0))];
             name = e.folder ? e.name + "/" : e.name;
             colour = e.folder ? Colour::Name : Colour::Value;
+            icon = e.folder ? glyph::Folder : glyph::File;
             if (!e.folder) {
                 const std::string size = sizeText(e.bytes);
                 drawTextAt(fb, kCols - static_cast<int>(size.size()), r, size, Colour::Label);
@@ -198,6 +200,7 @@ void FileScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         if (name.size() > kNameWidth) {
             name = name.substr(0, kNameWidth - 1) + "~";
         }
+        drawTextAt(fb, 0, r, std::string_view(&icon, 1), icon == glyph::Folder ? Colour::Name : Colour::Label);
         drawTextAt(fb, kNameCol, r, name, colour);
         if (index == row_) {
             cursorText = name;

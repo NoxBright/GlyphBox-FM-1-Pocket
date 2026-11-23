@@ -49,10 +49,11 @@ struct Palette {
 Palette defaultPalette() noexcept;
 
 // Built-in palettes the Settings screen chooses from (M4.6): 0 is the default,
-// 1 high contrast. Out-of-range numbers give the default. Themes arrive in M5.1.
-inline constexpr int kPaletteCount = 2;
+// 1 high contrast, and the themes of M5.1: 2 amber, 3 moss (greens), 4 paper (light).
+// Out-of-range numbers give the default.
+inline constexpr int kPaletteCount = 5;
 Palette builtInPalette(int number) noexcept;
-const char* paletteName(int number) noexcept; // "DEFAULT", "HIGH CONTRAST"
+const char* paletteName(int number) noexcept; // "DEFAULT", "HIGH CONTRAST", "AMBER", "MOSS", "PAPER"
 
 constexpr std::uint8_t index(Colour c) noexcept { return static_cast<std::uint8_t>(c); }
 

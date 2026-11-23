@@ -3,8 +3,12 @@
 // Glyph lookup for the Torrent font (DESIGN.md §2.2).
 //
 // Codes 0x20-0x7E come from the generated table (assets/fonts/torrent_6x7.h).
-// Codes 0x80 and up are extra tracker glyphs drawn by hand in the same 5x5
-// style (ui/src/font.cpp). Any other code shows a hollow "missing" box.
+// Codes 0x90-0xD9 are the designer's glyph set, "Torrent Glyphs.ttf" (M5.1),
+// in the order of assets/fonts/torrent_glyphs.txt: code 0x90 + i is its glyph i
+// (generated into assets/fonts/torrent_glyphs.h by tools/glyphs_to_header.py).
+// Codes 0x80-0x88 are the tracker's first extras: the play marker, arrows and
+// pause now draw the glyph set's PLAYHEAD, ARROW_* and PAUSE; Block, FullCell
+// and Dot stay hand-drawn (ui/src/font.cpp). Any other code shows a hollow box.
 
 #include <array>
 #include <cstdint>
@@ -28,10 +32,33 @@ inline constexpr char Block = '\x85';      // solid 5x5 body (stop, filled meter
 inline constexpr char FullCell = '\x86';   // solid 6x7 cell (continuous bars)
 inline constexpr char Dot = '\x87';        // centred dot
 inline constexpr char Pause = '\x88';
+
+// From the glyph set (M5.1): code = 0x90 + its place in torrent_glyphs.txt (checked in font.cpp).
+inline constexpr char Dither0 = '\x90';     // densest; Dither0 + n for n = 0-12, sparser as n grows
+inline constexpr char PlayIcon = '\x9E';    // a transport play button (Play above is the position marker)
+inline constexpr char Stop = '\x9F';
+inline constexpr char Record = '\xA0';
+inline constexpr char Folder = '\xB1';
+inline constexpr char Save = '\xB2';
+inline constexpr char Star = '\xB8';
+inline constexpr char Hourglass = '\xBA';
+inline constexpr char File = '\xBC';
+inline constexpr char Clock = '\xBD';
+inline constexpr char Metronome = '\xBE';
+inline constexpr char Theme = '\xC0';
+inline constexpr char BypassOn = '\xC4';
+inline constexpr char BypassOff = '\xC5';
+inline constexpr char Loading1 = '\xC6';    // Loading1 + n for the 8 frames, n = 0-7
+inline constexpr char SineWave = '\xD8';
+inline constexpr char Midi = '\xD9';
+inline constexpr int kLoadingFrames = 8;
+inline constexpr int kDitherSteps = 13;
 } // namespace glyph
 
 inline constexpr int kFirstExtraGlyph = 0x80;
 inline constexpr int kExtraGlyphCount = 9;
+inline constexpr int kFirstSetGlyph = 0x90; // the glyph set
+inline constexpr int kSetGlyphCount = 74;
 
 const GlyphRows& glyphRows(std::uint8_t code) noexcept;
 

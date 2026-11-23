@@ -407,7 +407,7 @@ void SettingsScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         case Keys: decode = "A: CHOOSE EACH KEY. B+A: DEFAULT"; break;
         case Scale: decode = "AUTO: THE LARGEST THAT FITS"; break;
         case Display: decode = "F11 OR ALT+ENTER SWITCH IT TOO"; break;
-        case Colours: decode = "MORE THEMES COME LATER"; break;
+        case Colours: decode = "PAPER IS LIGHT, FOR DAYLIGHT"; break;
         case Autosave: decode = now.autosaveSeconds == 0 ? "A CRASH LOSES EVERYTHING UNSAVED" : "AT MOST THIS MUCH WORK IS AT RISK"; break;
         case ExportBits:
             decode = now.exportBits == 32 ? "EXACT; FOR A DAW OR MORE MIXING"

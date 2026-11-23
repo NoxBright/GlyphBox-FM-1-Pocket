@@ -233,8 +233,11 @@ TEST_CASE("settings screen: most settings apply at once; B + A restores the defa
     r.act(ActionType::ValueChange, Direction::Right);
     CHECK(r.host.s.palette == 1);
     CHECK(r.host.applies == 1);
+    r.act(ActionType::ValueChange, Direction::Up); // A + Up: the last theme
+    CHECK(r.host.s.palette == kPaletteCount - 1);
+    CHECK(r.host.applies == 2);
     r.act(ActionType::ValueChange, Direction::Right); // already the last: nothing to apply
-    CHECK(r.host.applies == 1);
+    CHECK(r.host.applies == 2);
     r.act(ActionType::Cut);
     CHECK(r.host.s.palette == 0);
 
