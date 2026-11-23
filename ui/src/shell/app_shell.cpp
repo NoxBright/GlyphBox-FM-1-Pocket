@@ -16,34 +16,7 @@ namespace {
 // Screen map letters (DESIGN.md §3.3).
 constexpr std::string_view kMainRow = "SCPIT";
 constexpr char kAbove[AppShell::ScreenCount] = {'*', 'P', 'F', 0, 0}; // * = Settings (M4.6)
-constexpr char kBelow[AppShell::ScreenCount] = {0, 'G', 'R', 'W', 0};
-
-// What an undo or redo changed, short enough for the side panel: "PHR 05", "RACK 3", "MIXER" (M5.C3).
-std::size_t describeTarget(const engine::model::EditTarget& t, std::array<char, 8>& out) noexcept
-{
-    using P = engine::model::Pool;
-    const char* name = nullptr;
-    int index = t.index;
-    bool oneDigit = false;
-    switch (t.pool) {
-    case P::Project: name = "PROJ"; index = -1; break;
-    case P::Rows: name = "ROW"; break;
-    case P::Chains: name = "CHN"; break;
-    case P::Phrases: name = "PHR"; break;
-    case P::Instruments: name = "INS"; break;
-    case P::Tables: name = "TBL"; break;
-    case P::Grooves: name = "GRV"; break;
-    case P::Racks: name = "RACK"; index = t.index + 1; oneDigit = true; break; // tracks 1-8
-    case P::Samples: name = "SMP"; break;
-    case P::Mixer: name = "MIXER"; index = -1; break;
-    case P::Waves: name = "WAVE"; oneDigit = true; break;
-    default: return 0;
-    }
-    const int n = index < 0   ? std::snprintf(out.data(), out.size(), "%s", name)
-                  : oneDigit ? std::snprintf(out.data(), out.size(), "%s %X", name, static_cast<unsigned>(index))
-                             : std::snprintf(out.data(), out.size(), "%s %02X", name, static_cast<unsigned>(index));
-    return n > 0 ? std::min(static_cast<std::size_t>(n), out.size() - 1) : 0;
-}
+constexpr char kBelow[AppShell::ScreenCount] = {'H', 'G', 'R', 'W', 0}; // H = History (M5.D7)
 
 } // namespace
 
@@ -69,6 +42,7 @@ AppShell::AppShell()
     sample_ = std::make_unique<SampleScreen>();
     wave_ = std::make_unique<WaveScreen>();
     settings_ = std::make_unique<SettingsScreen>();
+    history_ = std::make_unique<HistoryScreen>();
     auto table = std::make_unique<TableScreen>();
     table_ = table.get();
     screens_[Table] = std::move(table);
@@ -108,6 +82,9 @@ Screen& AppShell::active() noexcept
     }
     if (current_ == Settings) {
         return *settings_;
+    }
+    if (current_ == History) {
+        return *history_;
     }
     return *screens_[static_cast<std::size_t>(current_)];
 }
@@ -181,12 +158,16 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
             active().leave(); // a selection would describe rows that just changed
             lastUndoFailed_ = !(a.type == ActionType::Undo ? ctx.doc.undo() : ctx.doc.redo());
             valueRun_ = false;
-            undoWhatLength_ = lastUndoFailed_ ? 0 : describeTarget(ctx.doc.lastStepTarget(), undoWhat_);
+            undoWhat_ = lastUndoFailed_ ? std::string() : editTargetText(ctx.doc.lastStepTarget());
             break;
         case ActionType::NavScreen:
             if (current_ == Settings) {
                 if (a.dir == Direction::Down) {
                     setScreen(Song); // back under it
+                }
+            } else if (current_ == History) {
+                if (a.dir == Direction::Up) {
+                    setScreen(Song); // back above it
                 }
             } else if (current_ == Project) {
                 if (a.dir == Direction::Down) {
@@ -223,6 +204,8 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
                 navigateRight(ctx);
             } else if (a.dir == Direction::Up && current_ == Song) {
                 setScreen(Settings);
+            } else if (a.dir == Direction::Down && current_ == Song) {
+                setScreen(History);
             } else if (a.dir == Direction::Up && current_ == Chain) {
                 setScreen(Project);
             } else if (a.dir == Direction::Down && current_ == Chain) {
@@ -281,7 +264,8 @@ void AppShell::draw(Framebuffer& fb, const ScreenContext& ctx) const
 {
     PanelState panels;
     const int column = mapColumn();
-    const bool below = current_ == Groove || current_ == Rack || current_ == Mixer || current_ == SampleEdit || current_ == WaveEdit;
+    const bool below = current_ == Groove || current_ == Rack || current_ == Mixer || current_ == SampleEdit || current_ == WaveEdit ||
+                       current_ == History;
     panels.map = MiniMap{kMainRow, column, kAbove[column], kBelow[column], (current_ == Project || current_ == File || current_ == Settings) ? -1 : below ? 1 : 0};
     if (column == Instrument) {
         // S or W: the editor SELECT+Down opens for this instrument.

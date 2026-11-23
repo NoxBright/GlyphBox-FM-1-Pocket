@@ -18,6 +18,7 @@ add_library(tracker_ui STATIC
     src/screens/phrase_screen.cpp
     src/screens/project_screen.cpp
     src/screens/settings_screen.cpp
+    src/screens/history_screen.cpp
     src/screens/rack_screen.cpp
     src/screens/sample_screen.cpp
     src/screens/song_screen.cpp

@@ -69,6 +69,16 @@ public:
     std::size_t redoSteps() const noexcept { return redo_.size(); }
     // What the last successful undo() or redo() changed (its first op's pool entry), for the HUD (M5.C3).
     const model::EditTarget& lastStepTarget() const noexcept { return stepTarget_; }
+
+    // One step of the history, for the History screen (M5.D7): what its first op changed and how many ops it holds.
+    struct StepInfo {
+        model::EditTarget target;
+        std::size_t ops = 0;
+    };
+    // Step `i` back from the newest: of the undo history (0 = what undo() would undo next),
+    // or of the redo history (0 = what redo() would redo next). `i` must be below undoSteps() / redoSteps().
+    StepInfo undoStep(std::size_t i) const noexcept { return info(undo_[undo_.size() - 1 - i]); }
+    StepInfo redoStep(std::size_t i) const noexcept { return info(redo_[redo_.size() - 1 - i]); }
     void clearHistory() noexcept;
 
     // Sends queued ops to the engine. Call once per UI frame.
@@ -82,6 +92,10 @@ public:
 
 private:
     using Step = std::vector<model::EditOp>;
+    static StepInfo info(const Step& s) noexcept
+    {
+        return {s.empty() ? model::EditTarget{} : model::classify(s.front().offset), s.size()};
+    }
     bool applyOp(const model::EditOp& op);
     void pushStep(Step step, bool merge);
 

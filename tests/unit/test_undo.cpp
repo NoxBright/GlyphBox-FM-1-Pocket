@@ -233,6 +233,30 @@ TEST_CASE("the HUD names what an undo or redo changed (M5.C3)")
     r.shell.draw(r.fb, r.ctx);
 }
 
+TEST_CASE("the History screen lists undo and redo steps, below Song (M5.D7)")
+{
+    ShellRig r;
+    r.act(ActionType::Confirm); // a note on phrase 00
+    REQUIRE(r.doc.edit(setTempo(r.doc.song(), 140)));
+    REQUIRE(r.doc.undoSteps() == 2);
+    CHECK(r.doc.undoStep(0).target.pool == Pool::Project); // the newest first
+    CHECK(r.doc.undoStep(1).target.pool == Pool::Phrases);
+    CHECK(r.doc.undoStep(1).ops >= 1);
+    r.act(ActionType::Undo);
+    REQUIRE(r.doc.redoSteps() == 1);
+    CHECK(r.doc.redoStep(0).target.pool == Pool::Project);
+    CHECK(editTargetText(r.doc.redoStep(0).target) == "PROJ");
+
+    r.shell.setScreen(AppShell::Song);
+    r.act(ActionType::NavScreen, Direction::Down);
+    CHECK(r.shell.screen() == AppShell::History);
+    r.act(ActionType::Redo); // works here as everywhere
+    CHECK(r.doc.redoSteps() == 0);
+    r.shell.draw(r.fb, r.ctx);
+    r.act(ActionType::NavScreen, Direction::Up);
+    CHECK(r.shell.screen() == AppShell::Song);
+}
+
 TEST_CASE("100 random edit and undo sequences leave the song byte-identical (M2 exit criterion)")
 {
     const ActionType kinds[] = {ActionType::Move,     ActionType::Move,      ActionType::ValueChange, ActionType::ValueChange,

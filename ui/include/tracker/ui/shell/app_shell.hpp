@@ -10,6 +10,7 @@
 #include "tracker/ui/screens/chain_screen.hpp"
 #include "tracker/ui/screens/file_screen.hpp"
 #include "tracker/ui/screens/groove_screen.hpp"
+#include "tracker/ui/screens/history_screen.hpp"
 #include "tracker/ui/screens/instrument_screen.hpp"
 #include "tracker/ui/screens/mixer_screen.hpp"
 #include "tracker/ui/screens/project_screen.hpp"
@@ -34,10 +35,10 @@ public:
     // Main row of the screen map, then the screens above/below it.
     // Project and Groove sit above and below Chain, File above Phrase, Rack and
     // Mixer below Phrase; below Instrument the Sample or Wave screen (by the instrument's type);
-    // Settings above Song (M4.6).
+    // Settings above Song (M4.6), History below it (M5.D7).
     enum ScreenId : int {
         Song = 0, Chain, Phrase, Instrument, Table, ScreenCount,
-        Project = ScreenCount, Groove, File, Rack, Mixer, SampleEdit, WaveEdit, Settings, LastScreen = Settings
+        Project = ScreenCount, Groove, File, Rack, Mixer, SampleEdit, WaveEdit, Settings, History, LastScreen = History
     };
 
     AppShell();
@@ -61,6 +62,7 @@ public:
     WaveScreen& waveScreen() noexcept { return *wave_; }
     TableScreen& tableScreen() noexcept { return *table_; }
     SettingsScreen& settingsScreen() noexcept { return *settings_; }
+    HistoryScreen& historyScreen() noexcept { return *history_; }
 
 private:
     std::array<std::unique_ptr<Screen>, ScreenCount> screens_;
@@ -72,7 +74,7 @@ private:
     {
         return (current_ == File || current_ == Rack || current_ == Mixer) ? Phrase
                : (current_ == SampleEdit || current_ == WaveEdit)          ? Instrument
-               : current_ == Settings                                      ? Song
+               : current_ == Settings || current_ == History               ? Song
                : offRow()                                                  ? Chain
                                                                            : current_;
     }
@@ -90,6 +92,7 @@ private:
     std::unique_ptr<SampleScreen> sample_;
     std::unique_ptr<WaveScreen> wave_;
     std::unique_ptr<SettingsScreen> settings_;
+    std::unique_ptr<HistoryScreen> history_;
     void openInstrumentEditor(const ScreenContext& ctx);
     int current_ = Phrase;
     PadBits held_ = 0;
@@ -97,12 +100,11 @@ private:
     ActionType last_ = ActionType::Move;
     bool valueRun_ = false; // the last step was an A + D-pad change and A is still held
     bool lastUndoFailed_ = false;
-    std::array<char, 8> undoWhat_{}; // what the last undo / redo changed, e.g. "PHR 05" (M5.C3)
-    std::size_t undoWhatLength_ = 0;
+    std::string undoWhat_; // what the last undo / redo changed, e.g. "PHR 05" (M5.C3)
 
 public:
     // What the HUD shows under UNDO / REDO, or empty (tests).
-    std::string_view undoWhat() const noexcept { return {undoWhat_.data(), undoWhatLength_}; }
+    std::string_view undoWhat() const noexcept { return undoWhat_; }
 };
 
 } // namespace tracker::ui

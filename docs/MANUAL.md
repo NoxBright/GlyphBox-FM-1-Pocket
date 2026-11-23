@@ -279,6 +279,8 @@ Clones use the first chain or phrase that is empty and not used anywhere.
 
 **B + L** undoes and **B + R** redoes. One button action is one step, so a paste or a clone undoes in one press. The left panel shows `UNDO` (or `REDO`) and, below it, what changed: `PHR 05` (a phrase), `CHN`, `ROW` (a song row), `INS`, `TBL`, `GRV`, `SMP`, `WAVE`, `RACK` and its track, `MIXER` or `PROJ`. It shows `NO UNDO` when there is nothing left to undo. Loading a project or starting a new one clears the history.
 
+The **History** screen (SELECT+Down from Song; the mini‑map shows `H` under `S`) lists the steps: above the `NOW` line the ones B+R would redo, below it the ones B+L would undo, the next one marked `U`. Each line says what the step changed and how many changes it holds. It only shows; B+L and B+R work there as everywhere.
+
 ---
 
 ## 7. Playing
