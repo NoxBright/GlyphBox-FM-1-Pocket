@@ -282,19 +282,19 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 | M5.C2 | Live mode: a playing track can change at its next phrase instead of at its chain's end. Pressing START a second time on a queued cell moves the change to the next phrase; a third press cancels. The mode is saved with the project (Gemini 6, Sol 6; from LGPT; decision 0036) — done, except the saved mode: with the choice made per press, a project setting was left out (decision 0043 says why); the owner confirmed on 2026‑11‑23 that press‑twice is enough | S |
 | M5.C3 | Undo shows what it undid: the HUD names the edit ("UNDO PASTE", "REDO NOTE") instead of only "UNDO" (Gemini; first step towards D7) — done: a second line names what changed, by place rather than by action (`PHR 05`, `RACK 3`, `PROJ`), since undo steps don't record which action made them | S |
 
-**Phase D: the owner decides, after making music with it.** Each was proposed by one reviewer only. The owner scores each one, as the human vote the pass rule needs, and builds or declines it.
+**Phase D: the owner decides, after making music with it.** Each was proposed by one reviewer only. The owner scores each one, as the human vote the pass rule needs, and builds or declines it. *On 2026‑11‑23 the owner chose to build all nine, and picked the export option for D5.*
 
 | ID | Task | Size |
 |---|---|---|
-| M5.D1 | Table rate: a table property for how fast it steps (default: one row per tick, as now), so modulation can run slower without copying rows (Sol 6; from LGPT; replaces the backlog's "groove‑paced tables") | S |
-| M5.D2 | Command chooser: pick a CMD from a list with a one‑line description of each, reachable with the controller; direct entry stays (Sol 6; from Trackerboy) | M |
-| M5.D3 | Rebind keys on the Settings screen ("press the key for A"), ahead of the chord grammar (Sol 6; from LGPT; was the backlog's M5 idea, decision 0038) | S |
-| M5.D4 | MIDI out: count held notes per channel and note, so one track's note‑off doesn't cut the same note still held by another track on that channel (Gemini 6; from OpenMPT) | S |
-| M5.D5 | Export: decide which gap matters, since all three reviewers wanted a different one: a chosen set of stems (Sol 5), 16/24‑bit WAV with dither and a mix‑only option (Gemini 6), or recording a live take while playing (MiMo 6) | S–M |
-| M5.D6 | Groove normalise: an editor action that changes a groove's feel while keeping its cycle length, within whole ticks (Sol 5; from OpenMPT) | S |
-| M5.D7 | Undo history: a read‑only screen listing the grouped edits (Sol 5; from Trackerboy; builds on C3) | M |
-| M5.D8 | Envelope sustain loop: optional repeating stages; plain ADSR stays the default (Sol 5; from OpenMPT; needs bytes in the instrument block) | M |
-| M5.D9 | MIDI program‑change command, so a MIDI instrument can change program mid‑phrase, with note‑off ordering tested (Sol 5; from LGPT; adds to the frozen command table) | S |
+| M5.D1 | Table rate: a table property for how fast it steps (default: one row per tick, as now), so modulation can run slower without copying rows (Sol 6; from LGPT; replaces the backlog's "groove‑paced tables") — done: RATE 01–10 on the Table screen's title row, in row 0's spare byte (decision 0044) | S |
+| M5.D2 | Command chooser: pick a CMD from a list with a one‑line description of each, reachable with the controller; direct entry stays (Sol 6; from Trackerboy) — done: while A is held on a CMD code (Phrase and Table screens), a list beside the grid and a description on the decode line | M |
+| M5.D3 | Rebind keys on the Settings screen ("press the key for A"), ahead of the chord grammar (Sol 6; from LGPT; was the backlog's M5 idea, decision 0038) — done: A on KEYS asks for each button's key; duplicates refused; Escape cancels | S |
+| M5.D4 | MIDI out: count held notes per channel and note, so one track's note‑off doesn't cut the same note still held by another track on that channel (Gemini 6; from OpenMPT) — done | S |
+| M5.D5 | Export: decide which gap matters, since all three reviewers wanted a different one: a chosen set of stems (Sol 5), 16/24‑bit WAV with dither and a mix‑only option (Gemini 6), or recording a live take while playing (MiMo 6) — done: the owner chose 16/24‑bit WAV with TPDF dither and a mix‑only option, both app settings under EXPORT (decision 0045); stem selection and live takes were not built | S–M |
+| M5.D6 | Groove normalise: an editor action that changes a groove's feel while keeping its cycle length, within whole ticks (Sol 5; from OpenMPT) — done: SELECT + A on the Groove screen scales the steps to average 6 ticks | S |
+| M5.D7 | Undo history: a read‑only screen listing the grouped edits (Sol 5; from Trackerboy; builds on C3) — done: the History screen, below Song (mini‑map `H`) | M |
+| M5.D8 | Envelope sustain loop: optional repeating stages; plain ADSR stays the default (Sol 5; from OpenMPT; needs bytes in the instrument block) — done as RPT: attack and decay cycle while held, byte 38 (decision 0046) | M |
+| M5.D9 | MIDI program‑change command, so a MIDI instrument can change program mid‑phrase, with note‑off ordering tested (Sol 5; from LGPT; adds to the frozen command table) — done as `ZP` (`0P` is Renoise's panning), id 14, lasting until the next play (decision 0047) | S |
 
 **Then the rest of M5**
 
