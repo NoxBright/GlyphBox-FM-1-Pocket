@@ -129,6 +129,9 @@ TEST_CASE("command table: unique ids and codes, sorted by code, names fit the de
         CHECK(ids.insert(c.id).second);
         CHECK(codes.insert(c.code).second);
         CHECK(c.name.size() <= 12);
+        // The chooser's description (M5.D2): every command has one, and it fits the decode line after the code.
+        CHECK_FALSE(tracker::ui::commandHelp(c.id).empty());
+        CHECK(tracker::ui::commandHelp(c.id).size() <= 36);
         CHECK(commandInfo(c.id) == &c);
         CHECK(commandIndex(c.id) == static_cast<int>(i));
         if (i > 0) {

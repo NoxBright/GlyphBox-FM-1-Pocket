@@ -519,6 +519,9 @@ void PhraseScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     if (!drawSelectionStatus(fb, sel_, sel_.bottom(row_) - sel_.top(row_) + 1)) {
         drawDecode(fb, song, field_, cur, track_);
     }
+    if (field_ == CmdId && cur.cmd != kCmdNone && !sel_.active && isHeld(ctx.held, PadButton::A)) {
+        drawCommandChooser(fb, cur.cmd, kDecodeRow); // while A is held on the code (M5.D2)
+    }
 }
 
 } // namespace tracker::ui

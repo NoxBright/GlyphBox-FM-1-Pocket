@@ -65,6 +65,38 @@ struct Rig {
 
 } // namespace
 
+TEST_CASE("holding A on a CMD code shows the command chooser; letting go hides it (M5.D2)")
+{
+    Rig r;
+    r.move(Direction::Right, 5); // the CMD code
+    REQUIRE(r.phrase().field() == PhraseScreen::CmdId);
+    r.a(); // inserts the last command used
+    REQUIRE(r.step(0, 0).cmd != kCmdNone);
+    Framebuffer plain;
+    r.shell.draw(plain, r.ctx);
+    r.ctx.held = padBit(PadButton::A);
+    Framebuffer chooser;
+    r.shell.draw(chooser, r.ctx);
+    // The list sits right of the grid (from column 24) and changes those pixels.
+    int differ = 0;
+    for (int y = 0; y < Framebuffer::kHeight; ++y) {
+        for (int x = layout::cellX(24); x < layout::cellX(39); ++x) {
+            differ += plain.at(x, y) != chooser.at(x, y) ? 1 : 0;
+        }
+    }
+    CHECK(differ > 100);
+    r.ctx.held = 0;
+    Framebuffer again;
+    r.shell.draw(again, r.ctx);
+    int same = 0;
+    for (int y = 0; y < Framebuffer::kHeight; ++y) {
+        for (int x = 0; x < Framebuffer::kWidth; ++x) {
+            same += plain.at(x, y) == again.at(x, y) ? 1 : 0;
+        }
+    }
+    CHECK(same == Framebuffer::kWidth * Framebuffer::kHeight);
+}
+
 TEST_CASE("A on an empty note inserts C-4 with the last instrument")
 {
     Rig r;

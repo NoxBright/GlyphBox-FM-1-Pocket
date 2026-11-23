@@ -219,7 +219,7 @@ A new note resets the pitch and level left by slides and fades. Level `FF` is fu
 | ZT | TEMPO | xx | playback tempo xx BPM (14–FF); the song's tempo is unchanged | track |
 <!-- commands:end -->
 
-Editing a CMD cell: A+Left/Right on the code steps through the codes in the order above (A+Up/Down: 4 at a time). The decode line names the command and spells out its value, for example `CMD 0A37 ARPEGGIO +3 +7`.
+Editing a CMD cell: A+Left/Right on the code steps through the codes in the order above (A+Up/Down: 4 at a time). While A is held on the code, a list of the commands appears beside the grid with the current one highlighted, and the decode line says what it does, so you can browse without the manual. Letting go of A keeps the command you landed on. The decode line names the command and spells out its value, for example `CMD 0A37 ARPEGGIO +3 +7`.
 
 Inside a **table**, `ZB x` jumps to row x of the table, `0C` and `0X` act on that tick, `0S` acts only on a tick where a note starts or retriggers, and `0Q`, `0Y` and `0G` do nothing (the decode line says so).
 

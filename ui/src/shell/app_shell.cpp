@@ -163,6 +163,7 @@ void AppShell::openInstrumentEditor(const ScreenContext& ctx)
 void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ctx)
 {
     held_ = held;
+    ctx.held = held;
     if (!isHeld(held, PadButton::A)) {
         valueRun_ = false; // releasing A closes a run of value changes
     }

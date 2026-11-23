@@ -374,6 +374,10 @@ void TableScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     if (drawSelectionStatus(fb, sel_, sel_.bottom(row_) - sel_.top(row_) + 1)) {
         return;
     }
+    if (field_ == CmdId && s.cmd != kCmdNone && isHeld(ctx.held, PadButton::A)) {
+        drawCommandChooser(fb, s.cmd, kDecodeRow); // while A is held on the code (M5.D2)
+        return;
+    }
     switch (field_) {
     case Volume:
         if ((s.flags & kStepHasVolume) == 0) {

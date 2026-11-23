@@ -23,6 +23,7 @@ struct ScreenContext {
     const engine::SampleLibrary* samples = nullptr; // read-only: names, lengths, waveforms
     ProjectStore* store = nullptr;                  // save/load/new; null = no storage
     SettingsHost* settings = nullptr;               // app settings (M4.6); null = none
+    PadBits held = 0;                               // buttons held this frame (set by the shell; M5.D2)
 };
 
 class Screen {

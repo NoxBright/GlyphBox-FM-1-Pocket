@@ -16,4 +16,14 @@ std::string_view commandCode(std::uint8_t id) noexcept;
 // "128 BPM". Upper case, at most 17 characters.
 std::string commandDetail(std::uint8_t id, std::uint8_t value);
 
+// One line on what the command does, at most 36 characters (M5.D2).
+std::string_view commandHelp(std::uint8_t id) noexcept;
+
+class Framebuffer;
+
+// The command chooser (M5.D2): while A is held on a CMD code, a list of the
+// commands beside the grid with the current one in the cursor, and its
+// description on the decode line. A + Left/Right / Up/Down pick as before.
+void drawCommandChooser(Framebuffer& fb, std::uint8_t current, int decodeRow);
+
 } // namespace tracker::ui
