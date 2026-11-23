@@ -8,6 +8,7 @@
 #include "tracker/engine/rack/effect.hpp"
 
 #include <array>
+#include <limits>
 #include <vector>
 
 namespace tracker::engine {
@@ -29,6 +30,10 @@ private:
     Smoothed resonance_;
     std::array<float, 2> ic1_{};
     std::array<float, 2> ic2_{};
+    // Coefficients for the last cutoff and resonance (M5.2); NaN forces the first computation.
+    float cachedOctaves_ = std::numeric_limits<float>::quiet_NaN();
+    float cachedResonance_ = std::numeric_limits<float>::quiet_NaN();
+    float k_ = 2.0f, a1_ = 1.0f, a2_ = 0.0f, a3_ = 0.0f;
 };
 
 // 0 BITS 1-16  1 RATE 300 Hz-48 kHz (sample and hold)  2 MIX

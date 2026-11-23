@@ -37,6 +37,8 @@ void Filter::reset(int rate, const std::uint8_t* params) noexcept
     resonance_.setRate(rate_);
     ic1_ = {};
     ic2_ = {};
+    cachedOctaves_ = std::numeric_limits<float>::quiet_NaN(); // the rate may have changed
+    cachedResonance_ = std::numeric_limits<float>::quiet_NaN();
     for (int i = 0; i < 3; ++i) {
         setParam(i, params[i], true);
     }
@@ -57,12 +59,24 @@ void Filter::process(float* stereo, int frames) noexcept
 {
     const float nyquistSafe = 0.45f * static_cast<float>(rate_);
     for (int i = 0; i < frames; ++i) {
-        const float hz = std::min(std::exp2(octaves_.next()), nyquistSafe);
-        const float k = 2.0f - 1.9f * resonance_.next(); // damping: 2 (none) .. 0.1 (+20 dB peak)
-        const float g = std::tan(kPi * hz / static_cast<float>(rate_));
-        const float a1 = 1.0f / (1.0f + g * (g + k));
-        const float a2 = g * a1;
-        const float a3 = g * a2;
+        const float octaves = octaves_.next();
+        const float resonance = resonance_.next();
+        // The coefficients follow every sample of a glide, and are reused while nothing moves (M5.2):
+        // exp2 and tan were most of the filter's cost.
+        if (octaves != cachedOctaves_ || resonance != cachedResonance_) {
+            cachedOctaves_ = octaves;
+            cachedResonance_ = resonance;
+            const float hz = std::min(std::exp2(octaves), nyquistSafe);
+            k_ = 2.0f - 1.9f * resonance; // damping: 2 (none) .. 0.1 (+20 dB peak)
+            const float g = std::tan(kPi * hz / static_cast<float>(rate_));
+            a1_ = 1.0f / (1.0f + g * (g + k_));
+            a2_ = g * a1_;
+            a3_ = g * a2_;
+        }
+        const float k = k_;
+        const float a1 = a1_;
+        const float a2 = a2_;
+        const float a3 = a3_;
         for (int c = 0; c < 2; ++c) {
             const float x = stereo[2 * i + c];
             float& s1 = ic1_[static_cast<std::size_t>(c)];

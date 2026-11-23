@@ -301,7 +301,7 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 | ID | Task | Size |
 |---|---|---|
 | M5.1 | Themes/palettes; complete custom glyph set | S |
-| M5.2 | Performance and latency pass on both platforms | M |
+| M5.2 | Performance and latency pass on both platforms — done on Windows: the filter keeps its coefficients while cutoff and resonance stand still (stress benchmark 6.2 % → 5.9 % of the block, budget 25 %; output bit‑identical). The busses still run when silent: skipping them safely needs proof that their delay lines are empty, and the budget doesn't call for it. Latency: one 256‑frame buffer is 5.3 ms at 48 kHz, plus up to one 60 Hz frame (16.7 ms) from a button to the engine. macOS was built and tested by CI but not measured on hardware; the owner's hands‑on check is part of M5.5 | M |
 | M5.3 | MANUAL complete; 3 demo songs shipped with the app | M |
 | M5.4 | Packaging: Windows zip/installer, macOS app bundle (signed if possible) | M |
 | M5.5 | Bug bash: everything in §2.2 exercised from a clean install, with a controller only | M |
