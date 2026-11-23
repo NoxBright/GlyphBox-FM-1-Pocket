@@ -1,5 +1,6 @@
 #include "tracker/engine/engine.hpp"
 
+#include "tracker/engine/denormals.hpp"
 #include "tracker/engine/rack/effect_info.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
 #include "tracker/engine/synth/midi_params.hpp"
@@ -608,7 +609,7 @@ void Engine::mixerParamChanged(int slot, int param, bool snap) noexcept
     } else if (param < 7) {
         const EffectInfo& info = mixerInfo(model::kMaster);
         limiter_.set(paramValue(info.params[4], params[4]), paramValue(info.params[5], params[5]),
-                     paramValue(info.params[6], params[6]));
+                     paramValue(info.params[6], params[6]), snap);
     }
 }
 
@@ -708,6 +709,7 @@ void Engine::captureScope(float mono) noexcept
 
 void Engine::process(float* out, int frames) noexcept
 {
+    const ScopedFlushDenormals flush; // decaying tails never slow the CPU (M5.B3)
     applyEdits(); // even for an empty block, so edits never wait for audio
     applySampleSwaps();
     applyEffectSwaps();

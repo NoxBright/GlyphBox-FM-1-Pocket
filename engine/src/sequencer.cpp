@@ -480,7 +480,8 @@ bool Sequencer::tickCommands(Track& t, StepEvent& e) noexcept
 // One row of the track's table per tick. Volume and FX go out with the event,
 // transpose joins the pitch offset, and the CMD acts as on a phrase step,
 // except: ZB jumps to a row of this table, 0C and 0X act on this tick, and
-// 0Q and 0Y (which need a note to hold back) do nothing.
+// 0Q and 0Y (which need a note to hold back) and 0G (which needs a new note to
+// glide to) do nothing; 0S acts only on a tick where a note starts or retriggers.
 bool Sequencer::tickTable(const Song& song, Track& t, StepEvent& e) noexcept
 {
     if (t.table < 0) {

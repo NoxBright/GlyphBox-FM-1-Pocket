@@ -64,7 +64,9 @@ void SampleVoice::updateIncrement() noexcept
     const double semitones = pitchOffset_ == 0.0 ? noteSemitones_ : noteSemitones_ + pitchOffset_;
     increment_ = std::exp2(semitones / 12.0) * static_cast<double>(data_->sampleRate) / static_cast<double>(outputRate_);
     increment_ = std::clamp(increment_, 1.0e-4, kMaxIncrement);
-    sincLevel_ = SincTables::levelFor(increment_);
+    const SincTables::Blend blend = SincTables::blendFor(increment_);
+    sincLevel_ = blend.level;
+    sincNext_ = blend.next;
 }
 
 void SampleVoice::setPitch(double semitones) noexcept
@@ -130,7 +132,8 @@ float SampleVoice::frame(std::int64_t index, int channel) const noexcept
     return data_->at(static_cast<std::uint32_t>(index), channel);
 }
 
-// The windowed sinc around position i0 + t: the two nearest kernel rows blended.
+// The windowed sinc around position i0 + t: the two nearest kernel rows blended,
+// and between two cutoff tables when the speed lies between them (decision 0039).
 void SampleVoice::interpolateSinc(std::int64_t i0, double t, float (&lr)[2]) const noexcept
 {
     using K = SincTables;
@@ -143,6 +146,14 @@ void SampleVoice::interpolateSinc(std::int64_t i0, double t, float (&lr)[2]) con
     float coeff[K::kTaps];
     for (int j = 0; j < K::kTaps; ++j) {
         coeff[j] = a[j] + (b[j] - a[j]) * blend; // blend 0: exactly row a
+    }
+    if (sincNext_ > 0.0f) {
+        const float* c = tables.row(sincLevel_ + 1, phase);
+        const float* d = tables.row(sincLevel_ + 1, phase + 1);
+        for (int j = 0; j < K::kTaps; ++j) {
+            const float upper = c[j] + (d[j] - c[j]) * blend;
+            coeff[j] += (upper - coeff[j]) * sincNext_;
+        }
     }
     const std::int64_t first = i0 - (K::kHalf - 1);
     const int channels = data_->channels;

@@ -10,7 +10,8 @@
 //   neighbouring rows and blends them linearly.
 // - 21 tables, one per quarter octave of speed-up. Table k cuts off at
 //   2^(-k/4) of the source's Nyquist frequency: table 0 (speed <= 1) keeps the
-//   whole band, table 4 (speed up to 2x) half of it, table 20 (up to 32x) 1/32.
+//   whole band, table 4 (speed 2x) half of it, table 20 (32x) 1/32. A speed
+//   between two tables blends them (decision 0039), so the cutoff moves smoothly.
 // - Every row sums to 1 (DC passes unchanged). Row 0 of table 0 is a
 //   pure impulse, so at the root note and equal rates the source frames come
 //   out unchanged, as with the cubic resampler.
@@ -32,8 +33,15 @@ public:
 
     static const SincTables& instance();
 
-    // The table to use when playing `increment` source frames per output frame.
-    static int levelFor(double increment) noexcept;
+    // The tables to use when playing `increment` source frames per output frame
+    // (decision 0039): `level` blended towards `level + 1` by `next` (0 .. <1), so
+    // the cutoff moves smoothly with the speed instead of in quarter-octave steps.
+    // At speed <= 1, and exactly on a quarter octave, `next` is 0: one table.
+    struct Blend {
+        int level = 0;
+        float next = 0.0f;
+    };
+    static Blend blendFor(double increment) noexcept;
     // Cutoff of table `level`, as a fraction of the source Nyquist frequency.
     static double cutoff(int level) noexcept;
 

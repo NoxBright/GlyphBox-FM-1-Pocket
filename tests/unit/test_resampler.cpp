@@ -109,16 +109,49 @@ TEST_CASE("sinc tables: rows sum to 1, the full band at phase 0 is an impulse, l
         CHECK(t.row(0, 0)[j] == (j == SincTables::kHalf - 1 ? 1.0f : 0.0f));
         CHECK(t.row(0, SincTables::kPhases)[j] == (j == SincTables::kHalf ? 1.0f : 0.0f));
     }
-    CHECK(SincTables::levelFor(0.5) == 0);
-    CHECK(SincTables::levelFor(1.0) == 0);
-    CHECK(SincTables::levelFor(1.01) == 1);
-    CHECK(SincTables::levelFor(2.0) == 4);
-    CHECK(SincTables::levelFor(32.0) == 20);
+    const auto blend = [](double inc) { return SincTables::blendFor(inc); };
+    CHECK(blend(0.5).level == 0);
+    CHECK(blend(0.5).next == 0.0f);
+    CHECK(blend(1.0).level == 0);
+    CHECK(blend(1.0).next == 0.0f);
+    CHECK(blend(2.0).level == 4); // exactly a quarter octave: one table
+    CHECK(blend(2.0).next == 0.0f);
+    CHECK(blend(32.0).level == 20);
+    CHECK(blend(32.0).next == 0.0f);
+    CHECK(blend(1.01).level == 0); // just above normal speed: almost all the full-band table
+    CHECK(blend(1.01).next == doctest::Approx(4.0 * std::log2(1.01)));
     CHECK(SincTables::cutoff(4) == doctest::Approx(0.5));
-    // The cutoff never lets a speed-up fold the band back down: cutoff x speed <= 1.
+    // The blend sits exactly where the speed is, in tables, so the cutoff moves with it continuously.
     for (double inc = 1.0; inc <= 32.0; inc *= 1.07) {
-        CHECK(SincTables::cutoff(SincTables::levelFor(inc)) * inc <= 1.0 + 1e-9);
+        const auto b = blend(inc);
+        CHECK(b.level + static_cast<double>(b.next) == doctest::Approx(4.0 * std::log2(inc)).epsilon(1e-5));
     }
+}
+
+TEST_CASE("sinc: the cutoff follows a pitch change smoothly, without a step at each table (review fix)")
+{
+    // A 16 kHz tone sits in the band the cutoff moves through as the pitch rises. Its level, played
+    // at offsets 1/16 semitone apart over six semitones, must change a little at a time: before the
+    // fix it dropped at each quarter-octave table, e.g. from 1.0 to 0.12 for a 6-cent rise.
+    const auto s = makeSample(sine(16000.0, 48000, 48000), 1, 48000, "bright");
+    SampleParams p = params(Resampler::Sinc);
+    const auto rms = [&](double offset) {
+        SampleVoice v;
+        v.start(s.get(), p, p.rootNote, 1.0f, 48000);
+        v.setPitch(offset);
+        std::vector<float> out(4000 * 2, 0.0f);
+        v.render(out.data(), 4000);
+        return std::sqrt(energy(out, 1000, 3000) / 2000.0);
+    };
+    double previous = rms(0.0);
+    double largest = 0.0;
+    for (int step = 1; step <= 6 * 16; ++step) {
+        const double now = rms(step / 16.0);
+        largest = std::max(largest, std::fabs(now - previous));
+        previous = now;
+    }
+    MESSAGE("largest level change per 1/16 semitone: " << largest);
+    CHECK(largest < 0.02); // of a 0.354 RMS tone
 }
 
 TEST_CASE("the resampler is byte 11 of a sample instrument; cubic is the default")

@@ -32,13 +32,18 @@ const SincTables& SincTables::instance()
     return tables;
 }
 
-int SincTables::levelFor(double increment) noexcept
+SincTables::Blend SincTables::blendFor(double increment) noexcept
 {
     if (increment <= 1.0) {
-        return 0;
+        return {};
     }
-    const int k = static_cast<int>(std::ceil(4.0 * std::log2(increment) - 1e-9));
-    return std::clamp(k, 0, kLevels - 1);
+    const double position = 4.0 * std::log2(increment); // in tables: table k is speed 2^(k/4)
+    if (position >= static_cast<double>(kLevels - 1)) {
+        return {kLevels - 1, 0.0f};
+    }
+    const double whole = std::floor(position + 1e-9); // a quarter octave exactly is one table
+    const double frac = std::max(0.0, position - whole);
+    return {static_cast<int>(whole), frac < 1e-6 ? 0.0f : static_cast<float>(frac)};
 }
 
 double SincTables::cutoff(int level) noexcept

@@ -361,8 +361,10 @@ void TableScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         std::string detail;
         if (s.cmd == kCmdHop) {
             detail = "TO ROW " + std::string(hexDigit(s.cmdValue));
-        } else if (s.cmd == kCmdDelay || s.cmd == kCmdChance) {
+        } else if (s.cmd == kCmdDelay || s.cmd == kCmdChance || s.cmd == kCmdGlide) {
             detail = "NOT IN TABLES";
+        } else if (s.cmd == kCmdOffset) {
+            detail = "ON NOTES ONLY"; // acts only on a tick where a note starts or retriggers
         } else if (s.cmd == kCmdCut) {
             detail = (s.cmdValue >> 4) == 0 ? std::string("OFF NOW") : "TO " + std::string(hexDigit(s.cmdValue >> 4)) + "/F NOW";
         } else if (s.cmd == kCmdKill) {

@@ -1,7 +1,14 @@
 #include "tracker/platform/files.hpp"
 
+#include <cstdio>
 #include <fstream>
 #include <system_error>
+
+#ifdef _WIN32
+#include <io.h> // _commit
+#else
+#include <unistd.h> // fsync
+#endif
 
 namespace tracker::platform {
 
@@ -42,15 +49,29 @@ bool writeFileAtomic(const fs::path& path, std::span<const std::uint8_t> bytes, 
     fs::path tmp = path;
     tmp += ".tmp";
     {
-        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-        if (!f) {
+        std::FILE* f = nullptr;
+#ifdef _WIN32
+        if (_wfopen_s(&f, tmp.c_str(), L"wb") != 0) {
+            f = nullptr;
+        }
+#else
+        f = std::fopen(tmp.c_str(), "wb");
+#endif
+        if (f == nullptr) {
             error = "cannot write " + tmp.filename().string();
             return false;
         }
-        f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        f.flush();
-        if (!f) {
-            f.close();
+        bool ok = bytes.empty() || std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
+        ok = std::fflush(f) == 0 && ok;
+        // Onto the disk before the rename (M5.B3): otherwise a power cut just after a save could leave
+        // the new name pointing at a file whose data was never written.
+#ifdef _WIN32
+        ok = _commit(_fileno(f)) == 0 && ok;
+#else
+        ok = fsync(fileno(f)) == 0 && ok;
+#endif
+        ok = std::fclose(f) == 0 && ok;
+        if (!ok) {
             fs::remove(tmp, ec);
             error = "write failed (disk full?)";
             return false;

@@ -1,5 +1,6 @@
 // M3.3: the v1 rack effects, measured.
 
+#include "tracker/engine/denormals.hpp"
 #include "tracker/engine/rack/effect_info.hpp"
 #include "tracker/engine/rack/effects.hpp"
 
@@ -9,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -170,6 +172,47 @@ TEST_CASE("EQ: flat at 80s; each band lifts its own frequencies by about 15 dB")
     const auto high = sine(14000.0, 9600);
     auto h = make(EffectType::Eq, {{3, 0x00}}); // cut
     CHECK(gainDb(run(*h, high), high, 4800) < -13.0);
+}
+
+TEST_CASE("EQ: a glide ends exactly where a jump to the same value would (M5.B3)")
+{
+    // The coefficients follow a glide every 8 frames. A 5 ms glide (240 frames) that starts at frame 0
+    // ends on frame 239, between two of those, so before the fix the last design was 7 frames short and
+    // the low shelf stayed about 0.4 dB under its target until the next change.
+    const auto low = sine(50.0, 19200);
+    auto glided = make(EffectType::Eq);
+    glided->setParam(0, 0xFF, false);
+    auto jumped = make(EffectType::Eq, {{0, 0xFF}});
+    const auto a = run(*glided, low);
+    const auto b = run(*jumped, low);
+    float largest = 0.0f;
+    for (std::size_t i = 2 * 14400; i < a.size(); ++i) { // long after the glide and its transient
+        largest = std::max(largest, std::fabs(a[i] - b[i]));
+    }
+    CHECK(largest < 1e-4f);
+}
+
+TEST_CASE("a filter's decaying tail never turns into denormal numbers on the audio thread (M5.B3)")
+{
+    // One click into a resonant low-pass, then ten seconds of silence: the tail decays exponentially.
+    // Plain floats pass through the denormal range (slow on x86) before reaching zero; with
+    // the engine's flush-to-zero they go straight to zero.
+    auto f = make(EffectType::Filter, {{2, 0xC0}});
+    std::vector<float> x(static_cast<std::size_t>(kRate) * 10 * 2, 0.0f);
+    x[0] = x[1] = 1.0f;
+    int subnormal = 0;
+    {
+        const ScopedFlushDenormals flush;
+        f->process(x.data(), kRate * 10);
+        for (float v : x) {
+            subnormal += std::fpclassify(v) == FP_SUBNORMAL ? 1 : 0;
+        }
+    }
+    CHECK(subnormal == 0);
+    CHECK(x.back() == 0.0f);
+    // And the mode comes back afterwards: outside the scope a denormal is kept.
+    volatile float tiny = std::numeric_limits<float>::min();
+    CHECK(std::fpclassify(tiny * 0.5f) == FP_SUBNORMAL);
 }
 
 TEST_CASE("compressor: a loud tone settles at threshold + over/ratio; a quiet one passes")

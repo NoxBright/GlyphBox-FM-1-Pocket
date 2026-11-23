@@ -208,12 +208,14 @@ void Eq::process(float* stereo, int frames) noexcept
 {
     for (int i = 0; i < frames; ++i) {
         bool moving = false;
+        bool arrived = true;
         for (Smoothed* s : {&low_, &mid_, &midOctaves_, &high_}) {
             moving = (s->value() != s->target()) || moving;
             s->next();
+            arrived = arrived && s->value() == s->target();
         }
-        if (moving && (i & 7) == 0) {
-            design(); // follow the glides every 8 frames
+        if (moving && ((i & 7) == 0 || arrived)) {
+            design(); // follow the glides every 8 frames, and land exactly on their end (M5.B3)
         }
         for (int c = 0; c < 2; ++c) {
             float x = stereo[2 * i + c];

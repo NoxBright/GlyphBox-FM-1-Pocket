@@ -82,6 +82,7 @@ private:
     float normGain_ = 1.0f;
     bool sinc_ = false;
     int sincLevel_ = 0;
+    float sincNext_ = 0.0f; // weight of table sincLevel_ + 1 (decision 0039)
     double position_ = 0.0;   // in source frames
     double increment_ = 1.0;
     std::uint32_t start_ = 0; // region, in source frames: [start_, end_)

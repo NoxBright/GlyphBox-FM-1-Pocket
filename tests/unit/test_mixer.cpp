@@ -3,6 +3,7 @@
 #include "tracker/engine/document.hpp"
 #include "tracker/engine/engine.hpp"
 #include "tracker/engine/model/edit.hpp"
+#include "tracker/engine/rack/bus_effects.hpp"
 #include "tracker/engine/rack/effect_info.hpp"
 #include "tracker/engine/rack/rack_host.hpp"
 #include "tracker/engine/realtime.hpp"
@@ -114,6 +115,29 @@ float peak(const std::vector<float>& x, std::size_t fromFrame = 0)
 }
 
 } // namespace
+
+TEST_CASE("the limiter's drive and ceiling glide when changed, so automating them does not click (M5.B2)")
+{
+    // A steady 0.5 tone level through the limiter; then DRIVE +12 dB, then CEILING -12 dB, without snapping.
+    // Before the fix each change took effect on the next sample: a jump of 0.5, then of 0.75.
+    Limiter limiter;
+    limiter.reset(48000);
+    limiter.set(0.0f, 0.0f, 50.0f, true);
+    std::vector<float> x(2 * 2000, 0.5f);
+    limiter.process(x.data(), 1000);
+    CHECK(x[2 * 999] == 0.5f); // unity until something changes
+    limiter.set(12.0f, 0.0f, 50.0f, false);
+    limiter.process(x.data() + 2 * 1000, 500);
+    limiter.set(12.0f, -12.0f, 50.0f, false);
+    limiter.process(x.data() + 2 * 1500, 500);
+    float largest = 0.0f;
+    for (std::size_t i = 2; i < x.size(); i += 2) {
+        largest = std::max(largest, std::fabs(x[i] - x[i - 2]));
+    }
+    CHECK(largest < 0.02f);
+    CHECK(x[2 * 1499] == doctest::Approx(1.0f)); // drive 4x into a 0 dB ceiling
+    CHECK(x.back() == doctest::Approx(decibelsToGain(-12.0f)));
+}
 
 TEST_CASE("send A echoes and send B rings on after the note; no send, no tail")
 {

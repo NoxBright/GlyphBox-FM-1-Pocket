@@ -60,18 +60,20 @@ private:
 
 // The master limiter: DRIVE into a peak limiter that never lets the output
 // pass CEILING (instant attack, RELEASE back). At DRIVE 0 dB with peaks under
-// the ceiling its gain is exactly 1.
+// the ceiling its gain is exactly 1. DRIVE and CEILING glide over 5 ms like
+// every other parameter (M5.B2), so automating them does not click; `snap`
+// (play reset) jumps straight to the new values.
 class Limiter {
 public:
     void reset(int rate) noexcept;
-    void set(float driveDb, float ceilingDb, float releaseMs) noexcept;
+    void set(float driveDb, float ceilingDb, float releaseMs, bool snap) noexcept;
     void process(float* stereo, int frames) noexcept;
     float gainReductionDb() const noexcept;
 
 private:
     int rate_ = 48000;
-    float drive_ = 1.0f;
-    float ceiling_ = 1.0f;
+    Smoothed drive_;   // linear gain
+    Smoothed ceiling_; // linear level
     float release_ = 0.999f;
     float gain_ = 1.0f;
 };

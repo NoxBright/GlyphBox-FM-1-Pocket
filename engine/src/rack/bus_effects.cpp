@@ -185,13 +185,24 @@ void Reverb::process(float* stereo, int frames) noexcept
 void Limiter::reset(int rate) noexcept
 {
     rate_ = std::max(1, rate);
+    drive_.setRate(rate_);
+    ceiling_.setRate(rate_);
+    drive_.snap(1.0f);
+    ceiling_.snap(1.0f);
     gain_ = 1.0f;
 }
 
-void Limiter::set(float driveDb, float ceilingDb, float releaseMs) noexcept
+void Limiter::set(float driveDb, float ceilingDb, float releaseMs, bool snap) noexcept
 {
-    drive_ = driveDb == 0.0f ? 1.0f : decibelsToGain(driveDb);
-    ceiling_ = ceilingDb == 0.0f ? 1.0f : decibelsToGain(ceilingDb);
+    const float drive = driveDb == 0.0f ? 1.0f : decibelsToGain(driveDb);
+    const float ceiling = ceilingDb == 0.0f ? 1.0f : decibelsToGain(ceilingDb);
+    if (snap) {
+        drive_.snap(drive);
+        ceiling_.snap(ceiling);
+    } else {
+        drive_.set(drive);
+        ceiling_.set(ceiling);
+    }
     release_ = std::exp(-1.0f / std::max(1.0f, releaseMs * 0.001f * static_cast<float>(rate_)));
 }
 
@@ -200,12 +211,14 @@ void Limiter::process(float* stereo, int frames) noexcept
     for (int i = 0; i < frames; ++i) {
         float l = stereo[2 * i];
         float r = stereo[2 * i + 1];
-        if (drive_ != 1.0f) {
-            l *= drive_;
-            r *= drive_;
+        const float drive = drive_.next();
+        const float ceiling = ceiling_.next();
+        if (drive != 1.0f) {
+            l *= drive;
+            r *= drive;
         }
         const float peak = std::max(std::fabs(l), std::fabs(r));
-        const float target = peak > ceiling_ ? ceiling_ / peak : 1.0f;
+        const float target = peak > ceiling ? ceiling / peak : 1.0f;
         if (target < gain_) {
             gain_ = target; // instant: the ceiling holds
         } else if (gain_ < 1.0f) {
