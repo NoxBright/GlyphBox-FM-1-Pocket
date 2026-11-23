@@ -9,7 +9,7 @@ Add a row in the same change that brings anything in. Code copied from a referen
 | What | Where | Author | Licence |
 |---|---|---|---|
 | Torrent pixel font | `assets/fonts/Torrent.ttf`, generated `assets/fonts/torrent_6x7.h` | NoxBright | CC0 |
-| Torrent Glyphs | `assets/fonts/Torrent Glyphs.ttf`, generated `assets/fonts/torrent_glyphs.h` (M5.1) | NoxBright | not yet stated (the owner's) |
+| Torrent Glyphs | `assets/fonts/Torrent Glyphs.ttf`, generated `assets/fonts/torrent_glyphs.h` (M5.1) | NoxBright | CC0 |
 
 ## Dependencies (fetched at build time, pinned versions)
 
