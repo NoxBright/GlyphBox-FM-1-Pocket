@@ -163,6 +163,7 @@ Up to 16 step lengths in ticks (24 ticks = one beat; 6 = a sixteenth note).
 - `00` ends the groove, which then loops and restarts with every phrase.
 - Groove 00 is every track's groove unless `ZG` picks another.
 - **Swing:** set step 0 to `08` and step 1 to `04` (66 %). The screen shows the swing percentage and the length of a phrase.
+- **SELECT + A** normalises the groove: its steps are scaled so they average 6 ticks, so a phrase lasts as long as plain sixteenths at the tempo, keeping the feel as near as whole ticks allow (`09 04` becomes `08 04`). One undo step.
 
 ### File (above Phrase)
 Browse folders and WAV files.

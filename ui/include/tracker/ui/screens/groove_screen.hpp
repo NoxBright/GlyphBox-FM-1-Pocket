@@ -10,14 +10,22 @@
 //   A + Left/Right   ±1 tick (1-32), A + Up/Down ±4
 //   B + A            00: the groove ends at this step
 //   B + Up/Down      jump 4 steps;  L / R  previous / next groove
+//   SELECT + A       normalise (M5.D6): scale the steps so the cycle lasts as
+//                    long as plain 6-tick steps, keeping the feel as near as
+//                    whole ticks allow (for example 9 4 becomes 8 4)
 //   START            play the song from row 00
 // Bars show each step's length; the panel gives the swing and timings.
 
 #include "tracker/ui/shell/screen.hpp"
 
+#include <array>
 #include <cstdint>
 
 namespace tracker::ui {
+
+// The groove normalised (M5.D6): the playing steps scaled to 6 ticks each on
+// average, in whole ticks 1-32, the sum exactly 6 x steps. Steps after the end stay.
+std::array<std::uint8_t, engine::model::kGrooveSteps> normalisedGroove(const engine::model::Groove& g) noexcept;
 
 class GrooveScreen : public Screen {
 public:
@@ -32,6 +40,7 @@ public:
 
 private:
     void set(ScreenContext& ctx, int ticks);
+    void normalise(ScreenContext& ctx);
 
     int groove_ = 0;
     int row_ = 0;

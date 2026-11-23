@@ -97,6 +97,36 @@ TEST_CASE("holding A on a CMD code shows the command chooser; letting go hides i
     CHECK(same == Framebuffer::kWidth * Framebuffer::kHeight);
 }
 
+TEST_CASE("groove normalise keeps the feel and makes the cycle as long as plain 6-tick steps (M5.D6)")
+{
+    const auto norm = [](std::initializer_list<int> ticks) {
+        Groove g;
+        int i = 0;
+        for (int t : ticks) {
+            g.ticks[static_cast<std::size_t>(i++)] = static_cast<std::uint8_t>(t);
+        }
+        const auto out = normalisedGroove(g);
+        return std::vector<int>(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(ticks.size()));
+    };
+    CHECK(norm({9, 4}) == std::vector<int>{8, 4});    // 13 ticks for 2 steps: 12, the swing kept
+    CHECK(norm({12, 12}) == std::vector<int>{6, 6});  // double time: back to plain 16ths
+    CHECK(norm({8, 4}) == std::vector<int>{8, 4});    // already 6 a step: unchanged
+    CHECK(norm({3}) == std::vector<int>{6});
+    CHECK(norm({1, 1, 30}) == std::vector<int>{1, 1, 16}); // no step below 1 tick
+    CHECK(norm({}).empty());
+
+    // On the Groove screen it is SELECT + A, and one undo step.
+    Rig r;
+    REQUIRE(r.doc.edit(setGrooveTicks(r.doc.song(), 0, 0, 9)));
+    REQUIRE(r.doc.edit(setGrooveTicks(r.doc.song(), 0, 1, 4)));
+    r.shell.setScreen(AppShell::Groove);
+    const std::size_t steps = r.doc.undoSteps();
+    r.act(ActionType::Paste);
+    CHECK(r.doc.song().grooves[0].ticks[0] == 8);
+    CHECK(r.doc.song().grooves[0].ticks[1] == 4);
+    CHECK(r.doc.undoSteps() == steps + 1);
+}
+
 TEST_CASE("A on an empty note inserts C-4 with the last instrument")
 {
     Rig r;

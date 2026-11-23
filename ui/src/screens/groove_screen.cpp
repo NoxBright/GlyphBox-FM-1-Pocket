@@ -6,6 +6,7 @@
 #include "tracker/ui/text.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 
 namespace tracker::ui {
@@ -51,6 +52,67 @@ int ms(int ticks, int bpm) noexcept { return ticks * 2500 / std::max(1, bpm); }
 
 } // namespace
 
+std::array<std::uint8_t, kGrooveSteps> normalisedGroove(const Groove& g) noexcept
+{
+    std::array<std::uint8_t, kGrooveSteps> out = g.ticks;
+    const int n = activeSteps(g);
+    if (n == 0) {
+        return out;
+    }
+    int sum = 0;
+    for (int i = 0; i < n; ++i) {
+        sum += g.ticks[static_cast<std::size_t>(i)];
+    }
+    const int target = n * kDefaultTicksPerStep;
+    // Scale each step by target / sum; round down, then hand the ticks left over to the
+    // steps that lost the most (largest remainder), so the sum is exactly the target.
+    std::array<int, kGrooveSteps> whole{};
+    std::array<int, kGrooveSteps> remainder{};
+    int given = 0;
+    for (int i = 0; i < n; ++i) {
+        const int scaled = g.ticks[static_cast<std::size_t>(i)] * target;
+        whole[static_cast<std::size_t>(i)] = std::max(1, scaled / sum);
+        remainder[static_cast<std::size_t>(i)] = scaled % sum;
+        given += whole[static_cast<std::size_t>(i)];
+    }
+    while (given < target) {
+        int best = 0;
+        for (int i = 1; i < n; ++i) {
+            if (remainder[static_cast<std::size_t>(i)] > remainder[static_cast<std::size_t>(best)]) {
+                best = i;
+            }
+        }
+        ++whole[static_cast<std::size_t>(best)];
+        remainder[static_cast<std::size_t>(best)] = -1;
+        ++given;
+    }
+    while (given > target) { // only when steps had to be raised to 1: take from the longest
+        int best = 0;
+        for (int i = 1; i < n; ++i) {
+            if (whole[static_cast<std::size_t>(i)] > whole[static_cast<std::size_t>(best)]) {
+                best = i;
+            }
+        }
+        --whole[static_cast<std::size_t>(best)];
+        --given;
+    }
+    for (int i = 0; i < n; ++i) {
+        out[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(std::clamp(whole[static_cast<std::size_t>(i)], 1, GrooveScreen::kMaxTicks));
+    }
+    return out;
+}
+
+void GrooveScreen::normalise(ScreenContext& ctx)
+{
+    const Groove& g = ctx.doc.song().grooves[static_cast<std::size_t>(groove_)];
+    const auto next = normalisedGroove(g);
+    for (int i = 0; i < kGrooveSteps; ++i) {
+        if (next[static_cast<std::size_t>(i)] != g.ticks[static_cast<std::size_t>(i)]) {
+            ctx.doc.edit(setGrooveTicks(ctx.doc.song(), groove_, i, next[static_cast<std::size_t>(i)]));
+        }
+    }
+}
+
 void GrooveScreen::set(ScreenContext& ctx, int ticks)
 {
     if (ctx.doc.edit(setGrooveTicks(ctx.doc.song(), groove_, row_, static_cast<std::uint8_t>(ticks))) && ticks > 0) {
@@ -92,6 +154,7 @@ void GrooveScreen::handle(const Action& a, ScreenContext& ctx)
         break;
     }
     case ActionType::Cut: set(ctx, 0); break;
+    case ActionType::Paste: normalise(ctx); break; // SELECT + A (M5.D6)
     default: break;
     }
 }
