@@ -13,6 +13,10 @@ constexpr std::array<std::string_view, kPadButtonCount> kPadKeys = {"up", "down"
                                                                    "b",  "select", "start", "l", "r"};
 constexpr std::array<std::string_view, static_cast<int>(FaceSetting::Count)> kFaceFile = {"by-label", "xbox", "nintendo"};
 constexpr std::array<std::string_view, static_cast<int>(FaceSetting::Count)> kFaceName = {"BY LABEL", "XBOX", "NINTENDO"};
+constexpr std::array<std::string_view, static_cast<int>(ExportLocation::Count)> kLocationFile = {
+    "app", "music", "documents", "desktop", "custom"};
+constexpr std::array<std::string_view, static_cast<int>(ExportLocation::Count)> kLocationName = {
+    "APP FOLDER", "MUSIC", "DOCUMENTS", "DESKTOP", "CUSTOM"};
 
 std::string_view trim(std::string_view s)
 {
@@ -67,6 +71,17 @@ std::string_view padButtonKey(PadButton b) noexcept
     return i < kPadKeys.size() ? kPadKeys[i] : std::string_view("?");
 }
 
+std::string_view exportLocationName(ExportLocation l) noexcept
+{
+    const auto i = static_cast<std::size_t>(l);
+    return i < kLocationName.size() ? kLocationName[i] : std::string_view("?");
+}
+
+ExportLocation lastExportLocation(const Settings& s) noexcept
+{
+    return s.exportFolder.empty() ? ExportLocation::Desktop : ExportLocation::Custom;
+}
+
 std::string formatSettings(const Settings& s)
 {
     std::ostringstream o;
@@ -93,7 +108,7 @@ std::string formatSettings(const Settings& s)
         o << "key." << kPadKeys[static_cast<std::size_t>(b)] << " = " << s.keys[static_cast<std::size_t>(b)] << "\n";
     }
     o << "\n# Display: the window's whole-number scale (0: the largest that fits), fullscreen, and\n"
-         "# the colour palette by number (0: default, 1: high contrast).\n";
+         "# the colour palette by number (0: default, 1: high contrast, 2: amber, 3: moss, 4: paper).\n";
     o << "display.scale = " << s.scale << "\n";
     o << "display.fullscreen = " << onOff(s.fullscreen) << "\n";
     o << "display.palette = " << s.palette << "\n\n";
@@ -102,6 +117,10 @@ std::string formatSettings(const Settings& s)
     o << "# Export: WAV sample format (32: float, 24, or 16 with dither) and whether stems are written.\n";
     o << "export.bits = " << s.exportBits << "\n";
     o << "export.stems = " << onOff(s.exportStems) << "\n";
+    o << "# Where exports go: app (an exports folder beside the app), music, documents or desktop (a\n"
+         "# Glyph-Box folder in yours), or custom: the folder given by export.folder.\n";
+    o << "export.location = " << kLocationFile[static_cast<std::size_t>(s.exportLocation)] << "\n";
+    o << "export.folder = " << s.exportFolder << "\n";
     return o.str();
 }
 
@@ -172,6 +191,14 @@ Settings parseSettings(std::string_view text, std::vector<std::string>& warnings
             }
         } else if (key == "export.stems") {
             ok = parseBool(value, s.exportStems);
+        } else if (key == "export.location") {
+            const auto it = std::find(kLocationFile.begin(), kLocationFile.end(), value);
+            ok = it != kLocationFile.end();
+            if (ok) {
+                s.exportLocation = static_cast<ExportLocation>(it - kLocationFile.begin());
+            }
+        } else if (key == "export.folder") {
+            s.exportFolder = std::string(value);
         } else {
             warnings.push_back("line " + std::to_string(lineNo) + ": unknown setting \"" + std::string(key) + "\"");
             continue;

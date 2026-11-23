@@ -5,8 +5,9 @@
 //
 //   <root>/slot-NN/project.trk   the song (format v1, decision 0017)
 //   <root>/slot-NN/samples/      sample files, by the names in the song's slots
-//   <root>/exports/slot-NN/      exports (M4.1): mix.wav and stems; exports/new/
-//                                for a project not saved to a slot yet
+//   <exports>/slot-NN/           exports (M4.1): mix.wav and stems; <exports>/new/
+//                                for a project not saved to a slot yet. <exports> is
+//                                <root>/exports unless setExportRoot() says (decision 0049)
 //   <root>/slot-NN/backups/      project-1.trk (the previous save) .. project-5.trk (M4.5)
 //   <root>/autosave/run-*/       unsaved work of one run (M4.5, decision 0037):
 //                                project.trk and info.txt (its slot, time, and
@@ -81,6 +82,10 @@ public:
         exportBits_ = bits;
         exportStems_ = stems;
     }
+    // Where exports go (decision 0049, from the settings); empty: <root>/exports. Takes
+    // effect from the next export.
+    void setExportRoot(std::filesystem::path folder) { exportRoot_ = std::move(folder); }
+    std::filesystem::path exportRoot() const { return exportRoot_.empty() ? root_ / "exports" : exportRoot_; }
 
     // Gives every sample slot the audio its current name calls for. Call once
     // per UI frame (after edits): cheap when nothing changed.
@@ -131,6 +136,7 @@ private:
     engine::Document& doc_;
     engine::SampleLibrary& library_;
     std::filesystem::path root_;
+    std::filesystem::path exportRoot_; // empty: root_/exports
     int sampleRate_;
     int slot_ = -1;
     std::uint64_t cleanEdits_ = 0;              // editsMade() when the song was last clean

@@ -10,6 +10,7 @@ add_executable(tracker_unit_tests
     unit/test_effects.cpp
     unit/test_engine.cpp
     unit/test_export.cpp
+    unit/test_folders.cpp
     unit/test_framebuffer.cpp
     unit/test_input_log.cpp
     unit/test_instrument_project_screens.cpp

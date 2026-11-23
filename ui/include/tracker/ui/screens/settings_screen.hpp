@@ -19,6 +19,9 @@
 //   SAVE   AUTOSAVE OFF or every 5-120 s
 //   EXPORT FORMAT   32-BIT FLOAT, 24-BIT or 16-BIT (dithered) WAVs (M5.D5)
 //          STEMS    ON: the mix and a file per track and send; OFF: the mix alone
+//          WHERE    APP FOLDER (exports/ beside the app), MUSIC, DOCUMENTS, DESKTOP
+//                   (a Glyph-Box folder in each), or CUSTOM once the settings file
+//                   names export.folder; the line below shows the full path (0049)
 // Controls:
 //   Up/Down          choose a setting
 //   A + Left/Right   change it (A + Up/Down: the first/last choice). OUTPUT,
@@ -38,7 +41,7 @@ class SettingsScreen : public Screen {
 public:
     enum Field : int {
         Output = 0, Buffer, MidiOut, Clock, MidiIn, Offset, Face, Stick, Keys, Scale, Display, Colours, Autosave,
-        ExportBits, ExportStems, FieldCount
+        ExportBits, ExportStems, ExportWhere, FieldCount
     };
 
     void handle(const Action& action, ScreenContext& ctx) override;

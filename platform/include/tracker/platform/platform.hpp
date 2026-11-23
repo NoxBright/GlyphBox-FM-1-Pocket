@@ -48,6 +48,20 @@ std::filesystem::path homeDir();
 // an app bundle's Resources folder (M5.3, M5.4). Empty if unknown.
 std::filesystem::path appDir();
 
+// The folder the user sees the app in (decision 0049): the executable's folder,
+// or on macOS the folder holding Glyph-Box.app. Empty if unknown.
+std::filesystem::path appFolder();
+// The same from a path: the parent of the outermost "*.app" folder in `exeDir`, else `exeDir`.
+std::filesystem::path folderAroundApp(const std::filesystem::path& exeDir);
+
+// True if a file can be made in `folder` (it is made if missing). False for
+// Program Files without rights, a read-only volume or a translocated macOS app.
+bool isWritableFolder(const std::filesystem::path& folder);
+
+// The user's own folders, for the export location. Empty if the OS gives none.
+enum class UserFolder { Music, Documents, Desktop };
+std::filesystem::path userFolder(UserFolder which);
+
 // Monotonic clock in nanoseconds, and a precise sleep.
 std::uint64_t nowNs() noexcept;
 void sleepNs(std::uint64_t ns) noexcept;

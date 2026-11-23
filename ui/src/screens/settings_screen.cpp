@@ -21,17 +21,18 @@ constexpr int kGroupCol = 0;
 constexpr int kLabelCol = 7;
 constexpr int kValueCol = 16;
 constexpr int kValueWidth = kCols - kValueCol;
-constexpr int kInUseRow = 4;
+constexpr int kInUseRow = 3;
 
-constexpr int kFieldRow[SettingsScreen::FieldCount] = {2, 3, 6, 7, 8, 9, 11, 12, 13, 15, 16, 17, 19, 21, 22};
+constexpr int kFieldRow[SettingsScreen::FieldCount] = {1, 2, 5, 6, 7, 8, 10, 11, 12, 14, 15, 16, 18, 20, 21, 22};
 constexpr const char* kFieldLabel[SettingsScreen::FieldCount] = {"OUTPUT", "BUFFER",  "OUT",      "CLOCK",  "IN",
                                                                  "OFFSET", "FACE",    "STICK",    "KEYS",   "SCALE",
-                                                                 "SCREEN", "COLOURS", "AUTOSAVE", "FORMAT", "STEMS"};
+                                                                 "SCREEN", "COLOURS", "AUTOSAVE", "FORMAT", "STEMS",
+                                                                 "WHERE"};
 struct Group {
     int row;
     const char* name;
 };
-constexpr Group kGroups[] = {{2, "AUDIO"}, {6, "MIDI"}, {11, "PAD"}, {15, "VIEW"}, {19, "SAVE"}, {21, "EXPORT"}};
+constexpr Group kGroups[] = {{1, "AUDIO"}, {5, "MIDI"}, {10, "PAD"}, {14, "VIEW"}, {18, "SAVE"}, {20, "EXPORT"}};
 
 bool isDeviceField(int f) noexcept { return f == F::Output || f == F::Buffer || f == F::MidiOut || f == F::MidiIn; }
 
@@ -130,6 +131,12 @@ void SettingsScreen::change(ScreenContext& ctx, int direction, bool toEnd)
         break;
     }
     case ExportStems: next.exportStems = direction > 0; break;
+    case ExportWhere: {
+        const int last = static_cast<int>(lastExportLocation(next));
+        const int at = std::min(static_cast<int>(next.exportLocation), last);
+        next.exportLocation = static_cast<ExportLocation>(toEnd ? (direction > 0 ? last : 0) : std::clamp(at + direction, 0, last));
+        break;
+    }
     default: return;
     }
     if (isDeviceField(field_)) {
@@ -164,6 +171,7 @@ void SettingsScreen::reset(ScreenContext& ctx)
     case Autosave: next.autosaveSeconds = defaults.autosaveSeconds; break;
     case ExportBits: next.exportBits = defaults.exportBits; break;
     case ExportStems: next.exportStems = defaults.exportStems; break;
+    case ExportWhere: next.exportLocation = defaults.exportLocation; break;
     default: break;
     }
     drafting_ = -1;
@@ -348,6 +356,7 @@ void SettingsScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
             value = shown.exportStems ? "ON" : "OFF: MIX ONLY";
             colour = shown.exportStems ? Colour::Name : Colour::Empty;
             break;
+        case ExportWhere: value = std::string(exportLocationName(shown.exportLocation)); colour = Colour::Name; break;
         default: break;
         }
         if (f == drafting_) {
@@ -415,6 +424,17 @@ void SettingsScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
                                             : "CD QUALITY, DITHERED; PLAYS ANYWHERE";
             break;
         case ExportStems: decode = now.exportStems ? "MIX + A FILE PER TRACK AND SEND" : "ONLY MIX.WAV"; break;
+        case ExportWhere: {
+            // The full folder, as much of its end as fits.
+            std::string path;
+            for (unsigned char ch : host->exportRootFor(now)) {
+                path += ch == '\\' ? '/' : ch >= 0x20 && ch < 0x7F ? static_cast<char>(std::toupper(ch)) : '?';
+            }
+            const auto width = static_cast<std::size_t>(kCols);
+            decode = path.empty() ? std::string("WHERE EXPORTS GO")
+                     : path.size() <= width ? path : "..." + path.substr(path.size() - (width - 3));
+            break;
+        }
         default: break;
         }
     }

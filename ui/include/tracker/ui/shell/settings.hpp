@@ -3,7 +3,7 @@
 // App settings (M4.6, decision 0038): what the Settings screen edits and the
 // settings file stores. Plain data and pure functions; the app applies them
 // to the audio device, MIDI ports, input, window and autosave, and keeps the
-// file (settings.txt in the user data folder).
+// file (settings.txt in the app's data folder, decision 0049).
 
 #include "tracker/common/pad.hpp"
 #include "tracker/ui/shell/project_store.hpp"
@@ -16,6 +16,10 @@
 namespace tracker::ui {
 
 enum class FaceSetting : int { ByLabel = 0, Xbox, Nintendo, Count };
+
+// Where exports go (decision 0049): the app's own folder (the default), one of the
+// user's folders (in a Glyph-Box sub-folder), or a folder named in the settings file.
+enum class ExportLocation : int { AppFolder = 0, Music, Documents, Desktop, Custom, Count };
 
 struct Settings {
     // Audio: the output device by name ("" = the system default) and the buffer asked for.
@@ -40,6 +44,8 @@ struct Settings {
     // Export (M5.D5): WAV format, 32 (float, as before), 24 or 16 (with TPDF dither); stems or the mix alone.
     int exportBits = 32;
     bool exportStems = true;
+    ExportLocation exportLocation = ExportLocation::AppFolder;
+    std::string exportFolder; // for Custom: a folder, UTF-8 (set in the settings file)
 
     bool operator==(const Settings&) const = default;
 };
@@ -53,6 +59,9 @@ inline constexpr int kMaxMidiOffsetMs = 100;
 
 std::string_view faceName(FaceSetting f) noexcept;    // "BY LABEL", "XBOX", "NINTENDO"
 std::string_view padButtonKey(PadButton b) noexcept;  // "up", ..., "start" (file keys)
+std::string_view exportLocationName(ExportLocation l) noexcept; // "APP FOLDER", "MUSIC", ...
+// The last location the screen offers: Custom only once the file names a folder.
+ExportLocation lastExportLocation(const Settings& s) noexcept;
 
 // The settings file: "key = value" lines, "#" comments. Unknown keys and bad
 // values are skipped with a warning each, keeping the default.
@@ -87,6 +96,8 @@ public:
     virtual int maxScale() const { return 1; }
     virtual int currentScale() const { return 1; }
     virtual std::string settingsPath() const { return {}; }
+    // The folder exports would go to with these settings (the full path, UTF-8), for the screen.
+    virtual std::string exportRootFor(const Settings& /*s*/) const { return {}; }
     // The keyboard key pressed since the last call (SDL scancode name), or "" (M5.D3).
     virtual std::string takeKeyPress() { return {}; }
 };

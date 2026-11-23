@@ -17,7 +17,7 @@
 //   --realtime          pace a replay at 60 frames per second (default: as fast as possible)
 //   --tone              start with the M0 test tone playing (diagnostic)
 //   --no-audio          do not open an audio device
-//   --projects DIR      where project slots live (default: the user data folder)
+//   --projects DIR      where project slots live (default: projects/ beside the app, decision 0049)
 //   --samples DIR       where the File screen opens (default: the home folder)
 //   --open-slot N       load project slot N at start
 //   --list-midi         print the MIDI ports and quit
@@ -25,7 +25,7 @@
 //   --no-midi-clock     with --midi-out: send the notes only
 //   --midi-in PORT      follow MIDI clock from PORT (start, stop and tempo)
 //   --midi-offset MS    send clock MS milliseconds later (negative: earlier) than the audio it marks
-//   --settings FILE     the settings file (default: settings.txt in the user data folder, or
+//   --settings FILE     the settings file (default: settings.txt beside the app, or
 //                       $TRACKER_SETTINGS). Options below override it for this run only.
 //   --autosave-seconds S  autosave unsaved work every S seconds (default 10; 0 = off; replays
 //                       count 60 frames as a second)
@@ -374,12 +374,33 @@ int main(int argc, char** argv)
     opts.window.logicalWidth = ui::layout::kScreenW;
     opts.window.logicalHeight = ui::layout::kScreenH;
 
+    // The app's data folder (decision 0049): beside the app, so a copy of the app keeps its
+    // settings, projects and exports with it; the per-user folder only when the app's own
+    // folder can't be written (Program Files, a read-only volume, a translocated macOS app).
+    // Asked for only when an option doesn't already say where things go.
+    std::filesystem::path dataRoot;
+    bool dataKnown = false;
+    auto dataFolder = [&]() -> const std::filesystem::path& {
+        if (!dataKnown) {
+            dataKnown = true;
+            const std::filesystem::path beside = platform::appFolder();
+            if (platform::isWritableFolder(beside)) {
+                dataRoot = beside;
+                std::printf("  data: %s (beside the app)\n", dataRoot.string().c_str());
+            } else {
+                dataRoot = platform::userDataDir();
+                std::printf("  data: %s (the app's folder can't be written)\n", dataRoot.string().c_str());
+            }
+        }
+        return dataRoot;
+    };
+
     // Settings (M4.6): the file, then this run's command-line options on top.
     std::filesystem::path settingsFile = opts.settingsPath;
     if (settingsFile.empty()) {
         if (const std::string env = environment("TRACKER_SETTINGS"); !env.empty()) {
             settingsFile = env;
-        } else if (const std::filesystem::path data = platform::userDataDir(); !data.empty()) {
+        } else if (const std::filesystem::path& data = dataFolder(); !data.empty()) {
             settingsFile = data / "settings.txt";
         }
     }
@@ -461,7 +482,7 @@ int main(int argc, char** argv)
     // starter kit in slots 00-04, instruments 00-04 playing it).
     std::filesystem::path projectsDir = opts.projectsDir;
     if (projectsDir.empty()) {
-        const std::filesystem::path data = platform::userDataDir();
+        const std::filesystem::path& data = dataFolder();
         projectsDir = data.empty() ? std::filesystem::path("projects") : data / "projects";
     }
     const std::filesystem::path samplesDir = opts.samplesDir.empty() ? platform::homeDir() : std::filesystem::path(opts.samplesDir);
@@ -560,6 +581,13 @@ int main(int argc, char** argv)
     hooks.session = &session;
     hooks.midi = &midi;
     hooks.sampleRate = kSampleRate;
+    // Exports (decision 0049): APP FOLDER is exports/ beside projects/ in the data folder
+    // (with --projects DIR: DIR/exports, as before).
+    const std::filesystem::path appExports =
+        opts.projectsDir.empty() ? projectsDir.parent_path() / "exports" : projectsDir / "exports";
+    hooks.exportRoot = [appExports](const ui::Settings& s) {
+        return app::exportRootFor(s, appExports, [](platform::UserFolder f) { return platform::userFolder(f); });
+    };
     app::AppSettings appSettings(settingsFile, fileSettings, sessionSettings, std::move(hooks));
     {
         std::vector<std::string> log;
@@ -568,6 +596,7 @@ int main(int argc, char** argv)
             std::printf("  %s\n", line.c_str());
         }
     }
+    std::printf("  exports: %s\n", session.exportRoot().string().c_str());
     ui::PadGrammar grammar;
     ui::AppShell shell;
     shell.setScreen(opts.screen == StartScreen::Song ? ui::AppShell::Song : ui::AppShell::Phrase);

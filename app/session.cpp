@@ -188,12 +188,21 @@ void ProjectSession::waitForExport()
 
 fs::path ProjectSession::exportPath() const
 {
-    return root_ / "exports" / (slot_ >= 0 ? "slot-" + slotLabel(slot_) : std::string("new"));
+    return exportRoot() / (slot_ >= 0 ? "slot-" + slotLabel(slot_) : std::string("new"));
 }
 
 std::string ProjectSession::exportFolder() const
 {
-    return slot_ >= 0 ? "EXPORTS/SLOT-" + slotLabel(slot_) : std::string("EXPORTS/NEW");
+    // The export root's own name and the project's folder in it: EXPORTS/NEW, GLYPH-BOX/SLOT-03.
+    std::string name;
+    for (const char8_t c : exportRoot().filename().u8string()) {
+        const auto b = static_cast<unsigned char>(c);
+        name += b >= 0x20 && b < 0x7F ? static_cast<char>(std::toupper(b)) : '?';
+    }
+    if (name.size() > 24) {
+        name = name.substr(0, 23) + "~";
+    }
+    return name + (slot_ >= 0 ? "/SLOT-" + slotLabel(slot_) : std::string("/NEW"));
 }
 
 ui::ExportStatus ProjectSession::exportStatus() const

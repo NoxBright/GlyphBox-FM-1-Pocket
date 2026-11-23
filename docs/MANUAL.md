@@ -87,13 +87,13 @@ Every screen has a **decode line** at the bottom that explains the field under t
 - Live play starts like any play (racks, effects and voices reset) and sends MIDI clock like the song. The mode is not saved with the project.
 
 ### Settings (above Song)
-App settings, not the project's: they are kept in `settings.txt` in your user data folder and take effect at once. The mini‑map shows `*` above `S`.
+App settings, not the project's: they are kept in `settings.txt` in the app's folder (see *Where your files live*) and take effect at once. The mini‑map shows `*` above `S`.
 - **AUDIO:** OUTPUT is the sound device (SYSTEM DEFAULT, or one by name); BUFFER is 64–2048 frames (smaller reacts faster, larger is safer against dropouts). The line below says what the device really uses. Changing either restarts the audio, so it waits for **A**.
 - **MIDI:** OUT is the port the MIDI instruments' notes go to (and the clock, if CLOCK is ON); IN is the port whose clock the tracker follows; OFFSET sends MIDI up to 100 ms earlier or later than the audio, if other gear sounds ahead of or behind the tracker. Choosing a port waits for **A**.
 - **PAD:** FACE says which face button is A (BY LABEL, XBOX: bottom, NINTENDO: right); STICK makes the left stick move like the D‑pad. KEYS shows whether the keyboard keeps its default keys. **A** on KEYS asks for the key of each button in turn (UP, DOWN, LEFT, RIGHT, A, B, SELECT, START, L, R): press one key for each; a key already given is refused; **Escape** cancels and keeps the old keys. While it asks, nothing else reacts. `settings.txt` can also give a button several keys. B+A puts every key back.
 - **VIEW:** SCALE is the window's whole‑number size (AUTO: the largest that fits); SCREEN is WINDOW or FULL (F11 and Alt+Enter still switch it); COLOURS chooses the theme: DEFAULT, HIGH CONTRAST, AMBER, MOSS (greens) or PAPER (light, for daylight).
 - **SAVE:** AUTOSAVE is OFF or every 5–120 seconds.
-- **EXPORT:** FORMAT is 32‑BIT FLOAT (exact, the default), 24‑BIT or 16‑BIT (both dithered, for players that don't take float files); STEMS ON writes a file per track and send beside the mix, OFF only `mix.wav`.
+- **EXPORT:** FORMAT is 32‑BIT FLOAT (exact, the default), 24‑BIT or 16‑BIT (both dithered, for players that don't take float files); STEMS ON writes a file per track and send beside the mix, OFF only `mix.wav`. WHERE says where exports go: APP FOLDER (the `exports` folder beside the app, the default), MUSIC, DOCUMENTS or DESKTOP (a `Glyph-Box` folder in yours), or CUSTOM, which appears once `settings.txt` names a folder in `export.folder = ...`. The bottom line shows the whole path.
 - A+Left/Right changes a setting, A+Up/Down jumps to the first or last choice (OFFSET: 10 ms), B+A restores the default. A setting waiting for A shows in amber; moving away forgets it.
 
 ### Chain
@@ -154,7 +154,7 @@ Draws the 16 waves a Wave instrument can play as DRAWN 0–F. A wave has up to 1
 - **TEMPO:** 20–999 BPM. **TRANSPOSE:** semitones, for every track.
 - **SLOT 00–99** with **SAVE**, **LOAD** and **NEW**. A second press of A is asked for when work would be lost: saving over another project, or loading or starting new with unsaved changes. `UNSAVED` shows in the title row.
 - **SYNC** shows the MIDI clock: INTERNAL, CLOCK OUT (the tracker is the master: other gear follows it while the song plays), or CLOCK IN with the tempo it hears (the tracker follows: the master's Start plays the song from the top, its Stop stops it, and its tempo replaces the song's). The MIDI ports are chosen on the Settings screen.
-- **EXPORT:** A renders the song once from row 00, plus the echoes and reverb that ring on after it, faster than real time, in the background; you can keep working. The line shows `EXPORTING` and the time written so far; A again stops it. The files go to the `exports` folder next to your project slots (`exports/slot-NN`, or `exports/new` for a project not saved yet):
+- **EXPORT:** A renders the song once from row 00, plus the echoes and reverb that ring on after it, faster than real time, in the background; you can keep working. The line shows `EXPORTING` and the time written so far; A again stops it. The files go where the Settings screen's EXPORT WHERE says, by default the `exports` folder beside the app: `exports/slot-NN`, or `exports/new` for a project not saved yet. The line names the folder (`EXPORTS/NEW`):
   - `mix.wav`: the song as you hear it.
   - `track-1.wav` … `track-8.wav`: each track after its channel strip (volume, pan, width), and `send-a.wav`, `send-b.wav`: the delay and reverb returns. Together these stems are the mix before the master section; tracks that never sound are left out.
   - All are WAVs at 48 kHz: 32‑bit float unless the Settings screen's EXPORT FORMAT says 24‑ or 16‑bit (with dither). A float export sounds exactly like playing the song from the top. With STEMS OFF only `mix.wav` is written.
@@ -304,7 +304,18 @@ The right panel shows the tempo, the note each track is sounding, and the play m
 
 ## 8. Projects and samples
 
-A project is a folder: `slot-NN/project.trk` plus `samples/`. Projects live in your user data folder, and the app prints the path when it starts.
+A project is a folder: `slot-NN/project.trk` plus `samples/`.
+
+**Where your files live.** Glyph-Box keeps everything in the folder it runs from, so a copy on a USB stick or in any folder takes its work with it:
+
+| Beside the app | What |
+|---|---|
+| `settings.txt` | the Settings screen's choices |
+| `projects/` | the slots (`slot-NN/`) and unsaved work (`autosave/`) |
+| `exports/` | exports, unless EXPORT WHERE says otherwise |
+| `demos/` | the demo songs (on macOS inside `Glyph-Box.app`) |
+
+On macOS "beside the app" means next to `Glyph-Box.app`; keep it in its own folder (the zip unpacks into one). If that folder can't be written (the app is in Program Files, on a read-only drive, or macOS runs it from a quarantine copy until you move it), the files go to your user data folder instead: `%APPDATA%\NoxBright\Glyph-Box` on Windows, `~/Library/Application Support/NoxBright/Glyph-Box` on macOS. The app prints where it keeps them when it starts (`data:`, `projects:`, `exports:`).
 - **Saving** copies every sample the song uses into `samples/`, so the folder can be moved to another computer.
 - The starter kit's sounds (`KIT:` names) are made by the program and never stored.
 - If a sample is missing when you load, its slot stays silent and a warning tells you which file is missing.
@@ -319,7 +330,7 @@ Options override the Settings screen for that run only; they are never saved.
 
 | Option | |
 |---|---|
-| `--settings FILE` | read and write settings in FILE instead of the user data folder's `settings.txt` |
+| `--settings FILE` | read and write settings in FILE instead of the `settings.txt` beside the app |
 | `--projects DIR` | where project slots are saved |
 | `--samples DIR` | where the File screen opens |
 | `--open-slot N` | open project slot N at start |

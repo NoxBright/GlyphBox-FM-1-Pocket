@@ -3,7 +3,7 @@
 // The app's settings (M4.6, decision 0038): the settings file, and applying
 // changes from the Settings screen to the running app.
 //
-// The file (settings.txt in the user data folder) holds what the user chose.
+// The file (settings.txt in the app's data folder, decision 0049) holds what the user chose.
 // Command-line options override it for one run only: they are never written
 // back. A change on the screen updates both the running app and the file,
 // one field at a time, so an option given on the command line stays out of
@@ -14,6 +14,7 @@
 
 #include "tracker/platform/audio.hpp"
 #include "tracker/platform/input.hpp"
+#include "tracker/platform/platform.hpp"
 #include "tracker/platform/window.hpp"
 #include "tracker/ui/palette.hpp"
 #include "tracker/ui/shell/settings.hpp"
@@ -32,6 +33,12 @@ bool saveSettingsFile(const std::filesystem::path& file, const ui::Settings& s, 
 // The keyboard bindings, face layout and stick option as the input layer takes them.
 platform::InputConfig inputConfigFor(const ui::Settings& s);
 
+// Where exports go for these settings (decision 0049). `appExports` is the APP FOLDER
+// choice (exports/ in the app's data folder) and the fallback when a user folder is
+// unknown or CUSTOM names none; `user` finds the user's folders (platform::userFolder).
+std::filesystem::path exportRootFor(const ui::Settings& s, const std::filesystem::path& appExports,
+                                    const std::function<std::filesystem::path(platform::UserFolder)>& user);
+
 class AppSettings : public ui::SettingsHost {
 public:
     // What the app lends the settings to apply them. Any may be empty (tests, --no-audio, replays).
@@ -40,6 +47,7 @@ public:
         std::function<ui::AudioInUse()> audioInUse;
         std::function<bool(const platform::InputConfig&, std::string&)> reopenInput;
         std::function<std::string()> takeKeyPress; // the last key pressed (rebinding, M5.D3)
+        std::function<std::filesystem::path(const ui::Settings&)> exportRoot; // decision 0049
         platform::Window* window = nullptr;
         ui::Palette* palette = nullptr;
         ProjectSession* session = nullptr;
@@ -71,6 +79,7 @@ public:
     int currentScale() const override { return hooks_.window ? hooks_.window->pixelScale() : 1; }
     std::string settingsPath() const override { return path_.string(); }
     std::string takeKeyPress() override { return hooks_.takeKeyPress ? hooks_.takeKeyPress() : std::string(); }
+    std::string exportRootFor(const ui::Settings& s) const override;
 
 private:
     bool openMidiOut(const ui::Settings& s, std::string& message);

@@ -4,6 +4,7 @@
 #define SDL_MAIN_HANDLED // Glyph-Box owns main(); SDL must not replace it
 #include <SDL3/SDL_main.h>
 
+#include <cstdio>
 #include <system_error>
 #include <vector>
 
@@ -104,6 +105,67 @@ std::filesystem::path userDataDir()
 std::filesystem::path appDir()
 {
     const char* path = SDL_GetBasePath(); // owned by SDL
+    if (path == nullptr) {
+        return {};
+    }
+    const std::string utf8(path);
+    return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
+}
+
+std::filesystem::path folderAroundApp(const std::filesystem::path& exeDir)
+{
+    std::filesystem::path out;
+    std::filesystem::path walked;
+    for (const std::filesystem::path& part : exeDir) {
+        const std::filesystem::path ext = part.extension();
+        if (out.empty() && (ext == ".app" || ext == ".APP")) {
+            out = walked; // the folder that holds the bundle
+        }
+        walked /= part;
+    }
+    return out.empty() ? exeDir : out;
+}
+
+std::filesystem::path appFolder()
+{
+    const std::filesystem::path dir = appDir();
+    return dir.empty() ? dir : folderAroundApp(dir);
+}
+
+bool isWritableFolder(const std::filesystem::path& folder)
+{
+    if (folder.empty()) {
+        return false;
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(folder, ec);
+    const std::filesystem::path probe = folder / ".glyph-box-write-test";
+    std::FILE* f = nullptr;
+#ifdef _WIN32
+    if (_wfopen_s(&f, probe.c_str(), L"wb") != 0) {
+        f = nullptr;
+    }
+#else
+    f = std::fopen(probe.c_str(), "wb");
+#endif
+    if (f == nullptr) {
+        return false;
+    }
+    const bool wrote = std::fputc('x', f) != EOF;
+    const bool closed = std::fclose(f) == 0;
+    std::filesystem::remove(probe, ec);
+    return wrote && closed;
+}
+
+std::filesystem::path userFolder(UserFolder which)
+{
+    SDL_Folder f = SDL_FOLDER_MUSIC;
+    switch (which) {
+    case UserFolder::Music: f = SDL_FOLDER_MUSIC; break;
+    case UserFolder::Documents: f = SDL_FOLDER_DOCUMENTS; break;
+    case UserFolder::Desktop: f = SDL_FOLDER_DESKTOP; break;
+    }
+    const char* path = SDL_GetUserFolder(f); // owned by SDL
     if (path == nullptr) {
         return {};
     }

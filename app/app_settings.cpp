@@ -170,6 +170,33 @@ bool AppSettings::openMidiIn(const ui::Settings& s, std::string& message)
     return true;
 }
 
+fs::path exportRootFor(const ui::Settings& s, const fs::path& appExports,
+                       const std::function<fs::path(platform::UserFolder)>& user)
+{
+    auto inUserFolder = [&](platform::UserFolder f) {
+        const fs::path base = user ? user(f) : fs::path();
+        return base.empty() ? appExports : base / "Glyph-Box";
+    };
+    switch (s.exportLocation) {
+    case ui::ExportLocation::Music: return inUserFolder(platform::UserFolder::Music);
+    case ui::ExportLocation::Documents: return inUserFolder(platform::UserFolder::Documents);
+    case ui::ExportLocation::Desktop: return inUserFolder(platform::UserFolder::Desktop);
+    case ui::ExportLocation::Custom:
+        return s.exportFolder.empty() ? appExports
+                                      : fs::path(std::u8string(s.exportFolder.begin(), s.exportFolder.end()));
+    default: return appExports;
+    }
+}
+
+std::string AppSettings::exportRootFor(const ui::Settings& s) const
+{
+    if (!hooks_.exportRoot) {
+        return {};
+    }
+    const std::u8string u = hooks_.exportRoot(s).u8string();
+    return std::string(u.begin(), u.end());
+}
+
 void AppSettings::start(std::vector<std::string>& log)
 {
     std::string message;
@@ -185,6 +212,9 @@ void AppSettings::start(std::vector<std::string>& log)
     if (hooks_.session != nullptr) {
         hooks_.session->setAutosaveInterval(session_.autosaveSeconds);
         hooks_.session->setExportFormat(session_.exportBits, session_.exportStems);
+        if (hooks_.exportRoot) {
+            hooks_.session->setExportRoot(hooks_.exportRoot(session_));
+        }
     }
     if (hooks_.palette != nullptr) {
         *hooks_.palette = ui::builtInPalette(session_.palette);
@@ -257,6 +287,9 @@ ui::StoreResult AppSettings::apply(const ui::Settings& next)
     }
     if (hooks_.session != nullptr) {
         hooks_.session->setExportFormat(next.exportBits, next.exportStems);
+        if (hooks_.exportRoot) {
+            hooks_.session->setExportRoot(hooks_.exportRoot(next));
+        }
     }
 
     // The file gets exactly the settings the user changed (not this run's command-line options).
@@ -279,6 +312,8 @@ ui::StoreResult AppSettings::apply(const ui::Settings& next)
     TRACKER_TAKE(autosaveSeconds)
     TRACKER_TAKE(exportBits)
     TRACKER_TAKE(exportStems)
+    TRACKER_TAKE(exportLocation)
+    TRACKER_TAKE(exportFolder)
 #undef TRACKER_TAKE
     if (!path_.empty()) {
         std::string error;

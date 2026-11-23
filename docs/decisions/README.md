@@ -52,3 +52,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0046](0046-envelope-repeat.md) | Envelope repeat | accepted |
 | [0047](0047-midi-program-command.md) | ZP: MIDI program change | accepted |
 | [0048](0048-name-glyph-box.md) | The app is named Glyph-Box | accepted |
+| [0049](0049-portable-folders.md) | Portable folders and the export location | accepted |
