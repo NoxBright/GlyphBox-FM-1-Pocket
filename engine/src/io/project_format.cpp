@@ -91,7 +91,11 @@ std::vector<std::uint8_t> encodeSettings(const ProjectSettings& p)
 
 void decodeSettings(std::span<const std::uint8_t> b, ProjectSettings& p)
 {
+    // Start from the defaults' bytes, so whatever a short chunk lacks keeps its default
+    // (zeros would mean tempo 20 after the clamp, and random seed 0).
+    const std::vector<std::uint8_t> defaults = encodeSettings(ProjectSettings{});
     std::array<std::uint8_t, kProjectPayloadSize> full{};
+    std::copy_n(defaults.begin(), std::min(defaults.size(), full.size()), full.begin());
     std::copy_n(b.begin(), std::min(b.size(), full.size()), full.begin());
     std::memcpy(p.name.data(), full.data(), p.name.size());
     p.tempo = std::clamp(get16(full.data() + 16), kMinTempo, kMaxTempo);
@@ -205,6 +209,11 @@ DecodeResult decodeProject(std::span<const std::uint8_t> bytes)
         if (cid == kProj) {
             seen[0] = true;
             decodeSettings(payload, song->project);
+            if (payload.size() < kProjectPayloadSize) {
+                r.warnings.push_back("chunk PROJ is shorter than expected; the rest keeps defaults");
+            } else if (payload.size() > kProjectPayloadSize) {
+                r.warnings.push_back("chunk PROJ is longer than expected; extra data ignored");
+            }
         } else if (cid == kRows) {
             fill(1, bytesOf(song->rows));
         } else if (cid == kChns) {

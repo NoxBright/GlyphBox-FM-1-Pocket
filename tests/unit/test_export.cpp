@@ -362,3 +362,26 @@ TEST_CASE("a cancelled export leaves the last good one in place (review fix)")
     CHECK(bytes == old);
     CHECK_FALSE(fs::exists(dir.path / "mix.wav.part"));
 }
+
+TEST_CASE("PCM dither started from a zero state is still noise, not a fixed -1 LSB offset")
+{
+    const std::vector<float> silence(4000, 0.0f);
+    std::uint32_t rng = 0; // xorshift's one stuck state
+    std::vector<std::uint8_t> pcm;
+    engine::io::appendPcm(silence, 16, rng, pcm);
+    REQUIRE(pcm.size() == silence.size() * 2);
+    long sum = 0;
+    int distinct[3] = {}; // -1, 0, +1
+    for (std::size_t i = 0; i < pcm.size(); i += 2) {
+        const auto v = static_cast<std::int16_t>(pcm[i] | (pcm[i + 1] << 8));
+        REQUIRE(v >= -1);
+        REQUIRE(v <= 1);
+        ++distinct[v + 1];
+        sum += v;
+    }
+    CHECK(rng != 0);
+    CHECK(distinct[0] > 0);
+    CHECK(distinct[1] > 0);
+    CHECK(distinct[2] > 0);
+    CHECK(std::abs(static_cast<double>(sum) / static_cast<double>(silence.size())) < 0.1); // no DC
+}

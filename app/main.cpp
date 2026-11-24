@@ -237,7 +237,8 @@ std::filesystem::path nextScreenshotName()
     char name[32];
     for (int n = 1; n < 1000; ++n) {
         std::snprintf(name, sizeof(name), "screenshot-%03d.png", n);
-        if (!std::filesystem::exists(name)) {
+        std::error_code ec;
+        if (!std::filesystem::exists(name, ec)) { // an error counts as free: the write then reports it
             break;
         }
     }

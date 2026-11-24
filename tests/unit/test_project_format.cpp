@@ -285,3 +285,28 @@ TEST_CASE("sample names that are not one plain file name are emptied on load")
     CHECK(hasWarning(back, "sample slot 2"));
     CHECK(hasWarning(back, "sample slot 3"));
 }
+
+TEST_CASE("a short PROJ chunk keeps the defaults for what is missing, not tempo 20 and seed 0")
+{
+    Song song;
+    for (const EditOp& op : setProjectName(song, "SHORT")) {
+        apply(song, op);
+    }
+    auto file = encodeProject(song);
+    const std::size_t proj = findChunk(file, "PROJ");
+    REQUIRE(proj != std::string::npos);
+    const std::uint32_t full = get32(file, proj + 4);
+    REQUIRE(full > 16);
+    // Only the name: tempo, transpose and seed cut off.
+    file.erase(file.begin() + static_cast<std::ptrdiff_t>(proj + 8 + 16), file.begin() + static_cast<std::ptrdiff_t>(proj + 8 + full));
+    put32(file, proj + 4, 16);
+    reseal(file);
+    const auto r = decodeProject(file);
+    REQUIRE_MESSAGE(r.song, r.error);
+    CHECK(hasWarning(r, "shorter than expected"));
+    const ProjectSettings defaults;
+    CHECK(std::string(r.song->project.name.data(), 5) == "SHORT");
+    CHECK(r.song->project.tempo == defaults.tempo);
+    CHECK(r.song->project.transpose == defaults.transpose);
+    CHECK(r.song->project.randomSeed == defaults.randomSeed);
+}

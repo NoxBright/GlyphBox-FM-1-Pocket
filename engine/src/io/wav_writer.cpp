@@ -105,6 +105,9 @@ std::vector<std::uint8_t> wavPcmHeader(std::uint64_t frames, int channels, int s
 void appendPcm(std::span<const float> interleaved, int bits, std::uint32_t& rng, std::vector<std::uint8_t>& out)
 {
     const double full = bits == 24 ? 8388607.0 : 32767.0;
+    if (rng == 0) {
+        rng = 0x9E3779B9u; // xorshift stays at 0 forever: the dither would be a fixed -1 LSB
+    }
     const auto uniform = [&rng]() {
         rng ^= rng << 13;
         rng ^= rng >> 17;

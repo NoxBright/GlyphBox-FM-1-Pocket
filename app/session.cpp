@@ -424,9 +424,11 @@ void ProjectSession::setDemoFolder(const fs::path& folder)
     demos_.clear();
     std::error_code ec;
     std::vector<fs::path> files;
-    for (const auto& entry : fs::directory_iterator(folder, ec)) {
-        if (entry.is_regular_file(ec) && entry.path().extension() == ".trk") {
-            files.push_back(entry.path());
+    // increment(ec), not ++: a folder that fails mid-listing must not throw.
+    for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        if (it->is_regular_file(e2) && it->path().extension() == ".trk") {
+            files.push_back(it->path());
         }
     }
     std::sort(files.begin(), files.end());
@@ -756,7 +758,10 @@ bool ProjectSession::listFolder(const std::string& folder, std::vector<ui::FileE
         return false;
     }
     constexpr std::size_t kMaxEntries = 2000;
-    for (const fs::directory_entry& e : it) {
+    // increment(ec), not ++: a folder that fails mid-listing (a drive pulled, rights
+    // changed) ends the list instead of throwing.
+    for (const fs::directory_iterator end; !ec && it != end; it.increment(ec)) {
+        const fs::directory_entry& e = *it;
         if (out.size() >= kMaxEntries) {
             break;
         }
