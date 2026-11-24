@@ -142,6 +142,64 @@ TEST_CASE("WAV decoding keeps the first two of many channels and rejects junk")
     CHECK_FALSE(decodeWav({}, "empty").sample);
 }
 
+TEST_CASE("WAV decoding trusts the data, not a header that claims more")
+{
+    const std::vector<float> src = {0.1f, 0.2f, 0.3f, 0.4f, 0.5f, 0.6f};
+    auto patch32 = [](std::vector<std::uint8_t>& w, std::size_t at, std::uint32_t v) {
+        for (int i = 0; i < 4; ++i) {
+            w[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(v >> (8 * i));
+        }
+    };
+    // An AIFF file (dr_wav reads those too) with three frames of 64 channels whose
+    // COMM chunk claims 268 million. dr_wav takes that count as given, so read whole
+    // it would need 64 GB of floats before a byte was read.
+    auto be32 = [](std::vector<std::uint8_t>& b, std::uint32_t v) {
+        for (int i = 3; i >= 0; --i) {
+            b.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
+        }
+    };
+    std::vector<std::uint8_t> sound;
+    for (int f = 0; f < 3; ++f) {
+        for (int c = 0; c < 64; ++c) {
+            const std::uint16_t v = (f == 1 && c == 0) ? 0x4000 : 0x2000; // 0.5 : 0.25
+            sound.push_back(static_cast<std::uint8_t>(v >> 8));
+            sound.push_back(static_cast<std::uint8_t>(v));
+        }
+    }
+    std::vector<std::uint8_t> lying = {'F', 'O', 'R', 'M', 0, 0, 0, 0, 'A', 'I', 'F', 'F', 'C', 'O', 'M', 'M'};
+    be32(lying, 18);
+    lying.insert(lying.end(), {0, 64});   // channels
+    be32(lying, 0x0FFFFFFFu);             // frames: the lie
+    lying.insert(lying.end(), {0, 16});   // bits
+    lying.insert(lying.end(), {0x40, 0x0E, 0xBB, 0x80, 0, 0, 0, 0, 0, 0}); // 48000 Hz, 80-bit float
+    lying.insert(lying.end(), {'S', 'S', 'N', 'D'});
+    be32(lying, static_cast<std::uint32_t>(8 + sound.size()));
+    be32(lying, 0); // offset
+    be32(lying, 0); // block size
+    lying.insert(lying.end(), sound.begin(), sound.end());
+    const auto formSize = static_cast<std::uint32_t>(lying.size() - 8);
+    for (int i = 0; i < 4; ++i) {
+        lying[4 + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(formSize >> (8 * (3 - i)));
+    }
+    const auto r = decodeWav(lying, "lying");
+    REQUIRE_MESSAGE(r.sample, r.error);
+    CHECK(r.sample->frames == 3); // what is really there
+    CHECK(r.sample->channels == 2);
+    CHECK(r.sample->at(1, 0) == doctest::Approx(0.5f).epsilon(0.001));
+    CHECK(r.sample->pcm.capacity() < 4096);
+
+    // 65535 channels: refused before anything is set aside for them.
+    auto wide = makeWav(src, 1, 48000, Fmt::Pcm16);
+    wide[22] = 0xFF;
+    wide[23] = 0xFF;
+    wide[32] = 0xFE; // block align: 65535 * 2 bytes, as far as 16 bits go
+    wide[33] = 0xFF;
+    patch32(wide, 40, 0x7FFFFFF0u);
+    const auto w = decodeWav(wide, "wide");
+    CHECK_FALSE(w.sample);
+    CHECK_FALSE(w.error.empty());
+}
+
 // --- Parameters --------------------------------------------------------------------
 
 TEST_CASE("sample parameters round-trip through the instrument's bytes")

@@ -237,6 +237,68 @@ TEST_CASE("0R retriggers every y ticks, x lowering the level each time")
     CHECK(levelPerTick(ev, 6) == V{0xFF, 0xFF, 0xBF, 0xBF, 0x7F, 0x7F});
 }
 
+TEST_CASE("0R keeps the step's volume: a quiet note retriggers quietly")
+{
+    auto s = song();
+    PhraseStep quiet = step(48, kCmdRetrigger, 0x02);
+    quiet.volume = 0x20;
+    quiet.flags = kStepHasVolume;
+    set(*s, 0, quiet);
+    const auto ev = run(*s, 6);
+    int ons = 0;
+    for (const Tick& t : ev) {
+        if (t.e.action == Action::NoteOn) {
+            ++ons;
+            CHECK(t.e.hasVolume);
+            CHECK(t.e.volume == 0x20);
+        }
+    }
+    CHECK(ons == 3); // ticks 0, 2, 4
+
+    // A volume change on a later step carries into that note's retriggers too.
+    PhraseStep louder;
+    louder.volume = 0x60;
+    louder.flags = kStepHasVolume;
+    louder.cmd = kCmdRetrigger;
+    louder.cmdValue = 0x03;
+    set(*s, 1, louder);
+    for (const Tick& t : run(*s, 12)) {
+        if (t.tick >= 6 && t.e.action == Action::NoteOn) {
+            CHECK(t.e.volume == 0x60);
+        }
+    }
+
+    // No volume column: retriggers stay at full volume, as before.
+    set(*s, 0, step(48, kCmdRetrigger, 0x02));
+    set(*s, 1, PhraseStep{});
+    for (const Tick& t : run(*s, 6)) {
+        if (t.e.action == Action::NoteOn) {
+            CHECK_FALSE(t.e.hasVolume);
+        }
+    }
+}
+
+TEST_CASE("song play: a track an edit leaves with nothing to play releases its note")
+{
+    auto s = song();
+    set(*s, 0, step(48)); // one long note: nothing else releases it
+    Sequencer seq(kRate);
+    seq.play(*s, 0);
+    std::array<StepEvent, 64> buf{};
+    std::vector<StepEvent> out;
+    for (int t = 0; t < 200; ++t) {
+        if (t == 10) {
+            s->rows[0].chain[0] = kEmpty; // the song row is cleared while the note sounds
+        }
+        const int n = seq.advance(*s, kTick, buf);
+        out.insert(out.end(), buf.begin(), buf.begin() + n);
+    }
+    REQUIRE_FALSE(out.empty());
+    CHECK(out.front().action == Action::NoteOn);
+    CHECK(out.back().action == Action::NoteOff); // at the chain's end, the track stops and lets go
+    CHECK(std::count_if(out.begin(), out.end(), [](const StepEvent& e) { return e.action == Action::NoteOff; }) == 1);
+}
+
 TEST_CASE("0C cuts at tick y to level x; 0X kills the note at tick xx")
 {
     auto s = song();

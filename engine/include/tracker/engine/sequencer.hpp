@@ -193,6 +193,7 @@ private:
         int delayAt = -1;            // tick of this step the note is held back to
         StepEvent delayed{};
         int retrigEvery = 0, retrigFade = 0;
+        int noteVolume = -1;         // the sounding note's volume column (-1: none, full); a retrigger keeps it
         int cutAt = -1, cutLevel = 0;
         int killAt = -1;
         std::int16_t sentPitch = 0;

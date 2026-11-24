@@ -220,6 +220,15 @@ TrackPosition Sequencer::position(int track) const noexcept
 
 void Sequencer::emit(const StepEvent& e) noexcept
 {
+    // Remember the note's volume: a new note sets it (none = full), a volume alone changes it.
+    if (e.track < kTrackCount) {
+        int& v = tracks_[e.track].noteVolume;
+        if (e.action == StepEvent::NoteAction::NoteOn && !e.legato) {
+            v = e.hasVolume ? e.volume : -1;
+        } else if (e.hasVolume) {
+            v = e.volume;
+        }
+    }
     if (outCount_ < static_cast<int>(out_.size())) {
         out_[static_cast<std::size_t>(outCount_++)] = e;
     } else {
@@ -473,6 +482,10 @@ bool Sequencer::tickCommands(Track& t, StepEvent& e) noexcept
         e.action = StepEvent::NoteAction::NoteOn;
         e.note = t.baseNote;
         e.instrument = t.instrument;
+        if (!e.hasVolume && t.noteVolume >= 0) {
+            e.hasVolume = true; // the step's volume column, not full volume again
+            e.volume = static_cast<std::uint8_t>(t.noteVolume);
+        }
         t.level = std::max(0, t.level - t.retrigFade);
         any = true;
     }
@@ -630,19 +643,21 @@ void Sequencer::tick(const Song& song, std::uint32_t frame) noexcept
             advanceStep(song, t);
         }
     }
-    if (mode_ == PlayMode::Live) {
-        for (int i = 0; i < kTrackCount; ++i) {
-            Track& t = tracks_[static_cast<std::size_t>(i)];
-            if (!t.active && t.noteOn) { // a live track that just stopped
-                StepEvent e;
-                e.frame = frame;
-                e.track = static_cast<std::uint8_t>(i);
-                e.action = StepEvent::NoteAction::NoteOff;
-                e.instrument = t.instrument;
-                emit(e);
-                t.noteOn = false;
-            }
+    // A track that just stopped (live: told to; any mode: an edit left it nothing
+    // to play) releases its note, or it would hang until Stop.
+    for (int i = 0; i < kTrackCount; ++i) {
+        Track& t = tracks_[static_cast<std::size_t>(i)];
+        if (!t.active && t.noteOn && t.previewNote < 0) {
+            StepEvent e;
+            e.frame = frame;
+            e.track = static_cast<std::uint8_t>(i);
+            e.action = StepEvent::NoteAction::NoteOff;
+            e.instrument = t.instrument;
+            emit(e);
+            t.noteOn = false;
         }
+    }
+    if (mode_ == PlayMode::Live) {
         liveStarts(song);
     }
     if (once_ && mode_ == PlayMode::Song) {

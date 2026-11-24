@@ -12,6 +12,8 @@ namespace tracker::engine {
 namespace {
 
 constexpr std::uint64_t kMaxFrames = 1u << 28; // about 93 minutes at 48 kHz: a sanity limit
+constexpr unsigned kMaxChannels = 64;          // more is not a sound file anyone records (and only 2 are kept)
+constexpr drwav_uint64 kChunkFrames = 4096;
 
 } // namespace
 
@@ -30,28 +32,44 @@ DecodeResult decodeWav(std::span<const std::uint8_t> bytes, std::string_view nam
         result.error = "WAV file has no channels or no sample rate";
         return result;
     }
+    if (inChannels > kMaxChannels) {
+        drwav_uninit(&wav);
+        result.error = "WAV file has too many channels";
+        return result;
+    }
     if (frames == 0 || frames > kMaxFrames) {
         drwav_uninit(&wav);
         result.error = frames == 0 ? "WAV file is empty" : "WAV file is too long";
         return result;
     }
 
-    std::vector<float> all(static_cast<std::size_t>(frames) * inChannels);
-    const drwav_uint64 read = drwav_read_pcm_frames_f32(&wav, frames, all.data());
+    // The header's length is not trusted: a few bytes can claim hours. Read in
+    // chunks of the real data, and reserve no more than the file can hold
+    // (at least 4 bits per sample, the smallest any WAV format dr_wav reads uses).
+    const int outChannels = inChannels >= 2 ? 2 : 1;
+    const std::uint64_t fileCanHold = static_cast<std::uint64_t>(bytes.size()) * 2 / inChannels;
+    std::vector<float> pcm;
+    pcm.reserve(static_cast<std::size_t>(std::min<std::uint64_t>(frames, fileCanHold)) * static_cast<std::size_t>(outChannels));
+    std::vector<float> chunk(static_cast<std::size_t>(kChunkFrames) * inChannels);
+    drwav_uint64 read = 0;
+    while (read < frames) {
+        const drwav_uint64 want = std::min<drwav_uint64>(kChunkFrames, frames - read);
+        const drwav_uint64 got = drwav_read_pcm_frames_f32(&wav, want, chunk.data());
+        if (got == 0) {
+            break; // the data ends before the header said
+        }
+        for (drwav_uint64 f = 0; f < got; ++f) {
+            for (int c = 0; c < outChannels; ++c) {
+                pcm.push_back(chunk[static_cast<std::size_t>(f) * inChannels + static_cast<std::size_t>(c)]);
+            }
+        }
+        read += got;
+    }
     const unsigned rate = wav.sampleRate;
     drwav_uninit(&wav);
     if (read == 0) {
         result.error = "could not read audio data";
         return result;
-    }
-
-    const int outChannels = inChannels >= 2 ? 2 : 1;
-    std::vector<float> pcm(static_cast<std::size_t>(read) * static_cast<std::size_t>(outChannels));
-    for (drwav_uint64 f = 0; f < read; ++f) {
-        for (int c = 0; c < outChannels; ++c) {
-            pcm[static_cast<std::size_t>(f) * static_cast<std::size_t>(outChannels) + static_cast<std::size_t>(c)] =
-                all[static_cast<std::size_t>(f) * inChannels + static_cast<std::size_t>(c)];
-        }
     }
     result.sample = makeSample(std::move(pcm), outChannels, static_cast<int>(rate), name);
     return result;
