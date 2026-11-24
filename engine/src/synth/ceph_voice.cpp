@@ -210,6 +210,38 @@ void CephVoice::start(const CephParams& p, const EnvelopeParams& env, std::uint8
     if (model_ == CephModel::Pluck) {
         initPluck();
     }
+    if (model_ == CephModel::Fold) {
+        // The DC blocker starts as if the wave had been playing: holding its average offset,
+        // so the note does not begin with that offset draining away (a thump).
+        const float t = std::clamp(baseTimbre_ + modDepth_ * modEnv_, 0.0f, 1.0f);
+        constexpr int kPoints = 256;
+        double sum = 0.0;
+        for (int i = 0; i < kPoints; ++i) {
+            sum += foldRaw(static_cast<double>(i) / kPoints, t);
+        }
+        dcX_ = static_cast<float>(sum / kPoints);
+        dcY_ = 0.0f;
+    }
+}
+
+float CephVoice::foldRaw(double phase, float t) const noexcept
+{
+    const float base = static_cast<float>(std::sin(phase * kTwoPi));
+    // The fold's index is drive x pi/2; on high notes it is held down so the folded
+    // harmonics stay under Nyquist instead of aliasing (as WAVE drops harmonics).
+    const double maxDrive = maxIndexFor(increment_, increment_) / (kPi * 0.5);
+    const float drive = static_cast<float>(std::min(1.0 + 7.0 * static_cast<double>(t), std::max(1.0, maxDrive)));
+    const float bias = (color_ - 0.5f) * 1.4f;
+    return wavefold(base * drive + bias);
+}
+
+float CephVoice::blockDc(float x) noexcept
+{
+    // A one-pole DC blocker, about 15 Hz at any rate.
+    const float y = x - dcX_ + dcPole_ * dcY_;
+    dcX_ = x;
+    dcY_ = y;
+    return y;
 }
 
 void CephVoice::initPluck() noexcept
@@ -325,18 +357,7 @@ void CephVoice::stepSample(float& outL, float& outR) noexcept
     }
     case CephModel::Fold: {
         const double ph = phases_[0];
-        const float base = static_cast<float>(std::sin(ph * kTwoPi));
-        // The fold's index is drive x pi/2; on high notes it is held down so the folded
-        // harmonics stay under Nyquist instead of aliasing (as WAVE drops harmonics).
-        const double maxDrive = maxIndexFor(increment_, increment_) / (kPi * 0.5);
-        const float drive = static_cast<float>(std::min(1.0 + 7.0 * static_cast<double>(t), std::max(1.0, maxDrive)));
-        const float bias = (color_ - 0.5f) * 1.4f;
-        const float raw = wavefold(base * drive + bias);
-        // 1-pole DC blocker (fc ~ 15 Hz at 48 kHz) so asymmetry bias doesn't add DC offset.
-        const float y = raw - dcX_ + dcPole_ * dcY_;
-        dcX_ = raw;
-        dcY_ = y;
-        l = r = y;
+        l = r = blockDc(foldRaw(ph, t)); // COLOR's bias makes the fold uneven: no offset
         phases_[0] = ph + increment_;
         if (phases_[0] >= 1.0) {
             phases_[0] -= 1.0;
@@ -382,7 +403,7 @@ void CephVoice::stepSample(float& outL, float& outR) noexcept
             phases_[0] = nextMaster;
         }
         syncBlepNext_ = next;
-        l = r = y;
+        l = r = blockDc(y); // a synced square is uneven (its halves cut short): no offset
         break;
     }
     case CephModel::Super: {
@@ -490,7 +511,7 @@ void CephVoice::stepSample(float& outL, float& outR) noexcept
             const float amp = a.gain[i] + (b.gain[i] - a.gain[i]) * frac;
             sum += formants_[i].processBandpass(exc, g, kQ) * amp;
         }
-        l = r = std::tanh(sum * 0.85f);
+        l = r = blockDc(std::tanh(sum * 0.85f)); // saturating an uneven wave makes an offset: removed
         break;
     }
     case CephModel::Ring: {

@@ -60,6 +60,8 @@ private:
     void updateIncrement() noexcept;
     void initPluck() noexcept;
     void stepSample(float& outL, float& outR) noexcept;
+    float foldRaw(double phase, float t) const noexcept; // FOLD's folded wave, before its DC blocker
+    float blockDc(float x) noexcept;                     // FOLD, SYNC, FORMANT: removes a steady offset
 
     bool active_ = false;
     int rate_ = 48000;

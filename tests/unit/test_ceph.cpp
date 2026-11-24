@@ -566,3 +566,101 @@ TEST_CASE("ceph: MOD moves TIMBRE at each note and lets it settle; 00 leaves it 
     CHECK(down0 < still0 - 3.0);             // MOD down: softer at the start
     CHECK(std::fabs(down1 - still1) < 1.0);
 }
+
+TEST_CASE("ceph: no steady offset: FOLD from its first period, SYNC and FORMANT all through")
+{
+    // FOLD's DC blocker started empty, so with COLOR off the middle a note began offset by
+    // 0.11 and drained over ~10 ms (a thump); SYNC's cut-short square (0.054) and FORMANT's
+    // saturation (0.061, TIMBRE B1 on C-5) kept an offset for as long as they played.
+    auto mean = [](const std::vector<float>& x, int from, int n) {
+        double sum = 0.0;
+        for (int i = from; i < from + n; ++i) {
+            sum += x[static_cast<std::size_t>(i)];
+        }
+        return sum / n;
+    };
+    for (int color : {0x00, 0xFF}) {
+        CephParams p;
+        p.model = CephModel::Fold;
+        p.color = static_cast<std::uint8_t>(color);
+        const auto x = renderLeft(p, 48, 4800);
+        const int period = static_cast<int>(std::lround(48000.0 / noteHzOf(48)));
+        INFO("FOLD COLOR ", color, ": first period's mean ", mean(x, 0, period));
+        CHECK(std::fabs(mean(x, 0, period)) < 0.02);
+    }
+    CephParams sync;
+    sync.model = CephModel::Sync;
+    sync.color = 0xFF;
+    const double syncOffset = mean(renderLeft(sync, 36, 96000), 48000, 48000);
+    CephParams formant;
+    formant.model = CephModel::Formant;
+    formant.timbre = 0xB1;
+    const double formantOffset = mean(renderLeft(formant, 60, 96000), 48000, 48000);
+    INFO("SYNC ", syncOffset, ", FORMANT ", formantOffset, " over the second second");
+    CHECK(std::fabs(syncOffset) < 0.01);
+    CHECK(std::fabs(formantOffset) < 0.01);
+}
+
+TEST_CASE("ceph: every model through every setting: finite, bounded, sounding, released, no allocation")
+{
+    // A lighter version of the full sweep (every value of every setting on 7 notes and three
+    // rates, 86 000 cases, run once by hand): 16 values of each setting across its range.
+    // CRUSH E and F are left out of the "sounding" check. Any quantiser drops a wave smaller
+    // than half its step, and E's step is a quarter of full level (FORMANT far above its
+    // vowels is that quiet); F rounds to -1, 0 and +1, so even an ordinary wave under half
+    // level is silent (SYNC always), as the rack's 1-bit crush was before decision 0051.
+    const auto allocBefore = rt::allocationsInRealtime();
+    int cases = 0;
+    for (int m = 0; m < kCephModelCount; ++m) {
+        for (int setting = 0; setting < 6; ++setting) {
+            for (int k = 0; k < 16; ++k) {
+                CephParams p;
+                p.model = static_cast<CephModel>(m);
+                const auto v = static_cast<std::uint8_t>(setting == 5 ? k : k * 17);
+                switch (setting) {
+                case 0: p.timbre = v; break;
+                case 1: p.color = v; break;
+                case 2: p.mod = static_cast<std::int8_t>(v); p.modDecay = 0xFF; break;
+                case 3: p.modDecay = v; p.mod = 127; break;
+                case 4: p.fineTune = static_cast<std::int8_t>(v); break;
+                default: p.crush = v; break;
+                }
+                for (int note : {12, 48, 84, 108}) {
+                    // Held for 25 ms, then released; render() adds, so each part has its own buffer.
+                    CephVoice voice;
+                    std::vector<float> held(1200 * 2, 0.0f);
+                    std::vector<float> after(3600 * 2, 0.0f);
+                    {
+                        rt::ScopedRealtime guard;
+                        voice.start(p, EnvelopeParams{}, static_cast<std::uint8_t>(note), 1.0f, 48000);
+                        voice.render(held.data(), 1200);
+                        voice.release();
+                        voice.render(after.data(), 3600);
+                    }
+                    float peak = 0.0f;
+                    bool finite = true;
+                    for (const std::vector<float>* part : {&held, &after}) {
+                        for (float x : *part) {
+                            finite = finite && std::isfinite(x);
+                            peak = std::max(peak, std::fabs(x));
+                        }
+                    }
+                    ++cases;
+                    INFO(cephModelName(p.model), " setting ", setting, " value ", static_cast<int>(v), " note ", note);
+                    CHECK(finite);
+                    CHECK(peak < 1.0f);
+                    CHECK_FALSE(voice.active()); // 75 ms after release: done
+                    if (!(setting == 5 && v >= 14)) {
+                        float heldPeak = 0.0f;
+                        for (float x : held) {
+                            heldPeak = std::max(heldPeak, std::fabs(x));
+                        }
+                        CHECK(heldPeak > 1e-4f); // something sounded
+                    }
+                }
+            }
+        }
+    }
+    CHECK(rt::allocationsInRealtime() == allocBefore);
+    CHECK(cases == 8 * 6 * 16 * 4);
+}
