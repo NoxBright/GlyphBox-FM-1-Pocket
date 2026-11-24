@@ -545,3 +545,33 @@ TEST_CASE("settings screen: arriving on OUTPUT lists the devices; its decode lin
     shell.draw(shorter, ctx);
     CHECK_FALSE(std::equal(full.pixels().begin(), full.pixels().end(), shorter.pixels().begin()));
 }
+
+TEST_CASE("settings file: device names with spaces at either end, and quotes, come back the same")
+{
+    Settings s;
+    s.audioDevice = "Speakers ";              // a driver's name with a trailing space
+    s.midiOut = "  loopMIDI Port";            // and leading ones
+    s.midiIn = "\"Quoted\" In";               // quotes inside, as they are
+    s.exportFolder = "\"C:/Music/\"";          // a name that starts and ends with a quote
+    std::vector<std::string> warnings;
+    const Settings back = parseSettings(formatSettings(s), warnings);
+    CHECK(warnings.empty());
+    CHECK(back.audioDevice == s.audioDevice);
+    CHECK(back.midiOut == s.midiOut);
+    CHECK(back.midiIn == s.midiIn);
+    CHECK(back.exportFolder == s.exportFolder);
+
+    // A file written by hand without quotes reads as before.
+    const Settings plain = parseSettings("audio.device = USB Audio  \nmidi.out=\n", warnings);
+    CHECK(plain.audioDevice == "USB Audio");
+    CHECK(plain.midiOut.empty());
+}
+
+TEST_CASE("settings file: a UTF-8 byte order mark (Notepad) does not hide the first setting")
+{
+    std::vector<std::string> warnings;
+    const Settings s = parseSettings("\xEF\xBB\xBF" "audio.buffer = 512\r\ndisplay.scale = 3\r\n", warnings);
+    CHECK(warnings.empty());
+    CHECK(s.bufferFrames == 512);
+    CHECK(s.scale == 3);
+}

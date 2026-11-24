@@ -1,13 +1,18 @@
 #include "tracker/platform/files.hpp"
 
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <string>
 #include <system_error>
+#include <thread>
 
 #ifdef _WIN32
-#include <io.h> // _commit
+#include <io.h>      // _commit
+#include <process.h> // _getpid
 #else
-#include <unistd.h> // fsync
+#include <unistd.h> // fsync, getpid
 #endif
 
 namespace tracker::platform {
@@ -46,8 +51,16 @@ bool writeFileAtomic(const fs::path& path, std::span<const std::uint8_t> bytes, 
             return false;
         }
     }
+    // A temporary of this writer's own (process and call), so two writers of one file (two
+    // copies of the app, or the app and the renderer) never write into each other's.
+    static std::atomic<unsigned> serial{0};
+#ifdef _WIN32
+    const int pid = _getpid();
+#else
+    const int pid = static_cast<int>(getpid());
+#endif
     fs::path tmp = path;
-    tmp += ".tmp";
+    tmp += ".tmp" + std::to_string(pid) + "-" + std::to_string(serial.fetch_add(1, std::memory_order_relaxed));
     {
         std::FILE* f = nullptr;
 #ifdef _WIN32
@@ -77,10 +90,22 @@ bool writeFileAtomic(const fs::path& path, std::span<const std::uint8_t> bytes, 
             return false;
         }
     }
-    fs::rename(tmp, path, ec); // replaces the old file in one step
+    // Replaces the old file in one step. On Windows a file someone else has open for a
+    // moment (a virus scanner, OneDrive syncing, another writer's rename) refuses it:
+    // try again a few times, about a tenth of a second in all.
+    fs::rename(tmp, path, ec);
+#ifdef _WIN32
+    for (int attempt = 0; ec && attempt < 20; ++attempt) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        ec.clear();
+        fs::rename(tmp, path, ec);
+    }
+#endif
     if (ec) {
-        fs::remove(tmp, ec);
-        error = "cannot replace " + path.filename().string();
+        const std::string why = ec.message(); // before remove() reuses ec
+        std::error_code ignored;
+        fs::remove(tmp, ignored);
+        error = "cannot replace " + path.filename().string() + ": " + why;
         return false;
     }
     return true;

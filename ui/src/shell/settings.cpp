@@ -18,6 +18,24 @@ constexpr std::array<std::string_view, static_cast<int>(ExportLocation::Count)> 
 constexpr std::array<std::string_view, static_cast<int>(ExportLocation::Count)> kLocationName = {
     "APP FOLDER", "MUSIC", "DOCUMENTS", "DESKTOP", "CUSTOM"};
 
+// A name written as it is, unless reading it back would change it: spaces at either end
+// (trimmed on reading) or a quote at the start. Then it is written in quotes.
+std::string quoted(const std::string& v)
+{
+    const bool edgeSpace = !v.empty() && (std::isspace(static_cast<unsigned char>(v.front())) != 0 ||
+                                          std::isspace(static_cast<unsigned char>(v.back())) != 0);
+    return edgeSpace || (!v.empty() && v.front() == '"') ? "\"" + v + "\"" : v;
+}
+
+// The other way: one pair of quotes round a value is taken off; anything else is as written.
+std::string unquoted(std::string_view v)
+{
+    if (v.size() >= 2 && v.front() == '"' && v.back() == '"') {
+        v = v.substr(1, v.size() - 2);
+    }
+    return std::string(v);
+}
+
 std::string_view trim(std::string_view s)
 {
     while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) {
@@ -89,13 +107,13 @@ std::string formatSettings(const Settings& s)
          "# while the app is closed. Lines are \"key = value\"; an empty value means the default.\n\n";
     o << "# Audio: the output device by name (empty: the system default) and the buffer in frames\n"
          "# (64, 128, 256, 512, 1024 or 2048; smaller is snappier, larger is safer).\n";
-    o << "audio.device = " << s.audioDevice << "\n";
+    o << "audio.device = " << quoted(s.audioDevice) << "\n";
     o << "audio.buffer = " << s.bufferFrames << "\n\n";
     o << "# MIDI ports by name (empty: none). clock_out sends clock as well as notes;\n"
          "# offset_ms sends MIDI later (negative: earlier) than the audio it belongs to.\n";
-    o << "midi.out = " << s.midiOut << "\n";
+    o << "midi.out = " << quoted(s.midiOut) << "\n";
     o << "midi.clock_out = " << onOff(s.clockOut) << "\n";
-    o << "midi.in = " << s.midiIn << "\n";
+    o << "midi.in = " << quoted(s.midiIn) << "\n";
     o << "midi.offset_ms = " << s.midiOffsetMs << "\n\n";
     o << "# Controls: which face button is A (by-label, xbox: bottom, nintendo: right), and the\n"
          "# left stick as the D-pad.\n";
@@ -120,7 +138,7 @@ std::string formatSettings(const Settings& s)
     o << "# Where exports go: app (an exports folder beside the app), music, documents or desktop (a\n"
          "# Glyph-Box folder in yours), or custom: the folder given by export.folder.\n";
     o << "export.location = " << kLocationFile[static_cast<std::size_t>(s.exportLocation)] << "\n";
-    o << "export.folder = " << s.exportFolder << "\n";
+    o << "export.folder = " << quoted(s.exportFolder) << "\n";
     return o.str();
 }
 
@@ -128,6 +146,9 @@ Settings parseSettings(std::string_view text, std::vector<std::string>& warnings
 {
     Settings s;
     std::size_t lineNo = 0;
+    if (text.starts_with("\xEF\xBB\xBF")) {
+        text.remove_prefix(3); // a UTF-8 byte order mark, as some editors save one
+    }
     while (!text.empty()) {
         const std::size_t nl = text.find('\n');
         std::string_view line = text.substr(0, nl);
@@ -146,7 +167,7 @@ Settings parseSettings(std::string_view text, std::vector<std::string>& warnings
         const std::string_view value = trim(line.substr(eq + 1));
         bool ok = true;
         if (key == "audio.device") {
-            s.audioDevice = std::string(value);
+            s.audioDevice = unquoted(value);
         } else if (key == "audio.buffer") {
             int v = 0;
             ok = parseInt(value, 1, 1 << 16, v) && std::find(kBufferChoices.begin(), kBufferChoices.end(), v) != kBufferChoices.end();
@@ -154,11 +175,11 @@ Settings parseSettings(std::string_view text, std::vector<std::string>& warnings
                 s.bufferFrames = v;
             }
         } else if (key == "midi.out") {
-            s.midiOut = std::string(value);
+            s.midiOut = unquoted(value);
         } else if (key == "midi.clock_out") {
             ok = parseBool(value, s.clockOut);
         } else if (key == "midi.in") {
-            s.midiIn = std::string(value);
+            s.midiIn = unquoted(value);
         } else if (key == "midi.offset_ms") {
             ok = parseInt(value, -kMaxMidiOffsetMs, kMaxMidiOffsetMs, s.midiOffsetMs);
         } else if (key == "controls.face") {
@@ -198,7 +219,7 @@ Settings parseSettings(std::string_view text, std::vector<std::string>& warnings
                 s.exportLocation = static_cast<ExportLocation>(it - kLocationFile.begin());
             }
         } else if (key == "export.folder") {
-            s.exportFolder = std::string(value);
+            s.exportFolder = unquoted(value);
         } else {
             warnings.push_back("line " + std::to_string(lineNo) + ": unknown setting \"" + std::string(key) + "\"");
             continue;

@@ -18,10 +18,12 @@
 #include <doctest.h>
 
 #include <chrono>
+#include <atomic>
 #include <cstring>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace tracker;
@@ -104,6 +106,61 @@ TEST_CASE("replaceSong handles a whole-song change bigger than the engine queue"
 
 // --- Files ---------------------------------------------------------------------------
 
+TEST_CASE("atomic writes to one file from several writers at once all succeed, and the file is whole")
+{
+    // Two copies of the app (or the app and the renderer) saving the same settings.txt
+    // used to share one .tmp name: one writer's rename took the other's half-written file.
+    TempDir dir;
+    const fs::path file = dir.path / "settings.txt";
+    constexpr int kWriters = 6;
+    constexpr int kWrites = 40;
+    std::atomic<int> failures{0};
+    std::vector<std::thread> writers;
+    for (int w = 0; w < kWriters; ++w) {
+        writers.emplace_back([&, w] {
+            const std::vector<std::uint8_t> mine(4096 + static_cast<std::size_t>(w), static_cast<std::uint8_t>('a' + w));
+            for (int i = 0; i < kWrites; ++i) {
+                std::string error;
+                if (!platform::writeFileAtomic(file, mine, error)) {
+                    ++failures;
+                }
+            }
+        });
+    }
+    for (std::thread& t : writers) {
+        t.join();
+    }
+    CHECK(failures.load() == 0);
+    std::vector<std::uint8_t> back;
+    std::string error;
+    REQUIRE(platform::readFile(file, back, error));
+    REQUIRE(back.size() >= 4096);
+    const std::uint8_t c = back.front();
+    CHECK(back.size() == 4096u + static_cast<std::size_t>(c - 'a')); // one writer's file, whole
+    CHECK(std::all_of(back.begin(), back.end(), [&](std::uint8_t b) { return b == c; }));
+    int others = 0;
+    for (const auto& e : fs::directory_iterator(dir.path)) {
+        others += e.path().filename() != "settings.txt" ? 1 : 0;
+    }
+    CHECK(others == 0); // no temporaries left behind
+}
+
+TEST_CASE("an atomic write that cannot replace the file says why")
+{
+    TempDir dir;
+    const fs::path file = dir.path / "taken";
+    fs::create_directories(file / "inside"); // a folder where the file should go
+    std::string error;
+    CHECK_FALSE(platform::writeFileAtomic(file, bytes("x"), error));
+    CHECK(error.find("cannot replace taken: ") == 0); // the reason follows
+    CHECK(error.size() > std::string("cannot replace taken: ").size());
+    int others = 0;
+    for (const auto& e : fs::directory_iterator(dir.path)) {
+        others += e.path().filename() != "taken" ? 1 : 0;
+    }
+    CHECK(others == 0);
+}
+
 TEST_CASE("atomic writes create folders, replace old contents and leave no temporary")
 {
     TempDir dir;
@@ -114,7 +171,11 @@ TEST_CASE("atomic writes create folders, replace old contents and leave no tempo
     std::vector<std::uint8_t> back;
     REQUIRE(platform::readFile(file, back, error));
     CHECK(back == bytes("second"));
-    CHECK_FALSE(fs::exists(dir.path / "a" / "b" / "project.trk.tmp"));
+    int others = 0; // no temporary left beside it
+    for (const auto& e : fs::directory_iterator(dir.path / "a" / "b")) {
+        others += e.path().filename() != "project.trk" ? 1 : 0;
+    }
+    CHECK(others == 0);
 
     REQUIRE(platform::writeFileAtomic(file, {}, error)); // empty files are files too
     REQUIRE(platform::readFile(file, back, error));
