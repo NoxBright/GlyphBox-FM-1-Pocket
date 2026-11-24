@@ -142,9 +142,13 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
 {
     held_ = held;
     ctx.held = held;
+    // Rebinding keys: the keys pressed are captured, not acted on. That includes the
+    // frame whose key ends the capture (a pad button cancelling, or the last key),
+    // or the same press would also act: A would start KEYS again, START would play.
+    const bool wasCapturing = active().capturingKeys();
     active().tick(ctx);
-    if (active().capturingKeys()) {
-        return; // rebinding keys: the keys pressed are being captured, not acted on
+    if (wasCapturing || active().capturingKeys()) {
+        return;
     }
     if (!isHeld(held, PadButton::A)) {
         valueRun_ = false; // releasing A closes a run of value changes

@@ -376,3 +376,59 @@ TEST_CASE("settings screen: SELECT + Up from Song opens it, SELECT + Down goes b
     shell.update(down, 0, ctx);
     CHECK(shell.screen() == AppShell::Song);
 }
+
+TEST_CASE("settings screen: the button that ends KEYS does nothing else on that frame")
+{
+    struct CountingTransport : NoTransport {
+        int plays = 0;
+        void playSong(int) override { ++plays; }
+    };
+    engine::Document doc;
+    FakeHost host;
+    CountingTransport transport;
+    Telemetry telemetry;
+    ScreenContext ctx{doc, transport, telemetry, nullptr, nullptr, &host};
+    AppShell shell;
+    shell.setScreen(AppShell::Settings);
+    auto frame = [&](std::vector<std::string> keys, ActionType t, Direction d = Direction::Up) {
+        host.keyPresses = std::move(keys);
+        ActionList l;
+        l.push({t, d});
+        shell.update(l, 0, ctx);
+    };
+    SettingsScreen& s = shell.settingsScreen();
+    for (int i = 0; i < SettingsScreen::FieldCount && s.field() != SettingsScreen::Keys; ++i) {
+        frame({}, ActionType::Move, Direction::Down);
+    }
+    REQUIRE(s.field() == SettingsScreen::Keys);
+
+    // The pad's A cancels: it must not start KEYS again on the same frame.
+    frame({std::string(kGamepadPressName)}, ActionType::Confirm);
+    REQUIRE(s.capturingKeys());
+    frame({std::string(kGamepadPressName)}, ActionType::Confirm);
+    CHECK_FALSE(s.capturingKeys());
+    CHECK(s.message() == "KEYS UNCHANGED");
+
+    // START cancels without playing; the D-pad cancels without moving.
+    frame({}, ActionType::Confirm);
+    REQUIRE(s.capturingKeys());
+    frame({std::string(kGamepadPressName)}, ActionType::PlayStop);
+    CHECK_FALSE(s.capturingKeys());
+    CHECK(transport.plays == 0);
+    frame({}, ActionType::Confirm);
+    frame({std::string(kGamepadPressName)}, ActionType::Move, Direction::Up);
+    CHECK_FALSE(s.capturingKeys());
+    CHECK(s.field() == SettingsScreen::Keys);
+
+    // The last key captured, if it is also bound to A, does not start KEYS again.
+    frame({}, ActionType::Confirm);
+    const std::vector<std::string> keys = {"W", "S", "A", "D", "K", "J", "Q", "E", "U", "I"};
+    for (std::size_t i = 0; i + 1 < keys.size(); ++i) {
+        frame({keys[i]}, ActionType::Move, Direction::Down); // actions are ignored while capturing
+    }
+    REQUIRE(s.capturingKeys());
+    frame({keys.back()}, ActionType::Confirm);
+    CHECK_FALSE(s.capturingKeys());
+    CHECK(host.s.keys[static_cast<std::size_t>(PadButton::R)] == "I"); // saved
+    CHECK(s.field() == SettingsScreen::Keys);
+}
