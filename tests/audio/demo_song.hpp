@@ -11,6 +11,7 @@
 #include "tracker/engine/sample/starter_kit.hpp"
 #include "tracker/engine/rack/effect_info.hpp"
 #include "tracker/engine/sample/sample_params.hpp"
+#include "tracker/engine/synth/ceph_params.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
 
 #include <memory>
@@ -195,6 +196,71 @@ inline std::unique_ptr<engine::model::Song> chipDemoSong()
         put(setSongCell(*s, 0, c, static_cast<std::uint8_t>(c)));
     }
     put(setTempo(*s, 140));
+    return s;
+}
+
+// The CEPH fixture (decision 0052): one track per model, each a short phrase, two with MOD.
+// Reference: tests/audio/ceph_demo.wav.
+inline std::unique_ptr<engine::model::Song> cephDemoSong()
+{
+    using namespace engine::model;
+    using engine::CephModel;
+    using engine::CephParams;
+    using engine::EnvelopeParams;
+    auto s = std::make_unique<Song>();
+    auto put = [&](const EditOp& op) { apply(*s, op); };
+    auto instrument = [&](int id, CephModel model, int timbre, int color, int mod, EnvelopeParams env) {
+        Instrument inst;
+        inst.type = InstrumentType::Ceph;
+        CephParams c;
+        c.volume = 0x80;
+        c.model = model;
+        c.timbre = static_cast<std::uint8_t>(timbre);
+        c.color = static_cast<std::uint8_t>(color);
+        c.mod = static_cast<std::int8_t>(mod);
+        c.modDecay = 0x50;
+        engine::writeCephParams(inst, c);
+        engine::writeEnvelope(inst, env);
+        for (const EditOp& op : setInstrument(*s, id, inst)) {
+            put(op);
+        }
+    };
+    instrument(0, CephModel::Chord, 0x50, 0x30, 0, EnvelopeParams{0x08, 0, 0xFF, 0x20});     // MIN7 pad
+    instrument(1, CephModel::Fold, 0x40, 0x90, 60, EnvelopeParams{0, 0x30, 0x80, 0x10});    // bass, MOD on the fold
+    instrument(2, CephModel::Sync, 0x90, 0x40, 0, EnvelopeParams{0x04, 0x30, 0xA0, 0x18});   // lead
+    instrument(3, CephModel::Super, 0xA0, 0xB0, 0, EnvelopeParams{0x10, 0, 0xFF, 0x20});     // wide saws
+    instrument(4, CephModel::Fm2, 0xB0, 0x40, -40, EnvelopeParams{0, 0x40, 0x00, 0x20});     // bell, MOD under
+    instrument(5, CephModel::Pluck, 0xC0, 0x70, 0, EnvelopeParams{0, 0, 0xFF, 0x10});        // string
+    instrument(6, CephModel::Formant, 0x30, 0x60, 0, EnvelopeParams{0x10, 0, 0xFF, 0x20});   // voice
+    instrument(7, CephModel::Ring, 0x40, 0x20, 0, EnvelopeParams{0, 0x20, 0x00, 0x10});      // metallic hit
+
+    auto step = [](int n, int inst) {
+        PhraseStep p;
+        p.note = static_cast<std::uint8_t>(n);
+        p.instrument = static_cast<std::uint8_t>(inst);
+        return p;
+    };
+    // Each track's notes on steps 0-15 (-1: none).
+    const int notes[8][16] = {
+        {48, -1, -1, -1, -1, -1, -1, -1, 46, -1, -1, -1, -1, -1, -1, -1},
+        {36, -1, 36, -1, 43, -1, 36, -1, 41, -1, 36, -1, 39, -1, 34, -1},
+        {72, -1, 75, -1, 79, -1, -1, 77, -1, 75, -1, -1, 72, -1, -1, -1},
+        {-1, -1, -1, -1, 60, -1, -1, -1, -1, -1, -1, -1, 58, -1, -1, -1},
+        {84, -1, -1, -1, -1, -1, 79, -1, -1, -1, 84, -1, -1, -1, -1, -1},
+        {60, 67, 72, 67, 60, 67, 72, 75, 58, 65, 70, 65, 58, 65, 70, 74},
+        {-1, -1, 55, -1, -1, -1, -1, -1, -1, -1, 53, -1, -1, -1, -1, -1},
+        {-1, -1, -1, -1, 72, -1, -1, -1, -1, -1, -1, -1, 72, -1, 72, -1},
+    };
+    for (int t = 0; t < 8; ++t) {
+        for (int i = 0; i < 16; ++i) {
+            if (notes[t][i] >= 0) {
+                put(setPhraseStep(*s, t, i, step(notes[t][i], t)));
+            }
+        }
+        put(setChainStep(*s, t, 0, ChainStep{static_cast<std::uint8_t>(t), 0}));
+        put(setSongCell(*s, 0, t, static_cast<std::uint8_t>(t)));
+    }
+    put(setTempo(*s, 130));
     return s;
 }
 

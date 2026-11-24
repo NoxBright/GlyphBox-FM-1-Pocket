@@ -102,6 +102,15 @@ add_test(NAME golden_audio_chip
 set_tests_properties(golden_audio_chip_fixture PROPERTIES FIXTURES_SETUP chip_trk)
 set_tests_properties(golden_audio_chip_render PROPERTIES FIXTURES_REQUIRED chip_trk FIXTURES_SETUP chip_wav)
 set_tests_properties(golden_audio_chip PROPERTIES FIXTURES_REQUIRED chip_wav)
+# The CEPH fixture (decision 0052): one track per model, two with MOD.
+add_test(NAME golden_audio_ceph_fixture COMMAND tracker_golden_audio --write-ceph-demo ${TRACKER_AUDIO_OUT}/ceph_demo.trk)
+add_test(NAME golden_audio_ceph_render
+         COMMAND tracker_render ${TRACKER_AUDIO_OUT}/ceph_demo.trk ${TRACKER_AUDIO_OUT}/ceph_demo.wav --seconds 3)
+add_test(NAME golden_audio_ceph
+         COMMAND tracker_golden_audio --compare ${CMAKE_CURRENT_SOURCE_DIR}/audio/ceph_demo.wav ${TRACKER_AUDIO_OUT}/ceph_demo.wav)
+set_tests_properties(golden_audio_ceph_fixture PROPERTIES FIXTURES_SETUP ceph_trk)
+set_tests_properties(golden_audio_ceph_render PROPERTIES FIXTURES_REQUIRED ceph_trk FIXTURES_SETUP ceph_wav)
+set_tests_properties(golden_audio_ceph PROPERTIES FIXTURES_REQUIRED ceph_wav)
 # The M3.3 fixture: every v1 effect on the chip song, the bass filter swept by the FX column.
 add_test(NAME golden_audio_rack_fixture COMMAND tracker_golden_audio --write-rack-demo ${TRACKER_AUDIO_OUT}/rack_demo.trk)
 add_test(NAME golden_audio_rack_render

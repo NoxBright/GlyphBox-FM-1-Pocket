@@ -306,3 +306,51 @@ TEST_CASE("ceph: FOLD, FM2 and SYNC stay band-limited on high notes")
     fm.color = 0x80;
     CHECK(inharmonicDb(renderLeft(fm, 48, 12000), 6000, noteHzOf(48), 48000) < -40.0);
 }
+
+TEST_CASE("ceph: every pitched model plays the note, FINE and pitch commands move it")
+{
+    // RING multiplies two oscillators, so it has no one pitch; CHORD is checked with OCT
+    // (its lowest note an octave below the played one), the others at the played note.
+    struct Case {
+        CephModel model;
+        std::uint8_t timbre;
+        int octaveShift;
+    };
+    const Case cases[] = {
+        {CephModel::Fold, 0x80, 0},  {CephModel::Sync, 0x80, 0},    {CephModel::Super, 0x00, 0},
+        {CephModel::Fm2, 0x80, 0},   {CephModel::Formant, 0x80, 0}, {CephModel::Pluck, 0xC0, 0},
+        {CephModel::Chord, 0xFF, -1}, // 0xFF: OCT, the last voicing
+    };
+    for (const Case& c : cases) {
+        for (int note : {48, 60, 72}) {
+            CephParams p;
+            p.model = c.model;
+            p.timbre = c.timbre;
+            p.color = 0x40;
+            const double expect = noteHzOf(note + 12 * c.octaveShift);
+            const auto x = renderLeft(p, note, 12000);
+            const double cents = 1200.0 * std::log2(measuredHz(x, 2000, expect, 48000) / expect);
+            INFO(cephModelName(c.model), " note ", note, ": ", cents, " cents");
+            CHECK(std::fabs(cents) < 8.0);
+        }
+    }
+
+    // FINE 40 is half a semitone up; a pitch command (+12) is an octave.
+    CephParams p;
+    p.model = CephModel::Fold;
+    p.fineTune = 64;
+    const double up = 1200.0 * std::log2(measuredHz(renderLeft(p, 60, 12000), 2000, noteHzOf(60), 48000) / noteHzOf(60));
+    CHECK(std::fabs(up - 50.0) < 6.0);
+    p.fineTune = 0;
+    CephVoice v;
+    v.start(p, EnvelopeParams{}, 60, 1.0f, 48000);
+    v.setPitch(12.0);
+    std::vector<float> s(12000 * 2, 0.0f);
+    v.render(s.data(), 12000);
+    std::vector<float> l(12000);
+    for (int i = 0; i < 12000; ++i) {
+        l[static_cast<std::size_t>(i)] = s[static_cast<std::size_t>(2 * i)];
+    }
+    const double octave = 1200.0 * std::log2(measuredHz(l, 2000, noteHzOf(72), 48000) / noteHzOf(72));
+    CHECK(std::fabs(octave) < 6.0);
+}
