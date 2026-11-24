@@ -167,6 +167,7 @@ WindowEvents Window::pollEvents()
                 const bool altEnter = e.key.key == SDLK_RETURN && (e.key.mod & SDL_KMOD_ALT) != 0;
                 if (e.key.key == SDLK_F11 || altEnter) {
                     setFullscreen(!isFullscreen());
+                    out.fullscreenToggled = true;
                 } else if (e.key.key == SDLK_F12) {
                     out.screenshotRequested = true;
                 }

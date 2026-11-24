@@ -123,11 +123,16 @@ struct Input::Impl {
     // or kPadPress for a gamepad button.
     static constexpr int kPadPress = -1;
     std::atomic<int> lastKey{SDL_SCANCODE_UNKNOWN};
+    ShortcutKey shortcut; // Return after Alt+Enter, until let go
 
     static bool SDLCALL onEvent(void* userdata, SDL_Event* e)
     {
         auto* self = static_cast<Impl*>(userdata);
         PadBits bit = 0;
+        if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat && e->key.key == SDLK_RETURN && (e->key.mod & SDL_KMOD_ALT) != 0) {
+            self->shortcut.pressed(static_cast<int>(e->key.scancode)); // Alt+Enter is the window's, not START
+            return true;
+        }
         if (e->type == SDL_EVENT_KEY_DOWN && !e->key.repeat) {
             self->lastKey.store(static_cast<int>(e->key.scancode), std::memory_order_relaxed);
             for (const ResolvedKey& k : self->keys) {
@@ -246,7 +251,8 @@ PadBits Input::poll()
     int numKeys = 0;
     const bool* keyboard = SDL_GetKeyboardState(&numKeys);
     for (const ResolvedKey& k : impl_->keys) {
-        if (static_cast<int>(k.scancode) < numKeys && keyboard[k.scancode]) {
+        const bool down = static_cast<int>(k.scancode) < numKeys && keyboard[k.scancode];
+        if (!impl_->shortcut.swallows(static_cast<int>(k.scancode), down) && down) {
             bits |= k.bit;
         }
     }

@@ -26,8 +26,9 @@ std::vector<std::string> audioOutputNames();
 using RenderFn = void (*)(void* user, float* out, int frames);
 
 struct AudioStats {
-    int sampleRate = 0;
-    int deviceBufferFrames = 0;   // what the device actually uses
+    int sampleRate = 0;           // the rate we render at (SDL converts to the device's)
+    int deviceSampleRate = 0;     // the device's own rate
+    int deviceBufferFrames = 0;   // what the device actually uses, at deviceSampleRate
     std::uint64_t callbacks = 0;
     std::uint64_t framesRendered = 0;
     std::uint32_t xruns = 0;      // estimated dropouts, see below

@@ -522,8 +522,8 @@ int main(int argc, char** argv)
         audio = platform::AudioDevice::create(config, &renderAudio, &audioUser, why);
         if (audio) {
             const auto s = audio->stats();
-            std::printf("  audio: %s, %d Hz, device buffer %d frames\n", s.deviceName.c_str(), s.sampleRate,
-                        s.deviceBufferFrames);
+            std::printf("  audio: %s, %d Hz, device %d Hz, buffer %d frames\n", s.deviceName.c_str(), s.sampleRate,
+                        s.deviceSampleRate, s.deviceBufferFrames);
         } else {
             std::printf("  audio unavailable (%s): continuing silently\n", why.c_str());
         }
@@ -557,7 +557,7 @@ int main(int argc, char** argv)
             use.open = true;
             use.device = s.deviceName;
             use.bufferFrames = s.deviceBufferFrames;
-            use.sampleRate = s.sampleRate;
+            use.sampleRate = s.deviceSampleRate; // the buffer's frames are at the device's rate
         }
         return use;
     };
@@ -622,6 +622,9 @@ int main(int argc, char** argv)
         const platform::WindowEvents events = window->pollEvents();
         if (events.quitRequested) {
             break;
+        }
+        if (events.fullscreenToggled) {
+            appSettings.followWindow(window->isFullscreen());
         }
         if (replaying && static_cast<std::uint32_t>(frames) >= replay.length() && opts.maxFrames < 0) {
             break;

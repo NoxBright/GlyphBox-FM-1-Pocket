@@ -13,23 +13,37 @@ namespace fs = std::filesystem;
 
 namespace {
 
+// Key names separated by commas: "Z, Return". The Comma key's own name is ",", so a
+// comma where a name should start, with nothing but spaces before the next comma or
+// the end, is the key itself: "," and "Z, ," both bind Comma.
 std::vector<std::string> splitKeys(const std::string& list)
 {
     std::vector<std::string> out;
-    std::size_t start = 0;
-    while (start <= list.size()) {
-        std::size_t comma = list.find(',', start);
-        if (comma == std::string::npos) {
-            comma = list.size();
-        }
-        std::string name = list.substr(start, comma - start);
+    std::string name;
+    auto finish = [&] {
         name.erase(0, name.find_first_not_of(' '));
         name.erase(name.find_last_not_of(' ') + 1);
         if (!name.empty()) {
             out.push_back(name);
         }
-        start = comma + 1;
+        name.clear();
+    };
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        if (list[i] != ',') {
+            name += list[i];
+            continue;
+        }
+        const bool nameStarted = name.find_first_not_of(' ') != std::string::npos;
+        const std::size_t next = list.find_first_not_of(' ', i + 1);
+        if (!nameStarted && (next == std::string::npos || list[next] == ',')) {
+            name = ","; // the Comma key
+            if (next != std::string::npos) {
+                i = next; // its separator
+            }
+        }
+        finish();
     }
+    finish();
     return out;
 }
 
@@ -114,14 +128,19 @@ const AppSettings::DeviceLists& AppSettings::lists() const
     return lists_;
 }
 
+std::int64_t outputLatencyNs(const ui::AudioInUse& use, int engineRate, int offsetMs) noexcept
+{
+    const int rate = use.sampleRate > 0 ? use.sampleRate : engineRate;
+    const double buffer = use.open && rate > 0 ? static_cast<double>(use.bufferFrames) * 1.0e9 / rate : 0.0;
+    return static_cast<std::int64_t>(buffer + offsetMs * 1.0e6);
+}
+
 void AppSettings::updateLatency()
 {
     if (hooks_.midi == nullptr) {
         return;
     }
-    const ui::AudioInUse use = audioInUse();
-    const double ns = static_cast<double>(use.open ? use.bufferFrames : 0) * 1.0e9 / hooks_.sampleRate + session_.midiOffsetMs * 1.0e6;
-    hooks_.midi->setLatencyNs(static_cast<std::int64_t>(ns));
+    hooks_.midi->setLatencyNs(outputLatencyNs(audioInUse(), hooks_.sampleRate, session_.midiOffsetMs));
 }
 
 bool AppSettings::openMidiOut(const ui::Settings& s, std::string& message)

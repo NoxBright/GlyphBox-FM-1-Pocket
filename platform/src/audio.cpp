@@ -36,6 +36,7 @@ struct AudioDevice::Impl {
     void* user = nullptr;
     int sampleRate = 0;
     int deviceBufferFrames = 0;
+    int deviceSampleRate = 0;
     std::string deviceName;
 
     // Audio-thread state.
@@ -149,6 +150,7 @@ std::unique_ptr<AudioDevice> AudioDevice::create(const AudioConfig& config, Rend
     int deviceFrames = 0;
     if (SDL_GetAudioDeviceFormat(device, &deviceSpec, &deviceFrames)) {
         impl->deviceBufferFrames = deviceFrames;
+        impl->deviceSampleRate = deviceSpec.freq; // deviceFrames are at this rate, not ours
     }
     const char* name = SDL_GetAudioDeviceName(device);
     impl->deviceName = name ? name : "default";
@@ -188,6 +190,7 @@ AudioStats AudioDevice::stats() const
     AudioStats s;
     s.sampleRate = impl_->sampleRate;
     s.deviceBufferFrames = impl_->deviceBufferFrames;
+    s.deviceSampleRate = impl_->deviceSampleRate > 0 ? impl_->deviceSampleRate : impl_->sampleRate;
     s.callbacks = impl_->callbacks.load(std::memory_order_relaxed);
     s.framesRendered = impl_->frames.load(std::memory_order_relaxed);
     s.xruns = impl_->xruns.load(std::memory_order_relaxed);

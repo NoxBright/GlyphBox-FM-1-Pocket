@@ -432,3 +432,78 @@ TEST_CASE("settings screen: the button that ends KEYS does nothing else on that 
     CHECK(host.s.keys[static_cast<std::size_t>(PadButton::R)] == "I"); // saved
     CHECK(s.field() == SettingsScreen::Keys);
 }
+
+namespace {
+
+std::vector<std::string> keysFor(const platform::InputConfig& c, PadButton b)
+{
+    std::vector<std::string> out;
+    for (const platform::KeyBinding& k : c.keys) {
+        if (k.button == b) {
+            out.push_back(k.scancodeName);
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("settings: a button bound to the Comma key keeps it, through the settings file too")
+{
+    Settings s;
+    s.keys[static_cast<std::size_t>(PadButton::A)] = ","; // what KEYS captures for the Comma key
+    s.keys[static_cast<std::size_t>(PadButton::B)] = "Z, ,";
+    s.keys[static_cast<std::size_t>(PadButton::L)] = ", , Q";
+    s.keys[static_cast<std::size_t>(PadButton::R)] = "Q,W";
+    const platform::InputConfig c = app::inputConfigFor(s);
+    CHECK(keysFor(c, PadButton::A) == std::vector<std::string>{","});
+    CHECK(keysFor(c, PadButton::B) == std::vector<std::string>{"Z", ","});
+    CHECK(keysFor(c, PadButton::L) == std::vector<std::string>{",", "Q"});
+    CHECK(keysFor(c, PadButton::R) == std::vector<std::string>{"Q", "W"});
+
+    std::vector<std::string> warnings;
+    const Settings back = parseSettings(formatSettings(s), warnings);
+    CHECK(warnings.empty());
+    CHECK(keysFor(app::inputConfigFor(back), PadButton::A) == std::vector<std::string>{","});
+}
+
+TEST_CASE("settings: MIDI latency counts the device's buffer at the device's own rate")
+{
+    ui::AudioInUse use;
+    use.open = true;
+    use.bufferFrames = 441;
+    use.sampleRate = 44100; // hardware at 44.1 kHz; we render at 48 kHz
+    CHECK(app::outputLatencyNs(use, 48000, 0) == 10'000'000); // 10 ms, not 9.19
+    CHECK(app::outputLatencyNs(use, 48000, 5) == 15'000'000);
+    use.sampleRate = 0; // unknown: the engine's rate
+    CHECK(app::outputLatencyNs(use, 48000, 0) == 9'187'500);
+    use.open = false;
+    CHECK(app::outputLatencyNs(use, 48000, 3) == 3'000'000);
+}
+
+TEST_CASE("settings: F11 or Alt+Enter shows on DISPLAY for this run, without saving it")
+{
+    TempDir dir;
+    app::AppSettings settings(dir.path / "settings.txt", {}, {}, {});
+    REQUIRE_FALSE(settings.settings().fullscreen);
+    settings.followWindow(true);
+    CHECK(settings.settings().fullscreen);
+    CHECK_FALSE(settings.fileSettings().fullscreen);
+    CHECK_FALSE(fs::exists(dir.path / "settings.txt"));
+    settings.followWindow(false);
+    CHECK_FALSE(settings.settings().fullscreen);
+}
+
+TEST_CASE("input: Return in Alt+Enter is not START until it is let go")
+{
+    constexpr int kReturn = 40; // any scancode will do
+    constexpr int kSpace = 44;
+    platform::ShortcutKey s;
+    CHECK_FALSE(s.swallows(kReturn, true)); // no shortcut: Return is START
+    s.pressed(kReturn);
+    CHECK(s.swallows(kReturn, true)); // held after Alt+Enter: not START
+    CHECK_FALSE(s.swallows(kSpace, true)); // other keys work
+    CHECK(s.swallows(kReturn, true));      // still held, even with Alt let go
+    CHECK_FALSE(s.swallows(kReturn, false)); // let go
+    CHECK_FALSE(s.swallows(kReturn, true));  // the next press is START again
+}

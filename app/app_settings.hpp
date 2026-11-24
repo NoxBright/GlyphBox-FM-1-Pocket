@@ -19,6 +19,7 @@
 #include "tracker/ui/palette.hpp"
 #include "tracker/ui/shell/settings.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -32,6 +33,11 @@ bool saveSettingsFile(const std::filesystem::path& file, const ui::Settings& s, 
 
 // The keyboard bindings, face layout and stick option as the input layer takes them.
 platform::InputConfig inputConfigFor(const ui::Settings& s);
+
+// From an audio callback to its first frame being heard: the device's buffer, at the
+// device's own rate (`use.sampleRate`; the engine's `engineRate` if unknown), plus the
+// MIDI offset. MIDI out is sent this much later, so it lines up with the sound.
+std::int64_t outputLatencyNs(const ui::AudioInUse& use, int engineRate, int offsetMs) noexcept;
 
 // Where exports go for these settings (decision 0049). `appExports` is the APP FOLDER
 // choice (exports/ in the app's data folder) and the fallback when a user folder is
@@ -65,6 +71,9 @@ public:
     const ui::Settings& settings() const override { return session_; }
     const ui::Settings& fileSettings() const noexcept { return file_; }
     ui::StoreResult apply(const ui::Settings& next) override;
+    // F11 or Alt+Enter toggled the window: DISPLAY shows what the window is, for this
+    // run (the file keeps what was chosen on the Settings screen).
+    void followWindow(bool fullscreen) noexcept { session_.fullscreen = fullscreen; }
 
     void refreshDevices() override;
     // Asked for only when the Settings screen shows them: listing MIDI ports starts the system's

@@ -6,6 +6,7 @@
 
 #include "tracker/common/pad.hpp"
 
+#include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
@@ -46,6 +47,29 @@ bool eastIsA(FaceLayout layout, bool eastLabelledA) noexcept;
 // Nintendo: X on top, Y on the left). Y doubles as START and X as SELECT,
 // so either the face buttons or Start/Back reach those commands. Pure, for testing.
 bool northIsY(FaceLayout layout, bool northLabelledY) noexcept;
+
+// The key that completed a window shortcut (Return in Alt+Enter: fullscreen) is not
+// a pad button until it is let go, or the same press would also act (Return is
+// START). Scancodes as plain ints, 0 for none. Pure, for testing; thread-safe.
+class ShortcutKey {
+public:
+    void pressed(int scancode) noexcept { key_.store(scancode, std::memory_order_relaxed); }
+    // True if `scancode` is the shortcut's key and still held (`down`). Seeing it let
+    // go ends the shortcut, so the key works again from its next press.
+    bool swallows(int scancode, bool down) noexcept
+    {
+        if (scancode == 0 || key_.load(std::memory_order_relaxed) != scancode) {
+            return false;
+        }
+        if (!down) {
+            key_.store(0, std::memory_order_relaxed);
+        }
+        return down;
+    }
+
+private:
+    std::atomic<int> key_{0};
+};
 
 class Input {
 public:

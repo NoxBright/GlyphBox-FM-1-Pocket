@@ -73,7 +73,7 @@ struct AudioInUse {
     bool open = false;
     std::string device;
     int bufferFrames = 0;
-    int sampleRate = 0;
+    int sampleRate = 0; // the device's own rate, which bufferFrames are counted at
 };
 
 // The app's side, as the Settings screen sees it. Tests use a fake.

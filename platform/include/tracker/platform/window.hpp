@@ -25,6 +25,7 @@ struct WindowConfig {
 struct WindowEvents {
     bool quitRequested = false;
     bool screenshotRequested = false; // F12
+    bool fullscreenToggled = false;   // F11 or Alt+Enter
 };
 
 class Window {
