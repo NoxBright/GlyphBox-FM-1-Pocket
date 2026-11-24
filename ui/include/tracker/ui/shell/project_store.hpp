@@ -48,6 +48,8 @@ public:
     virtual StoreResult newProject() = 0;
 
     virtual bool exists(int slot) const = 0;
+    // The name of the project saved in a slot ("" for none, or no name).
+    virtual std::string savedName(int /*slot*/) const { return {}; }
     // Edits since the last save, load or new.
     virtual bool modified() const = 0;
     // The slot the open project was loaded from or saved to; -1 if none yet.

@@ -4,7 +4,8 @@
 // Chain, SELECT+Down back.
 //   TEMPO      20-999 BPM   A + Left/Right: 1, A + Up/Down: 10
 //   TRANSPOSE  semitones, every track   A + Left/Right: 1, A + Up/Down: an octave
-//   SLOT       project slot 00-99 for SAVE and LOAD (until the file browser, M2.7)
+//   NAME       the project's name: A opens the letter grid (decision 0050), B + A clears it
+//   SLOT       project slot 00-99 for SAVE and LOAD, with the name saved in it
 //   SAVE / LOAD / NEW   press A. An action that would lose work asks for a
 //              second press of A: SAVE over another project's slot, LOAD or NEW
 //              with unsaved changes. Any other action cancels the question.
@@ -16,6 +17,7 @@
 //              (asking again if the open project has unsaved changes); B + A
 //              twice throws it away. The app starts here when there is some.
 
+#include "tracker/ui/name_editor.hpp"
 #include "tracker/ui/shell/screen.hpp"
 
 #include <string>
@@ -24,12 +26,13 @@ namespace tracker::ui {
 
 class ProjectScreen : public Screen {
 public:
-    enum Field : int { Tempo = 0, Transpose, Slot, Save, Load, New, Export, Demo, Recover, FieldCount };
+    enum Field : int { Tempo = 0, Transpose, Name, Slot, Save, Load, New, Export, Demo, Recover, FieldCount };
     static constexpr int kDiscard = 100; // pending_: B + A on RECOVER waits for a second B + A
 
     void handle(const Action& action, ScreenContext& ctx) override;
     void draw(Framebuffer& fb, const ScreenContext& ctx) const override;
     void play(ScreenContext& ctx) override { ctx.transport.playSong(0); }
+    void leave() override { names_.close(); } // leaving cancels a name being typed
 
     int field() const noexcept { return field_; }
     int slot() const noexcept { return slot_; }
@@ -38,6 +41,8 @@ public:
     const std::string& message() const noexcept { return message_; }
     // Puts the cursor on RECOVER (the app does this at start when there is unsaved work).
     void focusRecovery() noexcept { field_ = Recover; }
+    // The letter grid, open while a name is being typed.
+    const NameEditor& names() const noexcept { return names_; }
 
 private:
     void run(int action, ScreenContext& ctx);
@@ -47,6 +52,7 @@ private:
     int slot_ = 0;
     int pending_ = -1;
     int demo_ = 0; // the demo song DEMO opens (M5.3)
+    NameEditor names_;
     std::string message_;
     bool messageOk_ = true;
 };

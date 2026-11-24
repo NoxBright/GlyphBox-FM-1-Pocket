@@ -113,6 +113,7 @@ App settings, not the project's: they are kept in `settings.txt` in the app's fo
 
 ### Instrument
 **TYPE** (A+Left/Right) is NONE, SAMPLE, PULSE, WAVE, NOISE or MIDI. A on `NONE` makes a Sample instrument. Each type keeps its own settings, so switching back and forth loses nothing.
+**NAME** (every type, up to 12 characters): A opens the letter grid (see *Typing a name* below); B+A clears it.
 - **Sample:** SAMPLE slot, VOLUME, ROOT, FINE, START, END, LOOP, LOOP ST, INTERP, with a waveform of the sample (reverse, normalise and slices are on the Sample screen). INTERP picks how the sample is pitched: CUBIC (the default, light, a little grit on high notes) or SINC (the cleanest: no aliasing when played high, fewer artefacts when played low). The waveform marks start (green), end (red) and loop start (amber).
 - **Pulse:** VOLUME, DUTY (`40` = 25 %, `80` = 50 %, `C0` = 75 %), SWEEP (a pitch glide from the start of each note), FINE and CRUSH.
 - **Wave:** VOLUME, WAVE (sine, triangle, saw, square, pulse 25, pulse 12, organ or hollow, or DRAWN 0–F from the Wave screen), MORPH, FINE and CRUSH. MORPH (drawn waves only) blends from the wave's first frame to its last over a time: `00` stays on the first frame, `FF` takes 10 s.
@@ -152,7 +153,8 @@ Draws the 16 waves a Wave instrument can play as DRAWN 0–F. A wave has up to 1
 
 ### Project (above Chain)
 - **TEMPO:** 20–999 BPM. **TRANSPOSE:** semitones, for every track.
-- **SLOT 00–99** with **SAVE**, **LOAD** and **NEW**. A second press of A is asked for when work would be lost: saving over another project, or loading or starting new with unsaved changes. `UNSAVED` shows in the title row.
+- **NAME:** the project's name, up to 16 characters. A opens the letter grid (see *Typing a name* below); B+A clears it. The name is saved with the project.
+- **SLOT 00–99** with **SAVE**, **LOAD** and **NEW**. Beside the slot number: `OPEN` (the slot you are working in), `SAVED` or `EMPTY`, then the name of the project saved there, so you can tell your slots apart without loading them. A second press of A is asked for when work would be lost: saving over another project, or loading or starting new with unsaved changes. `UNSAVED` shows in the title row.
 - **SYNC** shows the MIDI clock: INTERNAL, CLOCK OUT (the tracker is the master: other gear follows it while the song plays), or CLOCK IN with the tempo it hears (the tracker follows: the master's Start plays the song from the top, its Stop stops it, and its tempo replaces the song's). The MIDI ports are chosen on the Settings screen.
 - **EXPORT:** A renders the song once from row 00, plus the echoes and reverb that ring on after it, faster than real time, in the background; you can keep working. The line shows `EXPORTING` and the time written so far; A again stops it. The files go where the Settings screen's EXPORT WHERE says, by default the `exports` folder beside the app: `exports/slot-NN`, or `exports/new` for a project not saved yet. The line names the folder (`EXPORTS/NEW`):
   - `mix.wav`: the song as you hear it.
@@ -350,10 +352,31 @@ Options override the Settings screen for that run only; they are never saved.
 
 ---
 
+## Typing a name
+
+A on a **NAME** field (Project and Instrument screens) opens a grid of letters over the screen. The name shows in its place with a caret `_` where the next letter goes.
+
+```
+A B C D E F G H I J
+K L M N O P Q R S T
+U V W X Y Z - . ! ?
+0 1 2 3 4 5 6 7 8 9
+SPACE   DEL   OK
+```
+
+- **D-pad** moves over the grid (it wraps round at the edges).
+- **A** types the letter under the cursor, or presses SPACE, DEL or OK. When the name is full, the bottom line says `FULL`.
+- **B** deletes the last letter.
+- **R** jumps to OK, **L** back to the letters.
+- **OK** keeps the name (spaces at the end are dropped). One undo (B+L) brings the old name back.
+- **B+A** cancels and leaves the name as it was. Leaving the screen also cancels.
+
+Projects are still saved to numbered slots: the name is a label shown beside the slot, not the folder's name.
+
 ## Not yet
 
 These are planned but not built yet:
 - resuming from the middle of the song when a master sends Continue (it starts from the top);
 - auditioning a file before importing it;
-- typing names;
+- typing names on the keyboard (the letter grid works with the keyboard's pad keys);
 - opening a backup from inside the app (copy it over `project.trk` for now).

@@ -67,10 +67,13 @@ struct Rig {
     }
     void move(Direction d, int times = 1) { act(ActionType::Move, d, times); }
     void value(Direction d, int times = 1) { act(ActionType::ValueChange, d, times); }
+    // Puts the Instrument screen's cursor on setting `f` (from TYPE, down).
     void field(int f)
     {
         act(ActionType::PageJump, Direction::Up);
-        move(Direction::Down, f);
+        for (int i = 0; i < InstrumentScreen::FieldCount && shell.instrumentScreen().field() != f; ++i) {
+            move(Direction::Down);
+        }
     }
 
     engine::SampleParams params(int inst) const { return readSampleParams(doc.song().instruments[static_cast<std::size_t>(inst)]); }
@@ -148,7 +151,9 @@ TEST_CASE("instrument: NONE becomes SAMPLE with A, and switching back keeps the 
     r.act(ActionType::NextItem, Direction::Up, 5); // instrument 05: NONE in a new project
     CHECK(r.shell.instrumentScreen().instrument() == 5);
     CHECK(r.doc.song().instruments[5].type == InstrumentType::None);
-    r.move(Direction::Down, 3); // only TYPE exists for NONE
+    r.move(Direction::Down, 3); // only TYPE and NAME exist for NONE
+    CHECK(r.shell.instrumentScreen().field() == InstrumentScreen::Name);
+    r.act(ActionType::PageJump, Direction::Up);
     CHECK(r.shell.instrumentScreen().field() == InstrumentScreen::Type);
     r.act(ActionType::Confirm);
     CHECK(r.doc.song().instruments[5].type == InstrumentType::Sample);
@@ -166,7 +171,7 @@ TEST_CASE("instrument: NONE becomes SAMPLE with A, and switching back keeps the 
     r.value(Direction::Right);
     CHECK(r.doc.song().instruments[5].type == InstrumentType::Pulse);
     CHECK(engine::readChipParams(r.doc.song().instruments[5]).shape == 0x80);
-    r.field(2); // TYPE, VOLUME, DUTY
+    r.field(InstrumentScreen::Shape); // DUTY
     CHECK(r.shell.instrumentScreen().field() == InstrumentScreen::Shape);
     r.value(Direction::Down); // duty 80 -> 70
     r.field(InstrumentScreen::Type);
@@ -206,7 +211,7 @@ TEST_CASE("instrument: after an undo changes the type, the cursor never edits a 
     r.value(Direction::Right, 4);                  // SAMPLE, PULSE, WAVE, NOISE
     r.value(Direction::Right);                     // MIDI
     REQUIRE(r.doc.song().instruments[5].type == InstrumentType::MidiOut);
-    r.field(2); // VELOCITY: its default is not 0, so writing it would show
+    r.field(InstrumentScreen::Velocity); // its default is not 0, so writing it would show
     REQUIRE(r.shell.instrumentScreen().field() == InstrumentScreen::Velocity);
 
     r.act(ActionType::Undo); // back to NOISE, with the cursor still on a MIDI setting

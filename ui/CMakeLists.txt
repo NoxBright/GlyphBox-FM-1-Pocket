@@ -6,6 +6,7 @@ add_library(tracker_ui STATIC
     src/fx_text.cpp
     src/framebuffer.cpp
     src/input/input_log.cpp
+    src/name_editor.cpp
     src/input/pad_grammar.cpp
     src/palette.cpp
     src/shell/settings.cpp

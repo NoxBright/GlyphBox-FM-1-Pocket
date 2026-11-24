@@ -274,6 +274,11 @@ std::vector<EditOp> setInstrumentName(const Song& s, int instrument, std::string
     return setText(s, at(kInstruments, instrument, sizeof(Instrument)) + offsetof(Instrument, name), kNameLength, name);
 }
 
+std::vector<EditOp> setProjectName(const Song& s, std::string_view name)
+{
+    return setText(s, kProject + offsetof(ProjectSettings, name), kProjectNameLength, name);
+}
+
 std::vector<EditOp> setSampleFile(const Song& s, int slot, std::string_view file)
 {
     if (!inRange(slot, kSampleSlots)) {

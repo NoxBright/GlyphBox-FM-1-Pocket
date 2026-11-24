@@ -58,6 +58,8 @@ public:
     ui::StoreResult newProject() override;
 
     bool exists(int slot) const override;
+    // Read from the slot's file, and read again only when the file changes.
+    std::string savedName(int slot) const override;
     // The song differs from the one last saved, loaded or started (undoing back to it is not a change),
     // or it is recovered work that has not been saved yet.
     bool modified() const override;
@@ -148,6 +150,12 @@ private:
     std::filesystem::path samplesFolder_;
     std::map<std::string, Cached> cache_;
     std::array<std::string, engine::model::kSampleSlots> synced_{}; // the name each library slot holds
+    struct SavedName {
+        std::filesystem::file_time_type time;
+        std::uintmax_t size = 0;
+        std::string name;
+    };
+    mutable std::map<int, SavedName> savedNames_; // savedName()'s cache, by slot
 
     // Autosave.
     std::filesystem::path autosaveDir_;      // this run's folder (created on first write)

@@ -14,6 +14,7 @@ add_executable(tracker_unit_tests
     unit/test_framebuffer.cpp
     unit/test_input_log.cpp
     unit/test_instrument_project_screens.cpp
+    unit/test_name_entry.cpp
     unit/test_layout.cpp
     unit/test_live.cpp
     unit/test_manual.cpp

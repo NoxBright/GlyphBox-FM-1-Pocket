@@ -29,6 +29,7 @@
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <cstdio>
@@ -72,11 +73,14 @@ constexpr Case kCases[] = {
     {"instrument_bass", Start::Instrument, "instrument_bass.log"},
     {"instrument_pulse", Start::Instrument, "instrument_pulse.log"},
     {"instrument_midi", Start::Instrument, "instrument_midi.log"},
+    {"instrument_name", Start::Instrument, "instrument_name.log"},
     {"sample_slices", Start::Instrument, "sample_slices.log"},
     {"wave_draw", Start::Instrument, "wave_draw.log"},
     {"project_edit", Start::Project, "project_edit.log"},
     {"project_save", Start::Project, "project_save.log"},
     {"project_export", Start::Project, "project_export.log"},
+    {"project_name", Start::Project, "project_name.log"},
+    {"project_named_save", Start::Project, "project_named_save.log"},
     {"table_edit", Start::Table, "table_edit.log"},
     {"groove_swing", Start::Groove, "groove_swing.log"},
 };
@@ -93,6 +97,7 @@ struct MemoryStore : ProjectStore {
     const engine::Document& doc;
     std::uint64_t clean = 0;
     bool slots[kSlotCount] = {};
+    std::string names[kSlotCount];
     int open = -1;
     explicit MemoryStore(const engine::Document& d) : doc(d), clean(d.editsMade()) {}
     StoreResult save(int slot) override
@@ -100,6 +105,8 @@ struct MemoryStore : ProjectStore {
         slots[slot] = true;
         open = slot;
         clean = doc.editsMade();
+        const auto& name = doc.song().project.name;
+        names[slot].assign(name.begin(), std::find(name.begin(), name.end(), '\0'));
         char text[24];
         std::snprintf(text, sizeof(text), "SAVED TO SLOT %02d", slot);
         return {true, text};
@@ -125,6 +132,7 @@ struct MemoryStore : ProjectStore {
     ExportStatus exportStatus() const override { return {exporting, 42.0, {}, true}; }
     std::string exportFolder() const override { return "EXPORTS/NEW"; }
     bool exists(int slot) const override { return slots[slot]; }
+    std::string savedName(int slot) const override { return names[slot]; }
     bool modified() const override { return doc.editsMade() != clean; }
     int currentSlot() const override { return open; }
 };

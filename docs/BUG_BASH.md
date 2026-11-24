@@ -21,7 +21,7 @@ The last M5 task, and it needs a person: every line of PLAN.md §2.2 tried on **
 | ☐ | ☐ | Send busses; master EQ + limiter | Send a track to the delay and the reverb; drive the limiter; automate the master from the FX column. |
 | ☐ | ☐ | Screens | Visit every screen: Project, Song, Chain, Phrase, Instrument, Sample, Wave, Table, Groove, Rack, Mixer, Settings, File, History. Nothing is unreachable with the controller. |
 | ☐ | ☐ | Selection, copy/paste, undo/redo | Select, copy and paste blocks on Song, Chain, Phrase and Table; undo and redo them; check the History screen. |
-| ☐ | ☐ | Save/load, autosave, backups | Save to a slot, quit, start again, load it; save twice and find `backups/`; force‑quit with unsaved edits and RECOVER them. |
+| ☐ | ☐ | Save/load, autosave, backups | Name the project (NAME, A, type with the grid, R, A), save to a slot and see the name beside it; quit, start again, load it; save twice and find `backups/`; force‑quit with unsaved edits and RECOVER them. |
 | ☐ | ☐ | WAV export: mix and stems | Export at 32, 24 and 16 bits, with and without stems; open the files in an audio editor; the mix sounds like playback. |
 | ☐ | ☐ | MIDI clock in/out | 10 minutes as master and 10 minutes as slave with a DAW, without drifting (also the open M4 exit criterion). |
 | ☐ | ☐ | Live mode | Queue chains per track; press START twice for the next phrase; B+START queues a row; SELECT+START stops all. |

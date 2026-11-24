@@ -532,3 +532,24 @@ TEST_CASE("saving copies imported samples into the project; a fresh session load
     REQUIRE(session.save(5).ok);
     CHECK(fs::is_regular_file(session.folder(5) / "samples" / "pad.wav"));
 }
+
+TEST_CASE("a slot's saved name: read from its file, and read again when the file changes")
+{
+    SessionRig r;
+    CHECK(r.session.savedName(4).empty()); // nothing saved there
+    REQUIRE(r.doc.edit(setProjectName(r.doc.song(), "FIRST TAKE")));
+    REQUIRE(r.session.save(4).ok);
+    CHECK(r.session.savedName(4) == "FIRST TAKE");
+    CHECK(r.session.savedName(5).empty());
+
+    REQUIRE(r.doc.edit(setProjectName(r.doc.song(), "TAKE 2")));
+    CHECK(r.session.savedName(4) == "FIRST TAKE"); // the file's name, not the open song's
+    REQUIRE(r.session.save(4).ok);
+    CHECK(r.session.savedName(4) == "TAKE 2");
+
+    REQUIRE(r.doc.edit(setProjectName(r.doc.song(), "")));
+    REQUIRE(r.session.save(4).ok);
+    CHECK(r.session.savedName(4).empty());
+    CHECK(r.session.savedName(-1).empty());
+    CHECK(r.session.savedName(100).empty());
+}

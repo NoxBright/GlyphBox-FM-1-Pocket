@@ -84,6 +84,7 @@ EditOp setInstrumentParams(const Song& s, int instrument, int param, std::span<c
 std::vector<EditOp> setInstrument(const Song& s, int instrument, const Instrument& value);
 
 std::vector<EditOp> setInstrumentName(const Song& s, int instrument, std::string_view name);
+std::vector<EditOp> setProjectName(const Song& s, std::string_view name);
 std::vector<EditOp> setSampleFile(const Song& s, int slot, std::string_view file);
 
 // --- What an op touched ----------------------------------------------------------

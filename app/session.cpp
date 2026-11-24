@@ -305,6 +305,32 @@ bool ProjectSession::exists(int slot) const
     return validSlot(slot) && fs::is_regular_file(file(slot), ec);
 }
 
+std::string ProjectSession::savedName(int slot) const
+{
+    std::error_code ec;
+    const fs::path f = file(slot);
+    if (!validSlot(slot) || !fs::is_regular_file(f, ec)) {
+        return {};
+    }
+    const auto time = fs::last_write_time(f, ec);
+    const std::uintmax_t size = fs::file_size(f, ec);
+    if (const auto it = savedNames_.find(slot); it != savedNames_.end() && it->second.time == time && it->second.size == size) {
+        return it->second.name;
+    }
+    SavedName entry{time, size, {}};
+    std::vector<std::uint8_t> bytes;
+    std::string error;
+    if (platform::readFile(f, bytes, error)) {
+        const engine::io::DecodeResult r = engine::io::decodeProject(bytes);
+        if (r.song) {
+            const auto& raw = r.song->project.name;
+            entry.name.assign(raw.begin(), std::find(raw.begin(), raw.end(), '\0'));
+        }
+    }
+    savedNames_[slot] = entry;
+    return entry.name;
+}
+
 ui::StoreResult ProjectSession::save(int slot)
 {
     if (!validSlot(slot)) {

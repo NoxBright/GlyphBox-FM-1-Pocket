@@ -44,23 +44,23 @@ constexpr int kWaveRows = 8;
 
 // Screen row of each field (the Sample layout; chips move VOLUME up a row).
 constexpr int kFieldRow[InstrumentScreen::FieldCount] = {2, 5, 6, 7, 8, 10, 11, 12, 13, 6, 7, 10, 5, 6, 7, 8, 14, 7,
-                                                         5, 6, 7, 8, 10, 11, 10, 9};
+                                                         5, 6, 7, 8, 10, 11, 10, 9, 3};
 constexpr std::string_view kFieldLabel[InstrumentScreen::FieldCount] = {
     "TYPE",  "SAMPLE", "VOLUME", "ROOT", "FINE",  "START", "END", "LOOP",
     "LOOP ST", "SHAPE", "SWEEP", "CRUSH", "ATT", "DEC", "SUS", "REL", "INTERP", "MORPH",
-    "CHANNEL", "VEL", "PROGRAM", "BEND", "CC", "VOL CC", "TABLE", "RPT"};
+    "CHANNEL", "VEL", "PROGRAM", "BEND", "CC", "VOL CC", "TABLE", "RPT", "NAME"};
 
-constexpr int kNoneFields[] = {F::Type};
-constexpr int kSampleFields[] = {F::Type,      F::Sample, F::Volume, F::Root,    F::Fine,    F::Start,   F::End,    F::Loop,
+constexpr int kNoneFields[] = {F::Type, F::Name};
+constexpr int kSampleFields[] = {F::Type,      F::Name, F::Sample, F::Volume, F::Root,    F::Fine,    F::Start,   F::End,    F::Loop,
                                  F::LoopStart, F::Interp, F::Attack, F::Decay,   F::Sustain, F::Release, F::Repeat, F::Table};
-constexpr int kPulseFields[] = {F::Type,   F::Volume, F::Shape,   F::Sweep,   F::Fine,   F::Crush,
+constexpr int kPulseFields[] = {F::Type,   F::Name, F::Volume, F::Shape,   F::Sweep,   F::Fine,   F::Crush,
                                 F::Attack, F::Decay,  F::Sustain, F::Release, F::Repeat, F::Table};
-constexpr int kWaveFields[] = {F::Type,   F::Volume, F::Shape,   F::Morph,   F::Fine,   F::Crush,
+constexpr int kWaveFields[] = {F::Type,   F::Name, F::Volume, F::Shape,   F::Morph,   F::Fine,   F::Crush,
                                F::Attack, F::Decay,  F::Sustain, F::Release, F::Repeat, F::Table};
-constexpr int kNoiseFields[] = {F::Type,   F::Volume, F::Shape,   F::Fine,   F::Crush,
+constexpr int kNoiseFields[] = {F::Type,   F::Name, F::Volume, F::Shape,   F::Fine,   F::Crush,
                                 F::Attack, F::Decay,  F::Sustain, F::Release, F::Repeat, F::Table};
 
-constexpr int kMidiFields[] = {F::Type, F::Channel, F::Velocity, F::Program, F::Bend, F::Cc, F::VolumeCc, F::Table};
+constexpr int kMidiFields[] = {F::Type, F::Name, F::Channel, F::Velocity, F::Program, F::Bend, F::Cc, F::VolumeCc, F::Table};
 
 constexpr std::array<InstrumentType, 6> kTypeOrder = {InstrumentType::None,  InstrumentType::Sample,
                                                       InstrumentType::Pulse, InstrumentType::Wave,
@@ -377,6 +377,12 @@ void InstrumentScreen::reset(ScreenContext& ctx)
 
 void InstrumentScreen::handle(const Action& a, ScreenContext& ctx)
 {
+    if (names_.isOpen()) {
+        if (names_.handle(a) == NameEditor::Result::Done) {
+            ctx.doc.edit(setInstrumentName(ctx.doc.song(), instrument_, names_.text()));
+        }
+        return;
+    }
     const InstrumentType type = current(ctx, instrument_).type;
     // Another instrument (open, L/R), an undo or a load can change the type under
     // the cursor: never act on a setting this type does not have.
@@ -421,7 +427,9 @@ void InstrumentScreen::handle(const Action& a, ScreenContext& ctx)
     case ActionType::PrevItem: instrument_ = std::max(0, instrument_ - 1); break;
     case ActionType::NextItem: instrument_ = std::min(kInstrumentCount - 1, instrument_ + 1); break;
     case ActionType::Confirm:
-        if (field_ == Type && type == InstrumentType::None) {
+        if (field_ == F::Name) {
+            names_.open(fixedText(current(ctx, instrument_).name), static_cast<int>(kNameLength));
+        } else if (field_ == Type && type == InstrumentType::None) {
             changeType(ctx, 1); // A on TYPE NONE: make it a Sample instrument
         }
         break;
@@ -434,7 +442,13 @@ void InstrumentScreen::handle(const Action& a, ScreenContext& ctx)
         change(ctx, sign * small, sign * big, isBig);
         break;
     }
-    case ActionType::Cut: reset(ctx); break;
+    case ActionType::Cut:
+        if (field_ == F::Name) {
+            ctx.doc.edit(setInstrumentName(ctx.doc.song(), instrument_, {}));
+        } else {
+            reset(ctx);
+        }
+        break;
     default: break;
     }
     // A type change can leave the cursor on a setting the new type does not have.
@@ -549,6 +563,10 @@ void drawDecode(Framebuffer& fb, int field, const Instrument& inst, const engine
 {
     const int r = kDecodeRow;
     char text[40];
+    if (field == InstrumentScreen::Name) {
+        drawTextAt(fb, 0, r, "A: TYPE A NAME  B+A: CLEAR IT", Colour::Label);
+        return;
+    }
     if (field == InstrumentScreen::Type) {
         switch (inst.type) {
         case InstrumentType::Sample: drawTextAt(fb, 0, r, "SAMPLE: PLAYS A SAMPLE SLOT", Colour::Label); break;
@@ -740,8 +758,10 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     };
     label(Type, "TYPE");
     drawTextAt(fb, kValueCol, kFieldRow[Type], typeName(type), Colour::Name);
-    drawTextAt(fb, 0, 3, "NAME", Colour::Label);
-    drawTextAt(fb, kValueCol, 3, fixedText(inst.name), Colour::Value);
+    label(F::Name, "NAME");
+    const std::string_view name = fixedText(inst.name);
+    drawTextAt(fb, kValueCol, kFieldRow[F::Name], name.empty() ? std::string_view("--") : name,
+               name.empty() ? Colour::Empty : Colour::Value);
 
     // Cursor text: copied into `stable` within each statement (hex2() returns by value).
     char stable[12] = {};
@@ -753,6 +773,8 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     };
     if (field == Type) {
         put(typeName(type));
+    } else if (field == F::Name) {
+        put(name.empty() ? std::string_view("--") : name);
     }
 
     if (type != InstrumentType::None) {
@@ -796,7 +818,7 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         data = ctx.samples ? ctx.samples->get(p.sampleSlot) : nullptr;
         char buf[5];
         for (int f : kSampleFields) {
-            if (f != Type && !isEnvelope(f)) {
+            if (f != Type && f != F::Name && !isEnvelope(f)) {
                 label(f, kFieldLabel[f]);
             }
         }
@@ -888,7 +910,7 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
             return buf;
         };
         for (int f : kMidiFields) {
-            if (f == Type || f == F::Table) {
+            if (f == Type || f == F::Name || f == F::Table) {
                 continue;
             }
             label(f, kFieldLabel[f]);
@@ -906,9 +928,14 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         drawTextAt(fb, 0, kWaveTopRow + 1, "(START THE APP WITH --MIDI-OUT)", Colour::Label);
     }
 
-    drawCursor(fb, valueColOf(field), rowOf(field, type), cursorText);
-
     fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);
+    if (names_.isOpen()) {
+        // The grid covers the waveform; the cursor is in the grid.
+        names_.draw(fb, kValueCol, kFieldRow[F::Name], static_cast<int>(kNameLength) + 1, (kCols - NameEditor::kBoxCols) / 2, kWaveTopRow);
+        drawTextAt(fb, 0, kDecodeRow, names_.help(), Colour::Text);
+        return;
+    }
+    drawCursor(fb, valueColOf(field), rowOf(field, type), cursorText);
     drawDecode(fb, field, inst, data);
 }
 

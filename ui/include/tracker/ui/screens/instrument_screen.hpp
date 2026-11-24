@@ -2,6 +2,7 @@
 
 // The Instrument screen (DESIGN.md §6, decisions 0014 and 0026).
 //   TYPE  NONE, SAMPLE, PULSE, WAVE, NOISE or MIDI (A + Left/Right; A on NONE: SAMPLE)
+//   NAME  every type: A opens the letter grid (decision 0050), B + A clears it
 //   Sample: SAMPLE slot, VOLUME, ROOT, FINE, START, END, LOOP, LOOP ST, with a
 //           waveform of the sample (start green, end red, loop start amber)
 //   Pulse:  VOLUME, DUTY, SWEEP, FINE, CRUSH, with one cycle drawn
@@ -22,6 +23,7 @@
 // Switching type keeps every type's settings (each has its own bytes); a type
 // used for the first time starts from its defaults.
 
+#include "tracker/ui/name_editor.hpp"
 #include "tracker/ui/shell/screen.hpp"
 
 #include <cstdint>
@@ -58,6 +60,7 @@ public:
         VolumeCc,
         Table, // every type: the table each note starts (decision 0042)
         Repeat, // every sounding type: the envelope's attack and decay repeat while held (decision 0046)
+        Name,   // every type (decision 0050)
         FieldCount
     };
 
@@ -65,6 +68,7 @@ public:
     void draw(Framebuffer& fb, const ScreenContext& ctx) const override;
     void play(ScreenContext& ctx) override;
     int currentTrack() const override { return track_; }
+    void leave() override { names_.close(); } // leaving cancels a name being typed
 
     int instrument() const noexcept { return instrument_; }
     int field() const noexcept { return field_; }
@@ -76,6 +80,8 @@ public:
     static std::span<const int> fieldsFor(engine::model::InstrumentType type) noexcept;
     // `field` if the type has it, else TYPE.
     static int fieldOn(int field, engine::model::InstrumentType type) noexcept;
+    // The letter grid, open while a name is being typed.
+    const NameEditor& names() const noexcept { return names_; }
 
 private:
     void change(ScreenContext& ctx, int small, int big, bool isBig);
@@ -85,6 +91,7 @@ private:
     int instrument_ = 0;
     int field_ = Type;
     int track_ = 0;
+    NameEditor names_;
 };
 
 } // namespace tracker::ui

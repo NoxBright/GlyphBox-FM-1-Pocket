@@ -17,8 +17,8 @@ using namespace engine::model;
 
 constexpr int kDecodeRow = kRows - 1;
 constexpr int kValueCol = 11;
-constexpr int kFieldRow[ProjectScreen::FieldCount] = {2, 3, 7, 9, 10, 11, 13, 14, 18};
-constexpr const char* kActionName[ProjectScreen::FieldCount] = {"", "", "", "SAVE", "LOAD", "NEW", "WAV FILES", "DEMO", "RECOVER"};
+constexpr int kFieldRow[ProjectScreen::FieldCount] = {2, 3, 5, 7, 9, 10, 11, 13, 14, 18};
+constexpr const char* kActionName[ProjectScreen::FieldCount] = {"", "", "", "", "SAVE", "LOAD", "NEW", "WAV FILES", "DEMO", "RECOVER"};
 
 bool recoverable(const ProjectStore* store) { return store != nullptr && store->recovery().available; }
 
@@ -69,6 +69,12 @@ void ProjectScreen::run(int action, ScreenContext& ctx)
 
 void ProjectScreen::handle(const Action& a, ScreenContext& ctx)
 {
+    if (names_.isOpen()) {
+        if (names_.handle(a) == NameEditor::Result::Done) {
+            ctx.doc.edit(setProjectName(ctx.doc.song(), names_.text()));
+        }
+        return;
+    }
     const bool confirming = (a.type == ActionType::Confirm && isAction(field_) && pending_ == field_) ||
                             (a.type == ActionType::Cut && field_ == Recover && pending_ == kDiscard);
     if (!confirming) {
@@ -125,10 +131,15 @@ void ProjectScreen::handle(const Action& a, ScreenContext& ctx)
             ctx.doc.edit(setTempo(ctx.doc.song(), kDefaultTempo));
         } else if (field_ == Transpose) {
             ctx.doc.edit(setProjectTranspose(ctx.doc.song(), 0));
+        } else if (field_ == Name) {
+            ctx.doc.edit(setProjectName(ctx.doc.song(), {}));
         }
         break;
     case ActionType::Confirm:
-        if (isAction(field_) && ctx.store != nullptr) {
+        if (field_ == Name) {
+            names_.open(screen_util::fixedText(p.name), static_cast<int>(kProjectNameLength));
+            message_.clear();
+        } else if (isAction(field_) && ctx.store != nullptr) {
             run(field_, ctx);
         }
         break;
@@ -161,15 +172,18 @@ void ProjectScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     label(Transpose, "TRANSPOSE");
     drawTextAt(fb, kValueCol, kFieldRow[Transpose], transpose, p.transpose == 0 ? Colour::Empty : Colour::Value);
 
-    drawTextAt(fb, 0, 5, "NAME", Colour::Label);
+    label(Name, "NAME");
     const std::string_view name = screen_util::fixedText(p.name);
-    drawTextAt(fb, kValueCol, 5, name.empty() ? std::string_view("--") : name, name.empty() ? Colour::Empty : Colour::Value);
+    const std::string_view nameText = name.empty() ? std::string_view("--") : name;
+    drawTextAt(fb, kValueCol, kFieldRow[Name], nameText, name.empty() ? Colour::Empty : Colour::Value);
 
     label(Slot, "SLOT");
     drawTextAt(fb, kValueCol, kFieldRow[Slot], slot, Colour::Value);
     if (store != nullptr) {
         const char* state = store->currentSlot() == slot_ ? "OPEN" : store->exists(slot_) ? "SAVED" : "EMPTY";
         drawTextAt(fb, kValueCol + 4, kFieldRow[Slot], state, store->exists(slot_) ? Colour::Name : Colour::Empty);
+        const std::string saved = store->exists(slot_) ? store->savedName(slot_) : std::string();
+        drawTextAt(fb, kValueCol + 10, kFieldRow[Slot], std::string_view(saved).substr(0, kProjectNameLength), Colour::Value);
     } else {
         drawTextAt(fb, kValueCol + 4, kFieldRow[Slot], "NO STORAGE", Colour::Warn);
     }
@@ -210,10 +224,15 @@ void ProjectScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         }
     }
 
-    if (field_ == Tempo) {
+    if (names_.isOpen()) {
+        // The grid covers the fields below NAME; the cursor is in the grid.
+        names_.draw(fb, kValueCol, kFieldRow[Name], static_cast<int>(kProjectNameLength) + 1, kValueCol - 1, kFieldRow[Slot]);
+    } else if (field_ == Tempo) {
         drawCursor(fb, kValueCol, kFieldRow[field_], tempo);
     } else if (field_ == Transpose) {
         drawCursor(fb, kValueCol, kFieldRow[field_], transpose);
+    } else if (field_ == Name) {
+        drawCursor(fb, kValueCol, kFieldRow[field_], nameText);
     } else if (field_ == Slot) {
         drawCursor(fb, kValueCol, kFieldRow[field_], slot);
     } else if (field_ == Export) {
@@ -244,7 +263,9 @@ void ProjectScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
 
     fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);
     char text[48];
-    if (pending_ == Save) {
+    if (names_.isOpen()) {
+        drawTextAt(fb, 0, kDecodeRow, names_.help(), Colour::Text);
+    } else if (pending_ == Save) {
         std::snprintf(text, sizeof(text), "A AGAIN: SAVE OVER SLOT %02d", slot_);
         drawTextAt(fb, 0, kDecodeRow, text, Colour::Warn);
     } else if (pending_ == Load || pending_ == New || pending_ == Demo) {
@@ -272,6 +293,8 @@ void ProjectScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     } else if (field_ == Transpose) {
         std::snprintf(text, sizeof(text), "%+d SEMITONES ON EVERY TRACK", static_cast<int>(p.transpose));
         drawTextAt(fb, 0, kDecodeRow, text, Colour::Text);
+    } else if (field_ == Name) {
+        drawTextAt(fb, 0, kDecodeRow, "A: TYPE A NAME  B+A: CLEAR IT", Colour::Text);
     } else if (field_ == Slot) {
         drawTextAt(fb, 0, kDecodeRow, "SLOT FOR SAVE AND LOAD", Colour::Text);
     } else if (field_ == Save) {
