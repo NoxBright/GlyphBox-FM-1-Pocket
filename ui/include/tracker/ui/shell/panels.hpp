@@ -11,6 +11,7 @@
 #include "tracker/ui/widgets.hpp"
 
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 namespace tracker::ui {
@@ -28,5 +29,9 @@ struct PanelState {
 // Clears the screen, draws bezels and both side panels, and fills the centre
 // panel's background. Screens then draw into the centre panel.
 void drawFrame(Framebuffer& fb, const PanelState& state) noexcept;
+
+// A right-panel diagnostic in its 3 cells: up to 999 as it is, then thousands with K
+// ("2K" for a 2048-frame buffer), never a clamped 999 that looks like a real value.
+std::string panelNumber(unsigned value);
 
 } // namespace tracker::ui

@@ -68,19 +68,36 @@ std::array<std::uint8_t, kGrooveSteps> normalisedGroove(const Groove& g) noexcep
     // steps that lost the most (largest remainder), so the sum is exactly the target.
     std::array<int, kGrooveSteps> whole{};
     std::array<int, kGrooveSteps> remainder{};
+    // A step is 1 to kMaxTicks ticks: one scaled past the top is cut there first, and its
+    // ticks are shared with the others below, so the sum still comes out exact (the
+    // target, 6 a step, always fits: kMaxTicks is far above 6).
+    constexpr int kMax = GrooveScreen::kMaxTicks;
     int given = 0;
     for (int i = 0; i < n; ++i) {
         const int scaled = g.ticks[static_cast<std::size_t>(i)] * target;
-        whole[static_cast<std::size_t>(i)] = std::max(1, scaled / sum);
-        remainder[static_cast<std::size_t>(i)] = scaled % sum;
+        whole[static_cast<std::size_t>(i)] = std::clamp(scaled / sum, 1, kMax);
+        remainder[static_cast<std::size_t>(i)] = scaled / sum >= kMax ? -2 : scaled % sum;
         given += whole[static_cast<std::size_t>(i)];
     }
     while (given < target) {
-        int best = 0;
-        for (int i = 1; i < n; ++i) {
-            if (remainder[static_cast<std::size_t>(i)] > remainder[static_cast<std::size_t>(best)]) {
+        // The step with room that lost the most to rounding; after those, the longest with room.
+        int best = -1;
+        for (int i = 0; i < n; ++i) {
+            const auto at = static_cast<std::size_t>(i);
+            if (whole[at] >= kMax) {
+                continue;
+            }
+            if (best < 0) {
+                best = i;
+                continue;
+            }
+            const auto b = static_cast<std::size_t>(best);
+            if (remainder[at] > remainder[b] || (remainder[at] == remainder[b] && g.ticks[at] > g.ticks[b])) {
                 best = i;
             }
+        }
+        if (best < 0) {
+            break; // every step full (cannot happen: 6 a step fits)
         }
         ++whole[static_cast<std::size_t>(best)];
         remainder[static_cast<std::size_t>(best)] = -1;

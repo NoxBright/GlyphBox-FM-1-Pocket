@@ -47,7 +47,12 @@ public:
     void handle(const Action& action, ScreenContext& ctx) override;
     void draw(Framebuffer& fb, const ScreenContext& ctx) const override;
     void play(ScreenContext& ctx) override { ctx.transport.playSong(0); }
-    void leave() override { drafting_ = -1; capturing_ = -1; }
+    void leave() override
+    {
+        drafting_ = -1;
+        capturing_ = -1;
+        arrived_ = true; // the next tick is a new arrival
+    }
     void tick(ScreenContext& ctx) override;
     bool capturingKeys() const override { return capturing_ >= 0; }
 
@@ -65,6 +70,7 @@ private:
     void apply(ScreenContext& ctx, const Settings& next);
 
     int field_ = Output;
+    bool arrived_ = true; // the first tick after arriving refreshes the device lists
     int drafting_ = -1;
     Settings draft_;
     std::string message_;

@@ -507,3 +507,41 @@ TEST_CASE("input: Return in Alt+Enter is not START until it is let go")
     CHECK_FALSE(s.swallows(kReturn, false)); // let go
     CHECK_FALSE(s.swallows(kReturn, true));  // the next press is START again
 }
+
+TEST_CASE("settings screen: arriving on OUTPUT lists the devices; its decode line uses the whole width")
+{
+    struct Host : FakeHost {
+        std::string device = "SPEAKERS (REALTEK HIGH DEFIN"; // 11 + 28 = the 39-cell line
+        ui::AudioInUse audioInUse() const override
+        {
+            ui::AudioInUse u;
+            u.open = true;
+            u.device = device;
+            return u;
+        }
+    };
+    engine::Document doc;
+    Host host;
+    NoTransport transport;
+    Telemetry telemetry;
+    ScreenContext ctx{doc, transport, telemetry, nullptr, nullptr, &host};
+    AppShell shell;
+    shell.setScreen(AppShell::Song);
+    ActionList up;
+    up.push({ActionType::NavScreen, Direction::Up});
+    shell.update(up, 0, ctx);
+    REQUIRE(shell.screen() == AppShell::Settings);
+    REQUIRE(shell.settingsScreen().field() == SettingsScreen::Output);
+    shell.update({}, 0, ctx); // the first frame on the screen
+    CHECK(host.refreshes == 1);
+    shell.update({}, 0, ctx);
+    CHECK(host.refreshes == 1); // once per arrival, not every frame
+
+    // "PLAYING ON " and a 28-character name fill the 39-cell line: its last letter shows.
+    Framebuffer full;
+    shell.draw(full, ctx);
+    host.device.pop_back();
+    Framebuffer shorter;
+    shell.draw(shorter, ctx);
+    CHECK_FALSE(std::equal(full.pixels().begin(), full.pixels().end(), shorter.pixels().begin()));
+}

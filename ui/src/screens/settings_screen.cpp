@@ -42,13 +42,13 @@ bool isDeviceField(int f) noexcept { return f == F::Output || f == F::Buffer || 
 bool waitsForA(int f) noexcept { return isDeviceField(f) || f == F::Face; }
 
 // System device names, shown in the font's upper case; anything outside ASCII as '?'.
-std::string screenName(const std::string& name)
+std::string screenName(const std::string& name, int width = kValueWidth)
 {
     std::string out;
     for (unsigned char c : name) {
         out += c >= 0x20 && c < 0x7F ? static_cast<char>(std::toupper(c)) : '?';
     }
-    return out.substr(0, static_cast<std::size_t>(kValueWidth));
+    return out.substr(0, static_cast<std::size_t>(width));
 }
 
 // Steps through a list of names with "" (none / default) first.
@@ -186,6 +186,15 @@ void SettingsScreen::reset(ScreenContext& ctx)
 
 void SettingsScreen::tick(ScreenContext& ctx)
 {
+    // Arriving on the screen with the cursor already on a device setting (OUTPUT, where
+    // it starts): list the devices now, as moving onto one does, so a newly plugged
+    // one shows.
+    if (arrived_ && ctx.settings != nullptr) {
+        arrived_ = false;
+        if (isDeviceField(field_)) {
+            ctx.settings->refreshDevices();
+        }
+    }
     if (capturing_ < 0 || ctx.settings == nullptr) {
         return;
     }
@@ -403,7 +412,7 @@ void SettingsScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         decodeColour = messageOk_ ? Colour::Text : Colour::Warn;
     } else {
         switch (field_) {
-        case Output: decode = use.open ? screenName("PLAYING ON " + use.device) : "NO AUDIO DEVICE OPEN"; break;
+        case Output: decode = use.open ? screenName("PLAYING ON " + use.device, kCols) : "NO AUDIO DEVICE OPEN"; break;
         case Buffer: decode = "SMALLER: SNAPPIER. LARGER: SAFER"; break;
         case MidiOut:
             decode = now.midiOut.empty() ? "MIDI NOTES AND CLOCK GO NOWHERE"

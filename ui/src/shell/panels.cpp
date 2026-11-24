@@ -105,14 +105,14 @@ void drawRightPanel(Framebuffer& fb, const PanelState& st)
         const AudioView& a = st.telemetry->audio;
         char line[8];
         auto stat = [&](int row, std::string_view label, unsigned value, bool bad) {
-            std::snprintf(line, sizeof(line), "%3u", value);
+            std::snprintf(line, sizeof(line), "%3s", panelNumber(value).c_str());
             drawText(fb, x, y + row * 9, label, Colour::Label);
             drawText(fb, kRightPanel.right() - 3 * kGlyphW, y + row * 9, line, bad ? Colour::Warn : Colour::Value);
         };
-        stat(0, "CPU", static_cast<unsigned>(std::min(a.cpuPercent, 999)), a.cpuPercent >= 50);
-        stat(1, "BUF", static_cast<unsigned>(std::min(a.bufferFrames, 999)), false);
-        stat(2, "XRN", static_cast<unsigned>(std::min<std::uint32_t>(a.xruns, 999)), a.xruns > 0);
-        stat(3, "ALC", static_cast<unsigned>(std::min<std::uint32_t>(a.rtAllocations, 999)), a.rtAllocations > 0);
+        stat(0, "CPU", static_cast<unsigned>(std::max(0, a.cpuPercent)), a.cpuPercent >= 50);
+        stat(1, "BUF", static_cast<unsigned>(std::max(0, a.bufferFrames)), false);
+        stat(2, "XRN", a.xruns, a.xruns > 0);
+        stat(3, "ALC", a.rtAllocations, a.rtAllocations > 0);
     }
 
     // What START is playing (M2.6): SONG, CHAIN, PHRASE or TABLE.
@@ -127,14 +127,23 @@ void drawRightPanel(Framebuffer& fb, const PanelState& st)
         }
         drawText(fb, x, kRightPanel.bottom() - kGlyphH - 3, mode, Colour::Play);
     }
-    // MIDI clock in use: the glyph set's MIDI mark, bottom right.
+    // MIDI clock in use: the glyph set's MIDI mark, at the right a line above the play
+    // mode (PHRASE fills the panel's width).
     if (st.telemetry && (st.telemetry->sync.clockOut || st.telemetry->sync.clockIn)) {
-        drawGlyph(fb, kRightPanel.right() - kGlyphW - 2, kRightPanel.bottom() - kGlyphH - 3,
+        drawGlyph(fb, kRightPanel.right() - kGlyphW - 2, kRightPanel.bottom() - 2 * kGlyphH - 5,
                   static_cast<std::uint8_t>(glyph::Midi), st.telemetry->sync.clockIn ? Colour::Accent2 : Colour::Label);
     }
 }
 
 } // namespace
+
+std::string panelNumber(unsigned value)
+{
+    if (value <= 999) {
+        return std::to_string(value);
+    }
+    return value / 1000 <= 99 ? std::to_string(value / 1000) + "K" : std::string("99K");
+}
 
 void drawFrame(Framebuffer& fb, const PanelState& state) noexcept
 {

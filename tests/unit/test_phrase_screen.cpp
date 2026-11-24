@@ -6,7 +6,9 @@
 #include "tracker/engine/model/note.hpp"
 #include "tracker/engine/sample/starter_kit.hpp"
 #include "tracker/ui/framebuffer.hpp"
+#include "tracker/ui/layout.hpp"
 #include "tracker/ui/shell/app_shell.hpp"
+#include "tracker/ui/shell/panels.hpp"
 
 #include <doctest.h>
 
@@ -421,4 +423,83 @@ TEST_CASE("groove: SELECT+Down from Chain and back; edit lengths; 00 ends the gr
 
     r.act(ActionType::NavScreen, Direction::Up);
     CHECK(r.shell.screen() == AppShell::Chain);
+}
+
+TEST_CASE("groove normalise keeps its exact length when a step would scale past 32 ticks")
+{
+    for (int n : {4, 8, 16}) {
+        Groove g;
+        g.ticks[0] = 32; // one long step, the rest 1 tick: scaling the long one passes 32
+        for (int i = 1; i < n; ++i) {
+            g.ticks[static_cast<std::size_t>(i)] = 1;
+        }
+        const auto out = normalisedGroove(g);
+        int sum = 0;
+        for (int i = 0; i < n; ++i) {
+            const int t = out[static_cast<std::size_t>(i)];
+            CHECK(t >= 1);
+            CHECK(t <= GrooveScreen::kMaxTicks);
+            sum += t;
+        }
+        INFO("steps ", n);
+        CHECK(sum == n * 6); // a whole phrase still lasts as long as plain 6-tick steps
+        CHECK(*std::max_element(out.begin(), out.begin() + n) == out[0]); // the long step stays the longest
+    }
+}
+
+namespace {
+
+// The right panel, drawn alone, with this telemetry.
+Framebuffer rightPanel(const Telemetry& t)
+{
+    Framebuffer fb;
+    PanelState st;
+    st.telemetry = &t;
+    drawFrame(fb, st);
+    return fb;
+}
+
+bool samePixels(const Framebuffer& a, const Framebuffer& b)
+{
+    return std::equal(a.pixels().begin(), a.pixels().end(), b.pixels().begin());
+}
+
+} // namespace
+
+TEST_CASE("right panel: a buffer over 999 frames is not shown as 999")
+{
+    Telemetry t;
+    t.audio.live = true;
+    t.audio.bufferFrames = 999;
+    const Framebuffer at999 = rightPanel(t);
+    t.audio.bufferFrames = 2048;
+    CHECK_FALSE(samePixels(rightPanel(t), at999));
+    t.audio.bufferFrames = 1024;
+    CHECK_FALSE(samePixels(rightPanel(t), rightPanel([&] { Telemetry u = t; u.audio.bufferFrames = 2048; return u; }())));
+}
+
+TEST_CASE("right panel: PHRASE and the MIDI clock mark do not overlap")
+{
+    using namespace layout;
+    Telemetry t;
+    t.mode = engine::PlayMode::Phrase;
+    t.sync.clockOut = true;
+    const Framebuffer fb = rightPanel(t);
+    // The play mode's line: only PHRASE's own colour, none of the mark's.
+    const int top = kRightPanel.bottom() - kCellH - 3;
+    int markPixels = 0;
+    int modePixels = 0;
+    for (int y = top; y < top + kCellH; ++y) {
+        for (int x = kRightPanel.x; x < kRightPanel.right(); ++x) {
+            const auto c = static_cast<Colour>(fb.pixels()[static_cast<std::size_t>(y * kScreenW + x)]);
+            markPixels += c == Colour::Label ? 1 : 0;
+            modePixels += c == Colour::Play ? 1 : 0;
+        }
+    }
+    CHECK(modePixels > 0);
+    CHECK(markPixels == 0);
+    // And the mark is still drawn.
+    Telemetry noClock = t;
+    noClock.sync.clockOut = false;
+    CHECK_FALSE(samePixels(fb, rightPanel(noClock)));
 }
