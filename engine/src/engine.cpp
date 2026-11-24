@@ -1028,7 +1028,10 @@ void Engine::renderSubBlock(float* out, int frames, float& peakL, float& peakR) 
         clockTicked(framesRendered_ + at, songTicks);
     }
     if (wasPlayingSong && !songLike(sequencer_.mode()) && clockOutStarted_) {
-        pushClockOut(MidiOutEvent::Kind::Stop, framesRendered_); // a play-once pass ended
+        // A play-once pass ended inside this sub-block: Stop goes where it ended, after
+        // the ticks before it, not at the sub-block's start (ahead of them).
+        const std::uint64_t at = sequencer_.songEnded() ? sequencer_.endFrame() : 0;
+        pushClockOut(MidiOutEvent::Kind::Stop, framesRendered_ + at);
         clockOutStarted_ = false;
     }
     if (sequencer_.songEnded() && !songEnded_.load(std::memory_order_relaxed)) {

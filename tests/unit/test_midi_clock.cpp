@@ -371,3 +371,45 @@ TEST_CASE("our clock out drives another engine's clock in for ten minutes (maste
     CHECK(worst <= 2.0);
     CHECK(follower.engine->externalBpm() == doctest::Approx(137.0f).epsilon(0.001));
 }
+
+TEST_CASE("clock out: a play-once pass (export) sends Stop where the song ends, after its last tick")
+{
+    Rig r(130); // 130 BPM: ticks of ~923 frames, so the end falls inside a block
+    REQUIRE(r.doc.edit(setSongCell(r.doc.song(), 0, 0, 0)));
+    REQUIRE(r.doc.edit(setChainStep(r.doc.song(), 0, 0, ChainStep{1, 0})));
+    while (r.doc.pending() > 0) {
+        r.doc.flush();
+        r.engine->process(nullptr, 0);
+    }
+    r.engine->setClockOut(true);
+    r.engine->post({Command::Type::PlaySongOnce, 0.0f});
+    const std::uint64_t playFrame = r.engine->framesOut();
+    std::vector<MidiOutEvent> events;
+    for (int b = 0; b < 2000 && !r.engine->songEnded(); ++b) {
+        r.block();
+        for (const MidiOutEvent& e : r.drain()) {
+            events.push_back(e);
+        }
+    }
+    REQUIRE(r.engine->songEnded());
+    r.block();
+    for (const MidiOutEvent& e : r.drain()) {
+        events.push_back(e);
+    }
+    const std::uint64_t endFrame = playFrame + r.engine->songLengthFrames();
+    REQUIRE(endFrame % kBlock != 0); // the case that went wrong: the end is mid-block
+
+    REQUIRE(events.size() > 3);
+    CHECK(events.front().kind == MidiOutEvent::Kind::Start);
+    int stops = 0;
+    for (const MidiOutEvent& e : events) {
+        stops += e.kind == MidiOutEvent::Kind::Stop ? 1 : 0;
+    }
+    CHECK(stops == 1);
+    const MidiOutEvent& stop = events.back();
+    CHECK(stop.kind == MidiOutEvent::Kind::Stop);
+    CHECK(stop.frame == endFrame);
+    const auto ticks = ticksOf(events);
+    REQUIRE_FALSE(ticks.empty());
+    CHECK(ticks.back() <= stop.frame); // no clock after Stop
+}
