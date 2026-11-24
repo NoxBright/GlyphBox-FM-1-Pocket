@@ -680,14 +680,21 @@ TEST_CASE("a save that fails leaves the backups as they were")
         return all;
     };
     const auto before = snapshot();
-    // The project can no longer be replaced (read-only): the save fails.
-    fs::permissions(dir / "project.trk", fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write,
-                    fs::perm_options::remove);
+    // The project can no longer be replaced, so the save fails. On Windows a read-only file
+    // refuses it; on macOS and Linux replacing depends on the folder, so the slot's folder is
+    // made read-only (its backups/ folder stays writable, so a rotation would still happen).
+    constexpr auto kWrite = fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write;
+#ifdef _WIN32
+    const fs::path locked = dir / "project.trk";
+#else
+    const fs::path locked = dir;
+#endif
+    fs::permissions(locked, kWrite, fs::perm_options::remove);
     REQUIRE(r.doc.edit(setTempo(r.doc.song(), 150)));
     for (int retry = 0; retry < 3; ++retry) {
         CHECK_FALSE(r.session.save(2).ok);
     }
-    fs::permissions(dir / "project.trk", fs::perms::owner_write, fs::perm_options::add);
+    fs::permissions(locked, fs::perms::owner_write, fs::perm_options::add);
     const bool unchanged = snapshot() == before;
     CHECK(unchanged); // nothing rotated out for saves that never happened
 }
