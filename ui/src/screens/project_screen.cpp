@@ -145,12 +145,17 @@ void ProjectScreen::handle(const Action& a, ScreenContext& ctx)
         break;
     default: break;
     }
+    if (field_ == Recover && !recoverable(ctx.store)) {
+        field_ = Export; // RECOVER opened or threw the work away: its line is gone
+    }
 }
 
 void ProjectScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
 {
     const ProjectSettings& p = ctx.doc.song().project;
     const ProjectStore* store = ctx.store;
+    // RECOVER is shown only while there is something to recover.
+    const int field = field_ == Recover && !recoverable(store) ? static_cast<int>(Export) : field_;
     drawTextAt(fb, 0, 0, "PROJECT", Colour::Title);
     if (store != nullptr && store->modified()) {
         drawTextAt(fb, kCols - 7, 0, "UNSAVED", Colour::Accent);
@@ -164,7 +169,7 @@ void ProjectScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     std::snprintf(slot, sizeof(slot), "%02d", slot_);
 
     auto label = [&](int f, const char* text) {
-        drawTextAt(fb, 0, kFieldRow[f], text, field_ == f ? Colour::Text : Colour::Label);
+        drawTextAt(fb, 0, kFieldRow[f], text, field == f ? Colour::Text : Colour::Label);
     };
     label(Tempo, "TEMPO");
     drawTextAt(fb, kValueCol, kFieldRow[Tempo], tempo, Colour::Value);
@@ -227,20 +232,20 @@ void ProjectScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     if (names_.isOpen()) {
         // The grid covers the fields below NAME; the cursor is in the grid.
         names_.draw(fb, kValueCol, kFieldRow[Name], static_cast<int>(kProjectNameLength) + 1, kValueCol - 1, kFieldRow[Slot]);
-    } else if (field_ == Tempo) {
-        drawCursor(fb, kValueCol, kFieldRow[field_], tempo);
-    } else if (field_ == Transpose) {
-        drawCursor(fb, kValueCol, kFieldRow[field_], transpose);
-    } else if (field_ == Name) {
-        drawCursor(fb, kValueCol, kFieldRow[field_], nameText);
-    } else if (field_ == Slot) {
-        drawCursor(fb, kValueCol, kFieldRow[field_], slot);
-    } else if (field_ == Export) {
-        drawCursor(fb, kValueCol, kFieldRow[field_], exportText);
-    } else if (field_ == Demo) {
-        drawCursor(fb, kValueCol, kFieldRow[field_], demoName);
+    } else if (field == Tempo) {
+        drawCursor(fb, kValueCol, kFieldRow[field], tempo);
+    } else if (field == Transpose) {
+        drawCursor(fb, kValueCol, kFieldRow[field], transpose);
+    } else if (field == Name) {
+        drawCursor(fb, kValueCol, kFieldRow[field], nameText);
+    } else if (field == Slot) {
+        drawCursor(fb, kValueCol, kFieldRow[field], slot);
+    } else if (field == Export) {
+        drawCursor(fb, kValueCol, kFieldRow[field], exportText);
+    } else if (field == Demo) {
+        drawCursor(fb, kValueCol, kFieldRow[field], demoName);
     } else {
-        drawCursor(fb, kValueCol, kFieldRow[field_], kActionName[field_]);
+        drawCursor(fb, kValueCol, kFieldRow[field], kActionName[field]);
     }
 
     // MIDI clock (M4.2): chosen at start-up for now (--midi-out, --midi-in); Settings arrive in M4.6.
@@ -278,34 +283,34 @@ void ProjectScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         drawTextAt(fb, 0, kDecodeRow, "B+A AGAIN: THROW THE WORK AWAY", Colour::Warn);
     } else if (!message_.empty()) {
         drawTextAt(fb, 0, kDecodeRow, message_, messageOk_ ? Colour::Text : Colour::Warn);
-    } else if (field_ == Export && exporting.running) {
+    } else if (field == Export && exporting.running) {
         drawTextAt(fb, 0, kDecodeRow, "A: STOP THE EXPORT", Colour::Text);
-    } else if (field_ == Export && !exporting.message.empty()) {
+    } else if (field == Export && !exporting.message.empty()) {
         drawTextAt(fb, 0, kDecodeRow, std::string_view(exporting.message).substr(0, static_cast<std::size_t>(kCols)), exporting.ok ? Colour::Text : Colour::Warn);
-    } else if (field_ == Export) {
+    } else if (field == Export) {
         const std::string folder = store != nullptr ? store->exportFolder() : std::string();
         std::snprintf(text, sizeof(text), "A: SONG ONCE TO %s", folder.empty() ? "FILES" : folder.c_str());
         drawTextAt(fb, 0, kDecodeRow, std::string_view(text).substr(0, static_cast<std::size_t>(kCols)), Colour::Text);
-    } else if (field_ == Tempo) {
+    } else if (field == Tempo) {
         // One step = 6 ticks of 60 / (BPM x 24) s = 15000 / BPM ms (groove 00 at its default).
         std::snprintf(text, sizeof(text), "1 STEP = %u MS AT 6 TICKS", static_cast<unsigned>(15000 / std::max<unsigned>(1, p.tempo)));
         drawTextAt(fb, 0, kDecodeRow, text, Colour::Text);
-    } else if (field_ == Transpose) {
+    } else if (field == Transpose) {
         std::snprintf(text, sizeof(text), "%+d SEMITONES ON EVERY TRACK", static_cast<int>(p.transpose));
         drawTextAt(fb, 0, kDecodeRow, text, Colour::Text);
-    } else if (field_ == Name) {
+    } else if (field == Name) {
         drawTextAt(fb, 0, kDecodeRow, "A: TYPE A NAME  B+A: CLEAR IT", Colour::Text);
-    } else if (field_ == Slot) {
+    } else if (field == Slot) {
         drawTextAt(fb, 0, kDecodeRow, "SLOT FOR SAVE AND LOAD", Colour::Text);
-    } else if (field_ == Save) {
+    } else if (field == Save) {
         std::snprintf(text, sizeof(text), "A: SAVE TO SLOT %02d", slot_);
         drawTextAt(fb, 0, kDecodeRow, text, Colour::Text);
-    } else if (field_ == Load) {
+    } else if (field == Load) {
         std::snprintf(text, sizeof(text), "A: LOAD SLOT %02d", slot_);
         drawTextAt(fb, 0, kDecodeRow, text, Colour::Text);
-    } else if (field_ == Recover) {
+    } else if (field == Recover) {
         drawTextAt(fb, 0, kDecodeRow, "A: OPEN IT  B+A: THROW IT AWAY", Colour::Text);
-    } else if (field_ == Demo) {
+    } else if (field == Demo) {
         drawTextAt(fb, 0, kDecodeRow, demos > 0 ? "A: OPEN THIS DEMO  A+L/R: ANOTHER" : "NO DEMO SONGS FOUND", demos > 0 ? Colour::Text : Colour::Empty);
     } else {
         drawTextAt(fb, 0, kDecodeRow, "A: NEW PROJECT WITH THE STARTER KIT", Colour::Text);

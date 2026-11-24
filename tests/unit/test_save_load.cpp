@@ -553,3 +553,46 @@ TEST_CASE("a slot's saved name: read from its file, and read again when the file
     CHECK(r.session.savedName(-1).empty());
     CHECK(r.session.savedName(100).empty());
 }
+
+TEST_CASE("project screen: a question waiting for A again is forgotten when the screen is left")
+{
+    ScreenRig r;
+    r.store.dirty = true;
+    r.to(ui::ProjectScreen::New);
+    r.press();
+    REQUIRE(r.screen.pending() == ui::ProjectScreen::New);
+    r.screen.leave(); // to another screen and back, minutes later
+    CHECK(r.screen.pending() == -1);
+    r.press();
+    CHECK(r.store.calls.empty()); // asked again, not started new
+    CHECK(r.screen.pending() == ui::ProjectScreen::New);
+}
+
+TEST_CASE("project screen: after RECOVER the cursor leaves the line that is no longer shown")
+{
+    struct RecoveryStore : FakeStore {
+        bool available = true;
+        ui::Recovery recovery() const override
+        {
+            ui::Recovery v;
+            v.available = available;
+            v.when = "2026-11-25 10:00";
+            return v;
+        }
+        ui::StoreResult recover() override
+        {
+            available = false;
+            return {true, "RECOVERED"};
+        }
+    };
+    engine::Document doc;
+    RecoveryStore store;
+    NoTransport transport;
+    ui::Telemetry telemetry;
+    ui::ScreenContext ctx{doc, transport, telemetry, nullptr, &store};
+    ui::ProjectScreen screen;
+    screen.focusRecovery();
+    screen.handle({ui::ActionType::Confirm, ui::Direction::Up}, ctx);
+    REQUIRE_FALSE(store.recovery().available);
+    CHECK(screen.field() == ui::ProjectScreen::Export);
+}

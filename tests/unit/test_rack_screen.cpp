@@ -179,3 +179,31 @@ TEST_CASE("FX addresses 9x, Ax and Bx decode as the mixer's parameters, not an e
         CHECK_MESSAGE(std::equal(shown.pixels().begin(), shown.pixels().end(), expected.pixels().begin()), names[m]);
     }
 }
+
+TEST_CASE("rack screen: after an undo empties the slot, or another track, the first press acts on what is there")
+{
+    Rig r;
+    r.shell.setScreen(AppShell::Phrase);
+    r.act(ActionType::NavScreen, Direction::Down);
+    RackScreen& s = r.shell.rackScreen();
+    r.act(ActionType::Move, Direction::Down); // slot 1
+    r.act(ActionType::Confirm);               // FILTER
+    r.act(ActionType::Move, Direction::Right);
+    r.act(ActionType::Move, Direction::Down); // its second parameter
+    REQUIRE(s.onParams());
+
+    // Undo takes the filter away: the cursor is on the empty slot, and A adds an effect at once.
+    r.act(ActionType::Undo);
+    REQUIRE(r.rack(0).slots[0].type == EffectType::None);
+    r.act(ActionType::Confirm);
+    CHECK(r.rack(0).slots[0].type == EffectType::Filter);
+
+    // Track 1's slot 1 is empty: A + Left/Right there changes its type at the first press.
+    r.act(ActionType::Move, Direction::Right);
+    REQUIRE(s.onParams());
+    r.act(ActionType::NextItem);
+    REQUIRE(s.track() == 1);
+    REQUIRE(r.rack(1).slots[0].type == EffectType::None);
+    r.act(ActionType::ValueChange, Direction::Right);
+    CHECK(r.rack(1).slots[0].type != EffectType::None);
+}

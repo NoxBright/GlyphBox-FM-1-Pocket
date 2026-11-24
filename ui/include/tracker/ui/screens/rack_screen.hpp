@@ -36,6 +36,7 @@ public:
 
 private:
     void setType(ScreenContext& ctx, engine::model::EffectType type);
+    void settle(const ScreenContext& ctx) noexcept;
 
     int track_ = 0;
     int phrase_ = 0;

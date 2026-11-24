@@ -32,7 +32,13 @@ public:
     void handle(const Action& action, ScreenContext& ctx) override;
     void draw(Framebuffer& fb, const ScreenContext& ctx) const override;
     void play(ScreenContext& ctx) override { ctx.transport.playSong(0); }
-    void leave() override { names_.close(); } // leaving cancels a name being typed
+    // Leaving cancels a name being typed, and forgets a question waiting for A again:
+    // a press much later must ask again, not act.
+    void leave() override
+    {
+        names_.close();
+        pending_ = -1;
+    }
 
     int field() const noexcept { return field_; }
     int slot() const noexcept { return slot_; }

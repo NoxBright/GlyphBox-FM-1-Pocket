@@ -56,8 +56,20 @@ void RackScreen::setType(ScreenContext& ctx, EffectType type)
     param_ = 0;
 }
 
+// The cursor never points past the slot's parameters. An undo or another track
+// can change the slot under it, so this runs before an action as well as after.
+void RackScreen::settle(const ScreenContext& ctx) noexcept
+{
+    const EffectInfo& now = slotInfo(ctx.doc.song().racks[static_cast<std::size_t>(track_)], slot_);
+    param_ = std::clamp(param_, 0, std::max(0, now.paramCount - 1));
+    if (now.paramCount == 0) {
+        onParams_ = false;
+    }
+}
+
 void RackScreen::handle(const Action& a, ScreenContext& ctx)
 {
+    settle(ctx);
     const Rack& rack = ctx.doc.song().racks[static_cast<std::size_t>(track_)];
     const EffectInfo& info = slotInfo(rack, slot_);
     switch (a.type) {
@@ -117,12 +129,7 @@ void RackScreen::handle(const Action& a, ScreenContext& ctx)
         break;
     default: break;
     }
-    // The parameter cursor never points past the slot's parameters.
-    const EffectInfo& now = slotInfo(ctx.doc.song().racks[static_cast<std::size_t>(track_)], slot_);
-    param_ = std::clamp(param_, 0, std::max(0, now.paramCount - 1));
-    if (now.paramCount == 0) {
-        onParams_ = false;
-    }
+    settle(ctx);
 }
 
 void RackScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
