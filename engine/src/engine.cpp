@@ -128,7 +128,7 @@ void Engine::resetForPlay() noexcept
         mt.programOverride = -1; // ZP lasts until the next play
     }
     for (TrackVoices& tv : voices_) {
-        tv = TrackVoices{};
+        tv.reset();
     }
     returnA_ = Glide{};
     returnB_ = Glide{};
@@ -462,8 +462,8 @@ void Engine::applySampleSwaps() noexcept
         samples_[swap.slot] = swap.data;
         if (old != nullptr) {
             for (TrackVoices& tv : voices_) { // nothing may play it once the UI can free it
-                tv.main.dropSample(old);
-                tv.tail.dropSample(old);
+                tv.main().dropSample(old);
+                tv.tail().dropSample(old);
             }
             retired_.tryPush(old); // cannot fail: at most SampleLibrary::kMaxInFlight are outstanding
         }
@@ -481,8 +481,8 @@ void Engine::applyWaveSwaps() noexcept
         waves_[swap.wave] = swap.tables;
         if (old != nullptr) {
             for (TrackVoices& tv : voices_) { // playing notes follow the edit
-                tv.main.replaceWave(old, swap.tables);
-                tv.tail.replaceWave(old, swap.tables);
+                tv.main().replaceWave(old, swap.tables);
+                tv.tail().replaceWave(old, swap.tables);
             }
             retiredWaves_.tryPush(old); // sized so it never fills
         }
@@ -610,7 +610,7 @@ void Engine::applyCommands() noexcept
             follow_.playing = false;
             sequencer_.stop();
             for (TrackVoices& tv : voices_) {
-                tv.main.release(); // also ends previews, which the sequencer does not own
+                tv.main().release(); // also ends previews, which the sequencer does not own
             }
             midiAllOff(framesRendered_);
             break;
@@ -701,7 +701,7 @@ void Engine::publishPositions() noexcept
                                      (std::uint32_t{p.chainStep} << 8) | std::uint32_t{p.phraseStep};
         positions_[static_cast<std::size_t>(i)].store(packed, std::memory_order_relaxed);
         const TrackVoices& tv = voices_[static_cast<std::size_t>(i)];
-        const std::uint8_t note = tv.main.active() && !tv.main.releasing() ? tv.note : model::kEmpty;
+        const std::uint8_t note = tv.main().active() && !tv.main().releasing() ? tv.note : model::kEmpty;
         chainInfo_[static_cast<std::size_t>(i)].store(p.chain, std::memory_order_relaxed);
         trackInfo_[static_cast<std::size_t>(i)].store((std::uint32_t{p.tableRow} << 24) | (std::uint32_t{p.table} << 16) |
                                                           (std::uint32_t{p.phrase} << 8) | note,
@@ -842,9 +842,9 @@ void Engine::handleEvent(const StepEvent& e) noexcept
 
     switch (e.action) {
     case StepEvent::NoteAction::NoteOn: {
-        if (e.legato && tv.main.active() && !tv.main.releasing()) {
+        if (e.legato && tv.main().active() && !tv.main().releasing()) {
             // 0G: same voice, new note; the pitch offset carries it from the old one.
-            tv.main.setNote(e.note);
+            tv.main().setNote(e.note);
             tv.note = e.note;
             if (e.hasVolume) {
                 tv.columnGain = volumeGain(e.volume);
@@ -852,11 +852,11 @@ void Engine::handleEvent(const StepEvent& e) noexcept
             break;
         }
         // The old note becomes the tail and fades out: no click on retrigger.
-        if (tv.main.active()) {
-            tv.tail = tv.main;
-            tv.tail.release();
+        if (tv.main().active()) {
+            tv.moveMainToTail(); // swap roles: no copy (the old tail, if any, is cut)
+            tv.tail().release();
         }
-        tv.main.stop();
+        tv.main().stop();
         if (e.instrument >= model::kInstrumentCount) {
             break; // no instrument chosen yet: silence
         }
@@ -867,7 +867,7 @@ void Engine::handleEvent(const StepEvent& e) noexcept
             const SampleParams p = readSampleParams(inst);
             const SampleData* data = p.sampleSlot < model::kSampleSlots ? samples_[p.sampleSlot] : nullptr;
             tv.instrumentGain = volumeGain(p.volume);
-            tv.main.startSample(data, p, e.note, tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_,
+            tv.main().startSample(data, p, e.note, tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_,
                                 e.sampleOffset, readEnvelope(inst));
         } else if (isChip(inst.type)) {
             const ChipParams p = readChipParams(inst);
@@ -875,12 +875,12 @@ void Engine::handleEvent(const StepEvent& e) noexcept
             const DrawnWaveTables* drawn = inst.type == model::InstrumentType::Wave && isDrawnWave(p.shape)
                                                ? waves_[static_cast<std::size_t>(p.shape - kWaveDrawnFirst)]
                                                : nullptr;
-            tv.main.startChip(inst.type, p, readEnvelope(inst), e.note,
+            tv.main().startChip(inst.type, p, readEnvelope(inst), e.note,
                               tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_, drawn);
         } else if (inst.type == model::InstrumentType::Ceph) {
             const CephParams p = readCephParams(inst);
             tv.instrumentGain = volumeGain(p.volume);
-            tv.main.startCeph(p, readEnvelope(inst), e.note,
+            tv.main().startCeph(p, readEnvelope(inst), e.note,
                               tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_);
         } else {
             break; // NONE, and MIDI (its notes go out as MIDI): silence
@@ -889,7 +889,7 @@ void Engine::handleEvent(const StepEvent& e) noexcept
         break;
     }
     case StepEvent::NoteAction::NoteOff:
-        tv.main.release();
+        tv.main().release();
         return;
     case StepEvent::NoteAction::None:
         if (e.hasVolume) {
@@ -897,15 +897,15 @@ void Engine::handleEvent(const StepEvent& e) noexcept
         }
         break;
     }
-    if (!tv.main.active()) {
+    if (!tv.main().active()) {
         return;
     }
     // Command modulation applies to the sounding note (from its first sample on a NoteOn).
-    tv.main.setPitch(static_cast<double>(e.pitch) / 16.0);
+    tv.main().setPitch(static_cast<double>(e.pitch) / 16.0);
     if (e.action == StepEvent::NoteAction::None || e.legato) {
         if (e.hasVolume || e.level != tv.level) {
             tv.level = e.level;
-            tv.main.setGain(tv.instrumentGain * tv.columnGain * levelGain(e.level)); // glides: no zipper
+            tv.main().setGain(tv.instrumentGain * tv.columnGain * levelGain(e.level)); // glides: no zipper
         }
     }
 }
@@ -918,10 +918,10 @@ void Engine::renderVoices(int from, int to) noexcept
     for (std::size_t t = 0; t < voices_.size(); ++t) {
         TrackVoices& tv = voices_[t];
         float* buf = trackBuffers_[t].data() + static_cast<std::ptrdiff_t>(from) * 2;
-        if (tv.main.active() || tv.tail.active()) {
+        if (tv.main().active() || tv.tail().active()) {
             tv.soundedThisBlock = true; // checked before rendering: a voice may finish inside
-            tv.main.render(buf, to - from);
-            tv.tail.render(buf, to - from);
+            tv.main().render(buf, to - from);
+            tv.tail().render(buf, to - from);
         }
         // Rack slots 1-8 in order, on this stretch (events between stretches are
         // sample-accurate). They run even on a silent track: delays and reverbs ring on.

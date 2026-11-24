@@ -208,7 +208,11 @@ void CephVoice::initPluck() noexcept
     // Deterministic xorshift32 noise burst shaped by `color_` (exciter brightness + pluck comb).
     std::uint32_t rng = 0x51A7CE0Fu;
     float lp = 0.0f;
-    const float alpha = 0.08f + 0.90f * color_;
+    // The exciter's one-pole brightness, tuned at 48 kHz: the same cutoff at other rates.
+    float alpha = 0.08f + 0.90f * color_;
+    if (rate_ != kPluckRefRate) {
+        alpha = 1.0f - static_cast<float>(std::pow(1.0 - static_cast<double>(alpha), static_cast<double>(kPluckRefRate) / rate_));
+    }
     float mean = 0.0f;
     for (int i = 0; i < len; ++i) {
         rng ^= rng << 13;
@@ -222,6 +226,12 @@ void CephVoice::initPluck() noexcept
     mean /= static_cast<float>(len);
     for (int i = 0; i < len; ++i) {
         pluckBuf_[static_cast<std::size_t>(i)] -= mean; // DC-free excitation
+    }
+    // Behind the pluck (before index 0, wrapping to the end) the string repeats it, period by
+    // period, so anything that reads further back than one period (a slide down right after
+    // the pluck, or a delay that rounds one frame past it) reads the pluck, never silence.
+    for (int j = 1; j <= kPluckMaxDelay - len; ++j) {
+        pluckBuf_[static_cast<std::size_t>(kPluckMaxDelay - j)] = pluckBuf_[static_cast<std::size_t>(len - 1 - (j - 1) % len)];
     }
     pluckWrite_ = len;
 }
@@ -404,7 +414,12 @@ void CephVoice::stepSample(float& outL, float& outR) noexcept
     }
     case CephModel::Pluck: {
         // One-pole string damping controlled by `t` (higher = brighter, longer ring).
-        const float damp = 0.08f + 0.88f * t;
+        // Tuned at 48 kHz; at another rate the filter keeps the same cutoff in Hz, so the
+        // string is as bright and dies as fast whatever the rate.
+        float damp = 0.08f + 0.88f * t;
+        if (rate_ != kPluckRefRate) {
+            damp = 1.0f - static_cast<float>(std::pow(1.0 - static_cast<double>(damp), static_cast<double>(kPluckRefRate) / rate_));
+        }
         // The loop is the delay line plus the damping filter, which delays the note's
         // frequency too: the line is shortened by that much, so the string plays in tune.
         const double w = kTwoPi * increment_;
@@ -419,7 +434,9 @@ void CephVoice::stepSample(float& outL, float& outR) noexcept
                               pluckBuf_[static_cast<std::size_t>(idx1)] * frac;
         pluckLp_ += damp * (delayed - pluckLp_);
         // Pitch-compensated feedback so high notes don't die too fast.
-        const float decay = 0.992f + 0.0065f * std::min(1.0f, static_cast<float>(increment_ * 20.0));
+        // Applied once per trip round the string; its pitch compensation reads the pitch as at 48 kHz.
+        const double increment48 = rate_ == kPluckRefRate ? increment_ : increment_ * static_cast<double>(rate_) / kPluckRefRate;
+        const float decay = 0.992f + 0.0065f * std::min(1.0f, static_cast<float>(increment48 * 20.0));
         pluckBuf_[static_cast<std::size_t>(pluckWrite_)] = pluckLp_ * decay;
         pluckWrite_ = (pluckWrite_ + 1) % kPluckMaxDelay;
         l = r = std::clamp(delayed * 1.3f, -1.5f, 1.5f);

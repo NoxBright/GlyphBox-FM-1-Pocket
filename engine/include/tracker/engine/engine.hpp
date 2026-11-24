@@ -392,10 +392,10 @@ private:
     } follow_;
     std::uint64_t songLength_ = 0;
 
-    // One playing voice and one fading tail per track (DESIGN.md §5.4).
-    struct TrackVoices {
-        Voice main;
-        Voice tail;
+    // One playing voice and one fading tail per track (DESIGN.md §5.4). The track's
+    // state is plain data, reset by assignment; the two voices are slots that swap roles
+    // on a new note, so a voice (with PLUCK's string inside) is never copied.
+    struct TrackState {
         float instrumentGain = 1.0f; // volume of the instrument that started `main`
         float columnGain = 1.0f;     // Volume column of the step that started `main` (or changed it)
         std::uint8_t level = 0xFF;   // command level (fades, tremolo, cut, retrigger)
@@ -409,6 +409,23 @@ private:
         Glide sendA;
         Glide sendB;
         bool soundedThisBlock = false; // any voice rendered during the current sub-block
+    };
+    struct TrackVoices : TrackState {
+        std::array<Voice, 2> slots{};
+        std::uint8_t mainSlot = 0;
+        Voice& main() noexcept { return slots[mainSlot]; }
+        Voice& tail() noexcept { return slots[mainSlot ^ 1u]; }
+        const Voice& main() const noexcept { return slots[mainSlot]; }
+        const Voice& tail() const noexcept { return slots[mainSlot ^ 1u]; }
+        // The note playing becomes the tail (which it cuts); `main` is then free for the next.
+        void moveMainToTail() noexcept { mainSlot ^= 1u; }
+        void reset() noexcept
+        {
+            static_cast<TrackState&>(*this) = TrackState{};
+            slots[0].stop();
+            slots[1].stop();
+            mainSlot = 0;
+        }
     };
     std::array<TrackVoices, model::kTrackCount> voices_{};
     std::array<std::array<float, kSubBlock * 2>, model::kTrackCount> trackBuffers_{};

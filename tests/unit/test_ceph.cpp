@@ -354,3 +354,89 @@ TEST_CASE("ceph: every pitched model plays the note, FINE and pitch commands mov
     const double octave = 1200.0 * std::log2(measuredHz(l, 2000, noteHzOf(72), 48000) / noteHzOf(72));
     CHECK(std::fabs(octave) < 6.0);
 }
+
+TEST_CASE("ceph: PLUCK rings the same at 48, 96 and 192 kHz, and holds low notes at 192 kHz")
+{
+    // How fast the string's fundamental dies, in dB per second: a straight line fitted to its
+    // level in 20 ms windows, from 20 ms until it is 50 dB down. Before the fix its damping and decay were per
+    // sample, so a higher rate rang longer: C-5 at TIMBRE 30 rang 0.22 s at 48 kHz but 0.56 s
+    // at 192, C-6 at TIMBRE 80 0.13 s against 0.35.
+    auto decayDbPerSecond = [](int rate, int note, int timbre) {
+        CephParams p;
+        p.model = CephModel::Pluck;
+        p.timbre = static_cast<std::uint8_t>(timbre);
+        const auto x = renderLeft(p, note, rate * 2, rate);
+        // The fundamental's level in each window (a Hann-windowed DFT bin at the note).
+        const int window = rate / 50;
+        const double f0 = noteHzOf(note);
+        std::vector<double> t;
+        std::vector<double> db;
+        double startDb = 0.0;
+        for (int w = 1; (w + 1) * window <= static_cast<int>(x.size()); ++w) {
+            double re = 0.0;
+            double im = 0.0;
+            for (int i = 0; i < window; ++i) {
+                const double h = 0.5 - 0.5 * std::cos(6.283185307179586 * i / window);
+                const double v = x[static_cast<std::size_t>(w * window + i)] * h;
+                re += v * std::cos(6.283185307179586 * f0 * i / rate);
+                im -= v * std::sin(6.283185307179586 * f0 * i / rate);
+            }
+            const double level = 10.0 * std::log10(re * re + im * im + 1e-30);
+            if (w == 1) {
+                startDb = level;
+            }
+            if (level < startDb - 50.0) {
+                break;
+            }
+            t.push_back(static_cast<double>(w * window) / rate);
+            db.push_back(level);
+        }
+        const double n = static_cast<double>(t.size());
+        double st = 0.0, sd = 0.0, stt = 0.0, std2 = 0.0;
+        for (std::size_t i = 0; i < t.size(); ++i) {
+            st += t[i];
+            sd += db[i];
+            stt += t[i] * t[i];
+            std2 += t[i] * db[i];
+        }
+        return (n * std2 - st * sd) / (n * stt - st * st);
+    };
+    for (const auto [note, timbre] : {std::pair{60, 0x30}, std::pair{72, 0x80}, std::pair{48, 0x80}}) {
+        const double at48 = decayDbPerSecond(48000, note, timbre);
+        const double at96 = decayDbPerSecond(96000, note, timbre);
+        const double at192 = decayDbPerSecond(192000, note, timbre);
+        INFO("note ", note, " timbre ", timbre, ": ", at48, " / ", at96, " / ", at192, " dB/s at 48/96/192 kHz");
+        CHECK(at48 < -10.0); // it does die away
+        CHECK(std::fabs(at96 / at48 - 1.0) < 0.15);
+        CHECK(std::fabs(at192 / at48 - 1.0) < 0.15);
+    }
+
+    // C-1 (33 Hz) needs a 5870-frame string at 192 kHz; the string held 2048 frames.
+    CephParams low;
+    low.model = CephModel::Pluck;
+    low.timbre = 0xE0;
+    const auto x = renderLeft(low, 12, 192000, 192000);
+    const double cents = 1200.0 * std::log2(measuredHz(x, 20000, noteHzOf(12), 192000) / noteHzOf(12));
+    INFO("C-1 at 192 kHz: ", cents, " cents");
+    CHECK(std::fabs(cents) < 10.0);
+}
+
+TEST_CASE("ceph: PLUCK slid down right after the pluck sounds at once")
+{
+    // A slide down lengthens the string at once: it must read the pluck, not the silence
+    // behind it (before the fix, C-6 slid an octave down was silent for its first 45 frames).
+    CephParams p;
+    p.model = CephModel::Pluck;
+    p.timbre = 0xC0;
+    CephVoice v;
+    v.start(p, EnvelopeParams{}, 72, 1.0f, 48000);
+    v.setPitch(-12.0);
+    std::vector<float> s(400, 0.0f);
+    v.render(s.data(), 200);
+    int firstSound = -1;
+    for (int i = 0; i < 200 && firstSound < 0; ++i) {
+        firstSound = std::fabs(s[static_cast<std::size_t>(2 * i)]) > 1e-4f ? i : -1;
+    }
+    CHECK(firstSound >= 0);
+    CHECK(firstSound < 4);
+}

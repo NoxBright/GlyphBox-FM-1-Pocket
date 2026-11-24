@@ -13,6 +13,12 @@ namespace tracker::engine {
 
 class Voice {
 public:
+    // Never copied: a track swaps its two voices instead (a CEPH voice carries PLUCK's
+    // string, 32 KB). The compiler refuses any copy.
+    Voice() = default;
+    Voice(const Voice&) = delete;
+    Voice& operator=(const Voice&) = delete;
+
     void startSample(const SampleData* data, const SampleParams& p, std::uint8_t note, float gain, int rate,
                      std::uint8_t offset, const EnvelopeParams& env) noexcept
     {
