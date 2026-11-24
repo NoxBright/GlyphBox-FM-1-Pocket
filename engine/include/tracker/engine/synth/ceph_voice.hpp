@@ -81,6 +81,11 @@ private:
     std::array<double, 5> phases_{};
     float fmPrev_ = 0.0f;
     float syncBlepNext_ = 0.0f; // SYNC: the second half of a reset's polyBLEP, for the next sample
+    float dcPole_ = 0.998f; // FOLD's DC blocker, for this rate
+    double superSemi_ = -1.0;            // SUPER: the spread its ratios were worked out for
+    std::array<double, 5> superMult_{};  // SUPER: each saw's pitch ratio
+    float formantT_ = -1.0f;             // FORMANT: the TIMBRE its bands were worked out for
+    std::array<float, 3> formantG_{};    // FORMANT: each band's filter coefficient
     float dcX_ = 0.0f;
     float dcY_ = 0.0f;
 

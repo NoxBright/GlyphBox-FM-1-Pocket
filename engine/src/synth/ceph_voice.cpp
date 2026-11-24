@@ -97,15 +97,26 @@ constexpr std::array<VowelDef, 5> kVowels = {{
     {{300.0f, 870.0f, 2240.0f}, {1.00f, 0.45f, 0.18f}},  // OO
 }};
 
-int indexForByte(std::uint8_t v, int count) noexcept
-{
-    return std::clamp((static_cast<int>(v) * count) / 256, 0, count - 1);
-}
-
 int indexForNorm(float v, int count) noexcept
 {
     return std::clamp(static_cast<int>(v * static_cast<float>(count)), 0, count - 1);
 }
+
+// A setting byte's step, by the rule the sound uses (TIMBRE and COLOR as 0..1, as MOD moves
+// them), so the decode line and the preview always name what plays.
+int indexForByte(std::uint8_t v, int count) noexcept
+{
+    return indexForNorm(static_cast<float>(v) / 255.0f, count);
+}
+
+// 2^(s/12) for s = -12..24, the chord intervals: worked out once, not per sample.
+const std::array<double, 37> kSemitoneRatio = [] {
+    std::array<double, 37> r{};
+    for (int s = -12; s <= 24; ++s) {
+        r[static_cast<std::size_t>(s + 12)] = std::pow(2.0, static_cast<double>(s) / 12.0);
+    }
+    return r;
+}();
 
 // Smooth West-Coast wavefolder.
 float wavefold(float x) noexcept
@@ -182,6 +193,10 @@ void CephVoice::start(const CephParams& p, const EnvelopeParams& env, std::uint8
     syncBlepNext_ = 0.0f;
     dcX_ = 0.0f;
     dcY_ = 0.0f;
+    // FOLD's DC blocker: 0.998 at 48 kHz (about 15 Hz); the same cutoff at other rates.
+    dcPole_ = rate_ == 48000 ? 0.998f : static_cast<float>(std::pow(0.998, 48000.0 / rate_));
+    superSemi_ = -1.0; // no SUPER ratios worked out yet
+    formantT_ = -1.0f; // no FORMANT bands yet
     formants_ = {};
 
     env_.start(env, rate_);
@@ -293,7 +308,7 @@ void CephVoice::stepSample(float& outL, float& outR) noexcept
         const float plsMix = std::clamp((color_ - 0.5f) * 2.0f, 0.0f, 1.0f);
         constexpr std::array<float, 4> panL = {0.65f, 0.40f, 0.60f, 0.35f};
         for (std::size_t i = 0; i < 4; ++i) {
-            const double mult = std::pow(2.0, static_cast<double>(ch.semi[i]) / 12.0);
+            const double mult = kSemitoneRatio[static_cast<std::size_t>(ch.semi[i] + 12)];
             const double dt = std::min(increment_ * mult, 0.48);
             const double ph = phases_[i];
             const float v = triMix * triWave(ph) + sawMix * blepSaw(ph, dt) + plsMix * blepPulse(ph, dt, 0.35);
@@ -318,7 +333,7 @@ void CephVoice::stepSample(float& outL, float& outR) noexcept
         const float bias = (color_ - 0.5f) * 1.4f;
         const float raw = wavefold(base * drive + bias);
         // 1-pole DC blocker (fc ~ 15 Hz at 48 kHz) so asymmetry bias doesn't add DC offset.
-        const float y = raw - dcX_ + 0.998f * dcY_;
+        const float y = raw - dcX_ + dcPole_ * dcY_;
         dcX_ = raw;
         dcY_ = y;
         l = r = y;
@@ -374,10 +389,16 @@ void CephVoice::stepSample(float& outL, float& outR) noexcept
         constexpr std::array<double, 5> spread = {-1.0, -0.45, 0.0, 0.45, 1.0};
         constexpr std::array<float, 5> panL = {0.80f, 0.65f, 0.50f, 0.35f, 0.20f};
         const double maxSemi = 0.65 * static_cast<double>(t * t); // up to ~65 cents spread
+        if (maxSemi != superSemi_) { // the ratios change only when TIMBRE (or MOD) moves
+            superSemi_ = maxSemi;
+            for (std::size_t i = 0; i < 5; ++i) {
+                superMult_[i] = std::pow(2.0, (spread[i] * maxSemi) / 12.0);
+            }
+        }
         const float sideGain = 0.15f + 0.85f * color_;
         const float norm = 1.0f / (1.0f + 2.0f * sideGain);
         for (std::size_t i = 0; i < 5; ++i) {
-            const double mult = std::pow(2.0, (spread[i] * maxSemi) / 12.0);
+            const double mult = superMult_[i];
             const double dt = std::min(increment_ * mult, 0.48);
             const float g = i == 2 ? 1.0f : sideGain;
             const float v = blepSaw(phases_[i], dt) * g;
@@ -457,9 +478,15 @@ void CephVoice::stepSample(float& outL, float& outR) noexcept
         const float maxHz = static_cast<float>(rate_) * 0.44f;
         float sum = 0.0f;
         constexpr float kQ = 0.14f; // k = 1/Q (~7.1 resonance)
+        if (t != formantT_) { // the bands move only when TIMBRE (or MOD) does
+            formantT_ = t;
+            for (std::size_t i = 0; i < 3; ++i) {
+                const float fHz = std::clamp((a.freq[i] + (b.freq[i] - a.freq[i]) * frac) * throat, 80.0f, maxHz);
+                formantG_[i] = static_cast<float>(std::tan(kPi * static_cast<double>(fHz) / static_cast<double>(rate_)));
+            }
+        }
         for (std::size_t i = 0; i < 3; ++i) {
-            const float fHz = std::clamp((a.freq[i] + (b.freq[i] - a.freq[i]) * frac) * throat, 80.0f, maxHz);
-            const float g = static_cast<float>(std::tan(kPi * static_cast<double>(fHz) / static_cast<double>(rate_)));
+            const float g = formantG_[i];
             const float amp = a.gain[i] + (b.gain[i] - a.gain[i]) * frac;
             sum += formants_[i].processBandpass(exc, g, kQ) * amp;
         }
@@ -537,7 +564,7 @@ float CephVoice::previewSample(const CephParams& p, double phase) noexcept
         const ChordDef& ch = kChords[static_cast<std::size_t>(indexForByte(p.timbre, static_cast<int>(kChords.size())))];
         float sum = 0.0f;
         for (int s : ch.semi) {
-            const double ph = std::fmod(phase * std::pow(2.0, static_cast<double>(s) / 12.0), 1.0);
+            const double ph = std::fmod(phase * kSemitoneRatio[static_cast<std::size_t>(s + 12)], 1.0);
             sum += static_cast<float>(std::sin(ph * kTwoPi)) * (1.0f - c) + static_cast<float>(2.0 * ph - 1.0) * c;
         }
         return std::clamp(sum * 0.35f, -1.0f, 1.0f);

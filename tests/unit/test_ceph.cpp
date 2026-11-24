@@ -440,3 +440,58 @@ TEST_CASE("ceph: PLUCK slid down right after the pluck sounds at once")
     CHECK(firstSound >= 0);
     CHECK(firstSound < 4);
 }
+
+namespace {
+
+// Level (dB) of the frequency `hz` in a stretch of `x`.
+double levelAt(const std::vector<float>& x, int from, int n, double hz, int rate)
+{
+    double re = 0.0;
+    double im = 0.0;
+    for (int i = 0; i < n; ++i) {
+        const double w = 0.5 - 0.5 * std::cos(6.283185307179586 * i / n);
+        const double v = x[static_cast<std::size_t>(from + i)] * w;
+        re += v * std::cos(6.283185307179586 * hz * i / rate);
+        im -= v * std::sin(6.283185307179586 * hz * i / rate);
+    }
+    return 10.0 * std::log10(re * re + im * im + 1e-30);
+}
+
+} // namespace
+
+TEST_CASE("ceph: the chord the decode line names is the chord that plays")
+{
+    // At TIMBRE 55 the decode line said MAJ while SUS4 played (two different byte-to-step
+    // rules). The chord's second note shows which: a major third (+4) or a fourth (+5).
+    for (int timbre : {0x15, 0x2B, 0x40, 0x55, 0x6A, 0x80, 0x95, 0xAA}) {
+        const std::string_view name = CephVoice::chordName(static_cast<std::uint8_t>(timbre));
+        if (name != "MAJ" && name != "SUS4") {
+            continue;
+        }
+        CephParams p;
+        p.model = CephModel::Chord;
+        p.timbre = static_cast<std::uint8_t>(timbre);
+        p.color = 0x00; // triangles: clean partials
+        const auto x = renderLeft(p, 48, 16384);
+        const double third = levelAt(x, 4096, 8192, noteHzOf(52), 48000);
+        const double fourth = levelAt(x, 4096, 8192, noteHzOf(53), 48000);
+        INFO("TIMBRE ", timbre, " decodes ", name, ": third ", third, " dB, fourth ", fourth, " dB");
+        CHECK((name == "MAJ") == (third > fourth));
+    }
+}
+
+TEST_CASE("ceph: FOLD keeps its bass at 192 kHz (its DC blocker follows the rate)")
+{
+    // The DC blocker's 0.998 cut at 15 Hz at 48 kHz but 61 Hz at 192 kHz, thinning low notes.
+    CephParams p;
+    p.model = CephModel::Fold;
+    p.timbre = 0x00;
+    p.color = 0x80;
+    const int note = 17; // F-1, 44 Hz
+    const auto a = renderLeft(p, note, 48000, 48000);
+    const auto b = renderLeft(p, note, 192000, 192000);
+    const double at48 = levelAt(a, 24000, 16384, noteHzOf(note), 48000);
+    const double at192 = levelAt(b, 96000, 65536, noteHzOf(note), 192000) - 20.0 * std::log10(4.0); // 4x the frames
+    INFO("44 Hz: ", at48, " dB at 48 kHz, ", at192, " dB at 192");
+    CHECK(std::fabs(at192 - at48) < 0.5);
+}
