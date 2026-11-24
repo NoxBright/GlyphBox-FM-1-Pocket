@@ -495,3 +495,74 @@ TEST_CASE("ceph: FOLD keeps its bass at 192 kHz (its DC blocker follows the rate
     INFO("44 Hz: ", at48, " dB at 48 kHz, ", at192, " dB at 192");
     CHECK(std::fabs(at192 - at48) < 0.5);
 }
+
+TEST_CASE("ceph: the FM ratio the decode line names is the ratio that plays")
+{
+    // With a small index FM2 is the carrier plus sidebands at carrier + and - the modulator, so
+    // the strongest upper sideband sits at (1 + ratio) x the note. Bytes where the old decode
+    // rule named the ratio below (55: 2.0X shown, 3.0X heard; AA: 6.0X shown, 7.0X heard), and
+    // one in a step's middle. Whole-number ratios only: with 0.5X and 1.5X a second sideband
+    // lands on the neighbour's first, so the check could not tell them apart.
+    const double ratios[] = {0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 12.0, 16.0};
+    for (int color : {0x55, 0x80, 0xAA}) {
+        const std::string_view name = CephVoice::fmRatioName(static_cast<std::uint8_t>(color));
+        double shown = 0.0;
+        for (std::size_t i = 0; i < 12; ++i) {
+            if (CephVoice::fmRatioName(static_cast<std::uint8_t>(i * 255 / 11)) == name) {
+                shown = ratios[i];
+            }
+        }
+        REQUIRE(shown > 0.0);
+        CephParams p;
+        p.model = CephModel::Fm2;
+        p.timbre = 0x50; // a small index: clean sidebands
+        p.color = static_cast<std::uint8_t>(color);
+        const int note = 36; // C-3, 131 Hz: every sideband well under Nyquist
+        const auto x = renderLeft(p, note, 16384);
+        const double f0 = noteHzOf(note);
+        const double atShown = levelAt(x, 4096, 8192, f0 * (1.0 + shown), 48000);
+        for (double other : ratios) {
+            if (other != shown && std::fabs(other - shown) <= 1.0) { // the neighbouring steps
+                const double atOther = levelAt(x, 4096, 8192, f0 * (1.0 + other), 48000);
+                INFO("COLOR ", color, " decodes ", name, ": ", atShown, " dB there, ", atOther, " dB at ", other, "X");
+                CHECK(atShown > atOther + 10.0);
+            }
+        }
+    }
+}
+
+TEST_CASE("ceph: MOD moves TIMBRE at each note and lets it settle; 00 leaves it still")
+{
+    // FOLD's TIMBRE is how hard it folds: harmonics above the fundamental. With MOD up the note
+    // starts folded harder and settles to TIMBRE; MOD down starts softer; MOD 00 stays the same.
+    auto upperShare = [](const std::vector<float>& x, int from, double f0) {
+        const double fundamental = std::pow(10.0, levelAt(x, from, 4096, f0, 48000) / 10.0);
+        double upper = 0.0;
+        for (int h = 2; h <= 12; ++h) {
+            upper += std::pow(10.0, levelAt(x, from, 4096, f0 * h, 48000) / 10.0);
+        }
+        return 10.0 * std::log10(upper / fundamental);
+    };
+    const int note = 48;
+    const double f0 = noteHzOf(note);
+    auto earlyAndLate = [&](int mod) {
+        CephParams p;
+        p.model = CephModel::Fold;
+        p.timbre = 0x40;
+        p.color = 0x80;
+        p.mod = static_cast<std::int8_t>(mod);
+        p.modDecay = 0x40; // about 0.25 s
+        const auto x = renderLeft(p, note, 48000);
+        return std::pair{upperShare(x, 0, f0), upperShare(x, 40000, f0)};
+    };
+    const auto [still0, still1] = earlyAndLate(0);
+    const auto [up0, up1] = earlyAndLate(100);
+    const auto [down0, down1] = earlyAndLate(-60);
+    INFO("harmonics over fundamental, early / late: MOD 00 ", still0, " / ", still1, ", up ", up0, " / ", up1, ", down ",
+         down0, " / ", down1, " dB");
+    CHECK(std::fabs(still0 - still1) < 1.0); // no MOD: the same all through
+    CHECK(up0 > still0 + 6.0);               // MOD up: harder at the start ...
+    CHECK(std::fabs(up1 - still1) < 1.0);    // ... settling to TIMBRE
+    CHECK(down0 < still0 - 3.0);             // MOD down: softer at the start
+    CHECK(std::fabs(down1 - still1) < 1.0);
+}
