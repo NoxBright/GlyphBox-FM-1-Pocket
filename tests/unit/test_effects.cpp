@@ -135,14 +135,20 @@ TEST_CASE("filter: a full-range cutoff sweep has no zipper (M3 exit criterion, m
     CHECK(smooth < 0.05f); // a 0.5-amplitude 440 Hz sine alone has a second difference of 0.0042
 }
 
-TEST_CASE("bit crush: 1 bit leaves three levels; a low rate holds samples")
+TEST_CASE("bit crush: 1 bit leaves two levels, the sign, however quiet; a low rate holds samples")
 {
     const auto x = sine(220.0, 4800, 0.9f);
     auto c = make(EffectType::BitCrush, {{0, 0x00}});
     const auto y = run(*c, x);
     for (std::size_t i = 0; i < y.size(); ++i) {
-        CHECK((y[i] == -1.0f || y[i] == 0.0f || y[i] == 1.0f));
+        CHECK((y[i] == -0.5f || y[i] == 0.5f)); // decision 0051: never 0
+        CHECK((y[i] >= 0.0f) == (x[i] >= 0.0f));
     }
+    // A quiet signal (-14 dB, under half scale) still comes through as the same square wave.
+    auto q = make(EffectType::BitCrush, {{0, 0x00}});
+    const auto quiet = run(*q, sine(220.0, 4800, 0.2f));
+    CHECK(*std::max_element(quiet.begin(), quiet.end()) == 0.5f);
+    CHECK(*std::min_element(quiet.begin(), quiet.end()) == -0.5f);
     auto h = make(EffectType::BitCrush, {{1, 0x00}}); // 300 Hz
     const auto z = run(*h, x);
     int changes = 0;

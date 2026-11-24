@@ -54,3 +54,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0048](0048-name-glyph-box.md) | The app is named Glyph-Box | accepted |
 | [0049](0049-portable-folders.md) | Portable folders and the export location | accepted |
 | [0050](0050-typing-names.md) | Typing names with the pad | accepted |
+| [0051](0051-one-bit-crush.md) | 1-bit crush is two levels | accepted |

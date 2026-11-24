@@ -256,7 +256,7 @@ Every parameter maps `00`–`FF` onto its own range and glides over 5 ms when it
 <!-- effects:end -->
 
 - **FILTER:** low‑, high‑ or band‑pass, 20 Hz–20 kHz, resonance up to about +20 dB. Sweeping CUTOFF from the FX column is smooth.
-- **DRIVE:** soft distortion with a tone control. **CRUSH:** fewer bits and a lower sample rate.
+- **DRIVE:** soft distortion with a tone control. **CRUSH:** fewer bits and a lower sample rate. At 1 bit only the sign is left: any sound, however quiet, becomes a square wave at half level.
 - **EQ:** a bass shelf at 200 Hz, a movable mid band and a treble shelf at 5 kHz, each ±15 dB (`80` = flat).
 - **COMP:** evens out levels. **CHORUS:** width and movement. **DELAY:** echoes from 10 to 500 ms, darker with each repeat. Its MIX sets how loud the echoes are, added on top of the dry sound; at `FF` the dry sound stays at full level (the other MIX controls cross‑fade from dry to wet).
 - Strip **PAN** `80` is centre; **WIDTH** `00` folds the track to mono. **SEND A/B** feed the shared delay and reverb (FX slots `9` and `A`); **MASTER** is FX slot `B`.

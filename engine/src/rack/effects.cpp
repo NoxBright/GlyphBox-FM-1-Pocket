@@ -158,7 +158,10 @@ void BitCrush::process(float* stereo, int frames) noexcept
             if (take) {
                 held_[static_cast<std::size_t>(c)] = dry;
             }
-            const float wet = std::round(held_[static_cast<std::size_t>(c)] * half) / half;
+            // 1 bit is two levels, the sign (decision 0051): rounding would give -1, 0 and +1
+            // and silence everything under half scale. Deeper settings round as before.
+            const float h = held_[static_cast<std::size_t>(c)];
+            const float wet = bits_ == 1 ? (h >= 0.0f ? 0.5f : -0.5f) : std::round(h * half) / half;
             stereo[2 * i + c] = dry * (1.0f - mix) + wet * mix; // exact at 0 % and 100 %
         }
     }
