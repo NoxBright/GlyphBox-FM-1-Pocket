@@ -129,7 +129,7 @@ App settings, not the project's: they are kept in `settings.txt` in the app's fo
   - **FORMANT:** a voice: TIMBRE moves through the vowels AH, EH, EE, OH, OO; COLOR makes the throat smaller or bigger.
   - **RING:** two oscillators multiplied, a metallic or bell sound: TIMBRE sets the second one's pitch, COLOR blends sine to saw.
   - On very high notes, FOLD and FM2 soften by themselves rather than turn into harsh noise.
-- **CRUSH** `1`–`F` makes a chip or CEPH sound rougher on purpose; `C` is the classic 4‑bit sound.
+- **CRUSH** `1`–`F` makes a chip or CEPH sound rougher on purpose; `C` is the classic 4‑bit sound. `F` keeps only the sign: any wave becomes a square at half level.
 - **Envelope (every type, right column):** ATT (attack), DEC (decay), SUS (sustain level) and REL (release). Times go from `00` (instant) to `FF` (10 s); the decode line shows each one in seconds. REL is the time the fade takes from whatever level the note has reached, so a note at a low sustain fades out over the same time as a loud one. **RPT** (repeat, under REL) makes the attack and decay cycle while the note is held: after decaying to SUS the level climbs back to full at the attack's speed (5 ms if ATT is `00`) and decays again, a pulsing note; it needs a DEC and a SUS below `FF`. Release ends it as usual.
 - **TABLE (every type, right column):** a table that every note of this instrument starts, so a sound-designed drum or lead doesn't need a `0Z` on each note. `--` is none. A `0Z` on the note starts its own table instead, and `0Z` with a number that is not a table (`80`–`FF`) plays that note without one. **SELECT+Right** opens the table.
 - **START** plays the instrument: a sample at its root note, a chip or CEPH at C‑4.

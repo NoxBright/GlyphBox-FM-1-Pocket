@@ -56,3 +56,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0050](0050-typing-names.md) | Typing names with the pad | accepted |
 | [0051](0051-one-bit-crush.md) | 1-bit crush is two levels | accepted |
 | [0052](0052-ceph-macro-synth.md) | CEPH, a multi-model macro synth instrument | accepted |
+| [0053](0053-crush-f-two-levels.md) | CRUSH F is two levels, for chip and CEPH instruments | accepted |

@@ -555,7 +555,10 @@ void CephVoice::render(float* out, int frames) noexcept
         float l = 0.0f;
         float r = 0.0f;
         stepSample(l, r);
-        if (crushLevels_ > 0) {
+        if (crushLevels_ == 2) {
+            l = l >= 0.0f ? 0.5f : -0.5f; // CRUSH F: two levels, the sign (decision 0053)
+            r = r >= 0.0f ? 0.5f : -0.5f;
+        } else if (crushLevels_ > 0) {
             l = std::clamp(std::round(l * crushHalf) / crushHalf, -1.0f, 1.0f);
             r = std::clamp(std::round(r * crushHalf) / crushHalf, -1.0f, 1.0f);
         }

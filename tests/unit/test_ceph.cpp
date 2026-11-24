@@ -8,6 +8,7 @@
 #include "tracker/engine/synth/ceph_params.hpp"
 #include "tracker/engine/synth/ceph_voice.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
+#include "tracker/engine/synth/chip_voice.hpp"
 #include "tracker/engine/synth/midi_params.hpp"
 #include "tracker/ui/framebuffer.hpp"
 #include "tracker/ui/screens/instrument_screen.hpp"
@@ -605,10 +606,9 @@ TEST_CASE("ceph: every model through every setting: finite, bounded, sounding, r
 {
     // A lighter version of the full sweep (every value of every setting on 7 notes and three
     // rates, 86 000 cases, run once by hand): 16 values of each setting across its range.
-    // CRUSH E and F are left out of the "sounding" check. Any quantiser drops a wave smaller
-    // than half its step, and E's step is a quarter of full level (FORMANT far above its
-    // vowels is that quiet); F rounds to -1, 0 and +1, so even an ordinary wave under half
-    // level is silent (SYNC always), as the rack's 1-bit crush was before decision 0051.
+    // CRUSH E is left out of the "sounding" check: any quantiser drops a wave smaller than half
+    // its step, and E's step is a quarter of full level (FORMANT far above its vowels is that
+    // quiet). CRUSH F keeps only the sign (decision 0053), so it always sounds.
     const auto allocBefore = rt::allocationsInRealtime();
     int cases = 0;
     for (int m = 0; m < kCephModelCount; ++m) {
@@ -650,7 +650,7 @@ TEST_CASE("ceph: every model through every setting: finite, bounded, sounding, r
                     CHECK(finite);
                     CHECK(peak < 1.0f);
                     CHECK_FALSE(voice.active()); // 75 ms after release: done
-                    if (!(setting == 5 && v >= 14)) {
+                    if (!(setting == 5 && v == 14)) {
                         float heldPeak = 0.0f;
                         for (float x : held) {
                             heldPeak = std::max(heldPeak, std::fabs(x));
@@ -663,4 +663,36 @@ TEST_CASE("ceph: every model through every setting: finite, bounded, sounding, r
     }
     CHECK(rt::allocationsInRealtime() == allocBefore);
     CHECK(cases == 8 * 6 * 16 * 4);
+}
+
+TEST_CASE("ceph and chips: CRUSH F is two levels, the sign, however quiet the wave (decision 0053)")
+{
+    // It rounded to -1, 0 and +1: SYNC's default wave never reaches half level, so CRUSH F
+    // made it silent, and the chip instruments' CRUSH F did the same to quiet waves.
+    CephParams p;
+    p.model = CephModel::Sync;
+    p.crush = 15;
+    const auto x = renderLeft(p, 48, 4800);
+    float lo = 0.0f;
+    float hi = 0.0f;
+    for (float v : x) {
+        lo = std::min(lo, v);
+        hi = std::max(hi, v);
+        CHECK((v == 0.25f || v == -0.25f)); // +-0.5 at the voice's level (0.5)
+    }
+    CHECK(hi > 0.0f); // both halves of the wave
+    CHECK(lo < 0.0f);
+
+    // The chip instruments crush their oscillator, which is full scale, so CRUSH F made three
+    // levels there (0 near every zero crossing); now two, like CEPH's.
+    ChipParams cp;
+    cp.shape = 1; // triangle
+    cp.crush = 15;
+    ChipVoice chip;
+    chip.start(InstrumentType::Wave, cp, EnvelopeParams{}, 48, 1.0f, 48000);
+    std::vector<float> s(4800 * 2, 0.0f);
+    chip.render(s.data(), 4800);
+    for (float v : s) {
+        CHECK((v == 0.25f || v == -0.25f)); // +-0.5 at the voice's level (0.5)
+    }
 }

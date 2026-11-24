@@ -225,7 +225,9 @@ void ChipVoice::render(float* out, int frames) noexcept
             }
         }
         float y = oscillator();
-        if (crushLevels_ > 0) {
+        if (crushLevels_ == 2) {
+            y = y >= 0.0f ? 0.5f : -0.5f; // CRUSH F: two levels, the sign (decision 0053)
+        } else if (crushLevels_ > 0) {
             const float half = static_cast<float>(crushLevels_) * 0.5f;
             y = std::round(y * half) / half;
         }
