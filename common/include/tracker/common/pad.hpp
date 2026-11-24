@@ -34,6 +34,10 @@ constexpr bool isHeld(PadBits bits, PadButton b) noexcept { return (bits & padBi
 
 inline constexpr PadBits kAllPadBits = static_cast<PadBits>((1u << kPadButtonCount) - 1u);
 
+// What the key-press report gives for a gamepad button (not a key name SDL
+// uses), so key rebinding can be left with the pad alone (M5.D3).
+inline constexpr std::string_view kGamepadPressName = "Gamepad";
+
 constexpr std::string_view padButtonName(PadButton b) noexcept
 {
     switch (b) {

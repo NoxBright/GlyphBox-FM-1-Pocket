@@ -184,6 +184,12 @@ std::span<const int> InstrumentScreen::fieldsFor(InstrumentType type) noexcept
     }
 }
 
+int InstrumentScreen::fieldOn(int field, InstrumentType type) noexcept
+{
+    const std::span<const int> fields = fieldsFor(type);
+    return std::find(fields.begin(), fields.end(), field) != fields.end() ? field : Type;
+}
+
 void InstrumentScreen::open(int instrument, int track) noexcept
 {
     instrument_ = std::clamp(instrument, 0, kInstrumentCount - 1);
@@ -372,6 +378,9 @@ void InstrumentScreen::reset(ScreenContext& ctx)
 void InstrumentScreen::handle(const Action& a, ScreenContext& ctx)
 {
     const InstrumentType type = current(ctx, instrument_).type;
+    // Another instrument (open, L/R), an undo or a load can change the type under
+    // the cursor: never act on a setting this type does not have.
+    field_ = fieldOn(field_, type);
     const std::span<const int> fields = fieldsFor(type);
     const auto at = std::find(fields.begin(), fields.end(), field_);
     const int index = at == fields.end() ? 0 : static_cast<int>(at - fields.begin());
@@ -429,10 +438,7 @@ void InstrumentScreen::handle(const Action& a, ScreenContext& ctx)
     default: break;
     }
     // A type change can leave the cursor on a setting the new type does not have.
-    const std::span<const int> now = fieldsFor(current(ctx, instrument_).type);
-    if (std::find(now.begin(), now.end(), field_) == now.end()) {
-        field_ = Type;
-    }
+    field_ = fieldOn(field_, current(ctx, instrument_).type);
 }
 
 void InstrumentScreen::play(ScreenContext& ctx)
@@ -724,12 +730,13 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     const Song& song = ctx.doc.song();
     const Instrument& inst = current(ctx, instrument_);
     const InstrumentType type = inst.type;
+    const int field = fieldOn(field_, type); // a stale cursor (undo, load, another instrument) shows on TYPE
     drawTextAt(fb, 0, 0, "INSTRUMENT", Colour::Title);
     drawTextAt(fb, 11, 0, hex2(static_cast<std::uint8_t>(instrument_)).view(), Colour::Value);
 
     auto label = [&](int f, std::string_view text) {
         drawTextAt(fb, isRight(f) ? kEnvLabelCol : kLabelCol, rowOf(f, type), text,
-                   f == field_ ? Colour::Text : Colour::Label);
+                   f == field ? Colour::Text : Colour::Label);
     };
     label(Type, "TYPE");
     drawTextAt(fb, kValueCol, kFieldRow[Type], typeName(type), Colour::Name);
@@ -744,7 +751,7 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         std::copy_n(s.data(), n, stable);
         cursorText = std::string_view(stable, n);
     };
-    if (field_ == Type) {
+    if (field == Type) {
         put(typeName(type));
     }
 
@@ -757,7 +764,7 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         } else {
             drawTextAt(fb, kEnvValueCol, rowOf(F::Table, type), hex2(static_cast<std::uint8_t>(table)).view(), Colour::Value);
         }
-        if (field_ == F::Table) {
+        if (field == F::Table) {
             put(table < 0 ? std::string_view("--") : hex2(static_cast<std::uint8_t>(table)).view());
         }
     }
@@ -772,14 +779,14 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
             label(f, kFieldLabel[f]);
             const bool neutral = (f == Sustain) ? env[i] == 0xFF : env[i] == 0;
             drawTextAt(fb, kEnvValueCol, rowOf(f, type), hex2(env[i]).view(), neutral ? Colour::Empty : Colour::Value);
-            if (f == field_) {
+            if (f == field) {
                 put(hex2(env[i]).view());
             }
         }
         label(F::Repeat, kFieldLabel[F::Repeat]);
         const std::string_view rpt = e.repeat ? "ON" : "--";
         drawTextAt(fb, kEnvValueCol, rowOf(F::Repeat, type), rpt, e.repeat ? Colour::Name : Colour::Empty);
-        if (field_ == F::Repeat) {
+        if (field == F::Repeat) {
             put(rpt);
         }
     }
@@ -815,7 +822,7 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
             drawTextAt(fb, kValueCol, kFieldRow[LoopStart], hex4(p.loopStart, buf), Colour::Empty);
         }
         drawWaveform(fb, data, p);
-        switch (field_) {
+        switch (field) {
         case Sample: put(hex2(p.sampleSlot).view()); break;
         case Volume: put(hex2(p.volume).view()); break;
         case Root: put(noteText(p.rootNote).view()); break;
@@ -851,7 +858,7 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
             drawTextAt(fb, kValueCol, rowOf(Morph, type), hex2(p.morph).view(), p.morph == 0 ? Colour::Empty : Colour::Value);
         }
         drawChipWave(fb, type, p, song);
-        switch (field_) {
+        switch (field) {
         case Volume: put(hex2(p.volume).view()); break;
         case Shape: put(shape); break;
         case Sweep: put(hex2(static_cast<std::uint8_t>(p.sweep)).view()); break;
@@ -889,7 +896,7 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
             const std::string_view v = text(f, buf);
             const Colour colour = f == Channel ? Colour::Name : v == "--" ? Colour::Empty : Colour::Value;
             drawTextAt(fb, kValueCol, rowOf(f, type), v, colour);
-            if (f == field_) {
+            if (f == field) {
                 put(v);
             }
         }
@@ -899,10 +906,10 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         drawTextAt(fb, 0, kWaveTopRow + 1, "(START THE APP WITH --MIDI-OUT)", Colour::Label);
     }
 
-    drawCursor(fb, valueColOf(field_), rowOf(field_, type), cursorText);
+    drawCursor(fb, valueColOf(field), rowOf(field, type), cursorText);
 
     fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);
-    drawDecode(fb, field_, inst, data);
+    drawDecode(fb, field, inst, data);
 }
 
 } // namespace tracker::ui

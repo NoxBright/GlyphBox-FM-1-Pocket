@@ -199,6 +199,32 @@ TEST_CASE("instrument: NONE becomes SAMPLE with A, and switching back keeps the 
     CHECK(r.shell.instrumentScreen().field() == InstrumentScreen::Root);
 }
 
+TEST_CASE("instrument: after an undo changes the type, the cursor never edits a setting the type lacks")
+{
+    Rig r(AppShell::Instrument);
+    r.act(ActionType::NextItem, Direction::Up, 5); // instrument 05: NONE
+    r.value(Direction::Right, 4);                  // SAMPLE, PULSE, WAVE, NOISE
+    r.value(Direction::Right);                     // MIDI
+    REQUIRE(r.doc.song().instruments[5].type == InstrumentType::MidiOut);
+    r.field(2); // VELOCITY: its default is not 0, so writing it would show
+    REQUIRE(r.shell.instrumentScreen().field() == InstrumentScreen::Velocity);
+
+    r.act(ActionType::Undo); // back to NOISE, with the cursor still on a MIDI setting
+    REQUIRE(r.doc.song().instruments[5].type == InstrumentType::Noise);
+    const Instrument before = r.doc.song().instruments[5];
+    r.act(ActionType::Cut); // B+A: must not write a MIDI byte into the noise instrument
+    CHECK(r.doc.song().instruments[5].params == before.params);
+    CHECK(r.shell.instrumentScreen().field() == InstrumentScreen::Type);
+
+    // Another instrument of another type, opened with the cursor on a sample setting.
+    r.act(ActionType::PrevItem, Direction::Up, 5); // instrument 00: SAMPLE
+    r.field(InstrumentScreen::Start);
+    r.shell.instrumentScreen().open(5, 0);
+    CHECK(InstrumentScreen::fieldOn(r.shell.instrumentScreen().field(), InstrumentType::Noise) == InstrumentScreen::Type);
+    r.act(ActionType::Cut);
+    CHECK(r.doc.song().instruments[5].params == before.params);
+}
+
 TEST_CASE("instrument: START auditions at the root note; START again stops a ringing preview")
 {
     Rig r(AppShell::Instrument);

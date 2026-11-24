@@ -319,6 +319,16 @@ TEST_CASE("settings screen: A on KEYS asks for each button's key in turn; Escape
     CHECK(r.screen.capturing() == -1);
     CHECK(r.host.applies == 1);
     CHECK(r.host.s.keys[static_cast<std::size_t>(PadButton::Up)] == "W");
+
+    // With only a pad: any pad button cancels, so no one is stuck without a keyboard.
+    r.host.keyPresses = {std::string(kGamepadPressName)}; // the pad's A that started it: forgotten
+    r.act(ActionType::Confirm);
+    REQUIRE(r.screen.capturingKeys());
+    r.host.keyPresses = {std::string(kGamepadPressName)};
+    r.screen.tick(r.ctx);
+    CHECK_FALSE(r.screen.capturingKeys());
+    CHECK(r.screen.message() == "KEYS UNCHANGED");
+    CHECK(r.host.applies == 1);
 }
 
 TEST_CASE("settings screen: devices wait for A; moving away forgets; reaching them refreshes the lists")

@@ -119,7 +119,9 @@ struct Input::Impl {
     // events guarantees every tap reaches the grammar. Event watches may run on
     // any thread that pushes events, hence atomic.
     std::atomic<PadBits> latched{0};
-    // The last key pressed, bound or not (rebinding on the Settings screen, M5.D3).
+    // The last key pressed, bound or not (rebinding on the Settings screen, M5.D3),
+    // or kPadPress for a gamepad button.
+    static constexpr int kPadPress = -1;
     std::atomic<int> lastKey{SDL_SCANCODE_UNKNOWN};
 
     static bool SDLCALL onEvent(void* userdata, SDL_Event* e)
@@ -134,6 +136,7 @@ struct Input::Impl {
                 }
             }
         } else if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+            self->lastKey.store(kPadPress, std::memory_order_relaxed);
             if (SDL_Gamepad* g = SDL_GetGamepadFromID(e->gbutton.which)) {
                 bit = gamepadButtonBit(g, static_cast<SDL_GamepadButton>(e->gbutton.button), self->config.faceLayout);
             }
@@ -260,6 +263,9 @@ std::string Input::takeKeyPress()
     const int key = impl_->lastKey.exchange(SDL_SCANCODE_UNKNOWN, std::memory_order_relaxed);
     if (key == SDL_SCANCODE_UNKNOWN) {
         return {};
+    }
+    if (key == Impl::kPadPress) {
+        return std::string(kGamepadPressName);
     }
     const char* name = SDL_GetScancodeName(static_cast<SDL_Scancode>(key));
     return name != nullptr ? std::string(name) : std::string();

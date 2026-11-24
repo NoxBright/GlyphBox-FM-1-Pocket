@@ -7,6 +7,10 @@
 #include "tracker/ui/framebuffer.hpp"
 #include "tracker/ui/fx_text.hpp"
 #include "tracker/ui/shell/app_shell.hpp"
+#include "tracker/ui/text.hpp"
+
+#include <algorithm>
+#include <string_view>
 
 #include <doctest.h>
 
@@ -157,4 +161,21 @@ TEST_CASE("rack screen: live values show beside stored ones when the FX column c
     r.telemetry.rack.values[0][1][3] = 0x10; // the FX column moved OUTPUT
     r.shell.draw(r.fb, r.ctx);
     CHECK(count(r.fb, Colour::Play) > same);
+}
+
+TEST_CASE("FX addresses 9x, Ax and Bx decode as the mixer's parameters, not an empty rack slot")
+{
+    const Rack rack{}; // an empty rack: the mixer's parameters must still show
+    constexpr std::string_view names[3] = {"SEND A", "SEND B", "MASTER"};
+    for (int m = 0; m < 3; ++m) {
+        const auto address = static_cast<std::uint8_t>((kFxSlotBusA + m) << 4); // parameter 0
+        Framebuffer shown;
+        drawFxDecode(shown, 5, address, 0x80, rack);
+        const ParamInfo& p = mixerInfo(m).params[0];
+        Framebuffer expected;
+        drawTextAt(expected, 0, 5, names[m], Colour::Accent);
+        drawTextAt(expected, 7, 5, p.name, Colour::Label);
+        drawTextAt(expected, 17, 5, paramText(p, 0x80), Colour::Value);
+        CHECK_MESSAGE(std::equal(shown.pixels().begin(), shown.pixels().end(), expected.pixels().begin()), names[m]);
+    }
 }

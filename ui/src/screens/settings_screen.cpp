@@ -193,7 +193,7 @@ void SettingsScreen::tick(ScreenContext& ctx)
     if (key.empty()) {
         return;
     }
-    if (key == "Escape") {
+    if (key == "Escape" || key == kGamepadPressName) { // any pad button cancels: no one is stuck without a keyboard
         capturing_ = -1;
         message_ = "KEYS UNCHANGED";
         messageOk_ = true;
@@ -391,7 +391,7 @@ void SettingsScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         for (char& c : button) {
             c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
         }
-        decode = message_.empty() ? "PRESS THE KEY FOR " + button + " (ESC: CANCEL)" : message_;
+        decode = message_.empty() ? "KEY FOR " + button + "? ESC OR PAD: CANCEL" : message_;
         decodeColour = message_.empty() ? Colour::Accent2 : Colour::Warn;
     } else if (drafting_ == field_) {
         decode = field_ == Output || field_ == Buffer ? "A: RESTART AUDIO WITH THIS"

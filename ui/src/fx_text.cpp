@@ -103,7 +103,9 @@ void drawFxDecode(Framebuffer& fb, int row, std::uint8_t address, std::uint8_t v
         drawTextAt(fb, 3, row, info.name, info.type == EffectType::None ? Colour::Empty : Colour::Name);
         col = 10;
     }
-    if (slot > 0 && info.type == EffectType::None) {
+    // An empty rack slot. The mixer's (send A, send B, master) have no effect type
+    // but always have their parameters.
+    if (slot > 0 && slot < kFxSlotBusA && info.type == EffectType::None) {
         drawTextAt(fb, col, row, "NO EFFECT HERE (RACK)", Colour::Empty);
         return;
     }

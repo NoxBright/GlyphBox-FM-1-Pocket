@@ -74,6 +74,8 @@ public:
 
     // The settings the instrument's type shows, in Up/Down order.
     static std::span<const int> fieldsFor(engine::model::InstrumentType type) noexcept;
+    // `field` if the type has it, else TYPE.
+    static int fieldOn(int field, engine::model::InstrumentType type) noexcept;
 
 private:
     void change(ScreenContext& ctx, int small, int big, bool isBig);
