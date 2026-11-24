@@ -1,6 +1,7 @@
 // M3.3: the v1 rack effects, measured.
 
 #include "tracker/engine/denormals.hpp"
+#include "tracker/engine/rack/bus_effects.hpp"
 #include "tracker/engine/rack/effect_info.hpp"
 #include "tracker/engine/rack/effects.hpp"
 
@@ -302,5 +303,67 @@ TEST_CASE("every effect: random input and random parameter changes stay finite; 
         std::vector<float> silence(4096 * 2, 0.0f);
         e->process(silence.data(), 4096);
         CHECK(peakOf(silence, 0) == 0.0f);
+    }
+}
+
+namespace {
+
+// The reverb's tail, 0.4-0.8 s after a 0.3 s sine at `hz` stops, as RMS.
+double reverbTail(int rate, double hz)
+{
+    Reverb rv;
+    const std::uint8_t params[3] = {0xC0, 0xFF, 0x00}; // big room, full damping, no predelay
+    rv.reset(rate, params);
+    const int frames = rate; // 1 s
+    std::vector<float> x(static_cast<std::size_t>(frames) * 2, 0.0f);
+    for (int i = 0; i < rate * 3 / 10; ++i) {
+        const auto v = static_cast<float>(0.5 * std::sin(2.0 * kPi * hz * i / rate));
+        x[static_cast<std::size_t>(2 * i)] = v;
+        x[static_cast<std::size_t>(2 * i + 1)] = v;
+    }
+    rv.process(x.data(), frames);
+    double s = 0.0;
+    int n = 0;
+    for (int i = rate * 4 / 10; i < rate * 8 / 10; ++i) {
+        s += static_cast<double>(x[static_cast<std::size_t>(2 * i)]) * x[static_cast<std::size_t>(2 * i)];
+        ++n;
+    }
+    return std::sqrt(s / n);
+}
+
+} // namespace
+
+TEST_CASE("reverb damping sounds the same at 48, 96 and 192 kHz")
+{
+    // How much darker a 6 kHz tail is than a 300 Hz one: set by DAMP, not by the rate.
+    auto darkness = [](int rate) { return 20.0 * std::log10(reverbTail(rate, 300.0) / reverbTail(rate, 6000.0)); };
+    const double at48 = darkness(48000);
+    MESSAGE("6 kHz tail below 300 Hz: 48k ", at48, " dB, 96k ", darkness(96000), " dB, 192k ", darkness(192000), " dB");
+    CHECK(at48 > 6.0); // full damping does darken it
+    CHECK(std::fabs(darkness(96000) - at48) < 3.0);
+    CHECK(std::fabs(darkness(192000) - at48) < 3.0);
+}
+
+TEST_CASE("bit crush RATE at its top takes every sample, at any engine rate")
+{
+    for (int rate : {48000, 96000, 192000}) {
+        RackSlot s = defaultSlot(EffectType::BitCrush);
+        s.params[0] = 0xFF; // as many bits as it has
+        s.params[2] = 0xFF; // all wet
+        REQUIRE(s.params[1] == 0xFF); // RATE's default: the top
+        auto e = createEffect(EffectType::BitCrush);
+        e->reset(rate, s.params.data());
+        std::vector<float> x(2000);
+        for (std::size_t i = 0; i < x.size(); ++i) {
+            x[i] = static_cast<float>(i / 2) / 2000.0f; // a slow ramp: every frame differs
+        }
+        const std::vector<float> in = x;
+        e->process(x.data(), static_cast<int>(x.size() / 2));
+        float worst = 0.0f;
+        for (std::size_t i = 0; i < x.size(); ++i) {
+            worst = std::max(worst, std::fabs(x[i] - in[i]));
+        }
+        INFO("rate ", rate);
+        CHECK(worst <= 1.0f / 32768.0f); // only the bit depth's rounding: no held samples
     }
 }

@@ -93,6 +93,11 @@ void Filter::process(float* stereo, int frames) noexcept
 
 // --- Bit crush ---------------------------------------------------------------------------
 
+namespace {
+// The top of BitCrush RATE, a hair under 48 kHz for rounding in the curve.
+constexpr float kTopHoldHz = 47999.0f;
+} // namespace
+
 void BitCrush::reset(int rate, const std::uint8_t* params) noexcept
 {
     rate_ = std::max(1, rate);
@@ -121,7 +126,10 @@ void BitCrush::process(float* stereo, int frames) noexcept
     const float half = static_cast<float>(1 << (bits_ - 1));
     for (int i = 0; i < frames; ++i) {
         const float mix = mix_.next();
-        phase_ += static_cast<double>(holdHz_.next()) / rate_;
+        // RATE's top (48 kHz, the default) means no rate reduction: every sample, also
+        // when the engine runs faster than 48 kHz.
+        const float hz = holdHz_.next();
+        phase_ += hz >= kTopHoldHz ? 1.0 : static_cast<double>(hz) / rate_;
         const bool take = phase_ >= 1.0;
         if (take) {
             phase_ -= std::floor(phase_);

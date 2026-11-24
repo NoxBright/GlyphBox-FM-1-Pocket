@@ -93,6 +93,14 @@ RenderResult renderSong(const model::Song& song, const SampleBank& samples, int 
 ExportReport exportSong(const model::Song& song, const SampleBank& samples, int sampleRate, const ExportOptions& options,
                         ExportSink& sink, std::atomic<std::uint64_t>* framesDone, const std::atomic<bool>* cancel)
 {
+    if (sampleRate <= 0) {
+        ExportReport none;
+        none.failed = true; // no rate: nothing can be rendered
+        return none;
+    }
+    // Lengths become frame counts: a negative, NaN or huge one must not be cast as it is.
+    const auto seconds = [](double s) { return std::isfinite(s) ? std::clamp(s, 0.0, 24.0 * 3600.0) : 0.0; };
+    const int startRow = std::clamp(options.startRow, 0, model::kSongRows - 1);
     OfflineRig rig(song, samples, sampleRate);
     Engine* engine = rig.engine.get();
     constexpr int kChunk = Engine::kSubBlock;
@@ -106,11 +114,11 @@ ExportReport exportSong(const model::Song& song, const SampleBank& samples, int 
         }
         engine->setStemTaps(&taps);
     }
-    engine->post({Command::Type::PlaySongOnce, static_cast<float>(options.startRow)});
+    engine->post({Command::Type::PlaySongOnce, static_cast<float>(startRow)});
 
     ExportReport r;
-    const auto maxSong = static_cast<std::uint64_t>(options.maxSongSeconds * sampleRate);
-    const auto maxTail = static_cast<std::uint64_t>(options.maxTailSeconds * sampleRate);
+    const auto maxSong = static_cast<std::uint64_t>(seconds(options.maxSongSeconds) * sampleRate);
+    const auto maxTail = static_cast<std::uint64_t>(seconds(options.maxTailSeconds) * sampleRate);
     const auto silentNeeded = static_cast<std::uint64_t>(ExportOptions::kSilentSeconds * sampleRate);
     std::uint64_t silentRun = 0;
     std::uint64_t tail = 0;

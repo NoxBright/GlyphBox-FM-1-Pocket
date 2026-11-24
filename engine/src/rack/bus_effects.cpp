@@ -80,6 +80,8 @@ void BusDelay::process(float* stereo, int frames) noexcept
 
 namespace {
 
+constexpr int kDampRate = 48000; // the rate DAMP's coefficient is tuned at
+
 // Freeverb's tunings, in samples at 44.1 kHz.
 constexpr int kCombTuning[8] = {1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617};
 constexpr int kAllpassTuning[4] = {556, 441, 341, 225};
@@ -148,9 +150,21 @@ void Reverb::process(float* stereo, int frames) noexcept
 {
     constexpr float kInputGain = 0.015f;
     const float msToFrames = static_cast<float>(rate_) / 1000.0f;
+    // DAMP is a one-pole lowpass in each comb, tuned at 48 kHz. Its coefficient is per
+    // sample, so at another rate it is raised to 48000 / rate: the same cutoff in Hz, so
+    // the tail is as dark at 96 or 192 kHz. At 48 kHz nothing changes.
+    const bool rescale = rate_ != kDampRate;
+    const double exponent = static_cast<double>(kDampRate) / rate_;
+    float rescaled = 0.0f;
     for (int i = 0; i < frames; ++i) {
         const float feedback = 0.7f + 0.28f * size_.next(); // Freeverb's room size scale
-        const float damp = 0.4f * damp_.next();
+        float damp = 0.4f * damp_.next();
+        if (rescale) {
+            if ((i & 31) == 0) {
+                rescaled = damp > 0.0f ? static_cast<float>(std::pow(static_cast<double>(damp), exponent)) : 0.0f;
+            }
+            damp = rescaled;
+        }
         const float pre = predelayMs_.next() * msToFrames;
         const float inL = pre >= 1.0f ? predelay_.read(0, pre) : stereo[2 * i];
         const float inR = pre >= 1.0f ? predelay_.read(1, pre) : stereo[2 * i + 1];

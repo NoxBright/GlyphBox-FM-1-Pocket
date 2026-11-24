@@ -9,6 +9,10 @@
 
 namespace tracker::engine::io {
 
+// The most whole frames a WAV with a `headerBytes` header can declare: RIFF sizes are
+// 32-bit, so a longer file is cut to this many frames (never to part of a frame).
+std::uint64_t wavMaxFrames(std::size_t headerBytes, int channels, int bytesPerSample) noexcept;
+
 // 16-bit PCM WAV of interleaved floats (-1..1, clamped, rounded to nearest).
 // Deterministic: the same floats always give the same bytes.
 std::vector<std::uint8_t> encodeWav16(std::span<const float> interleaved, int channels, int sampleRate);

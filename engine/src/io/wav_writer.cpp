@@ -24,8 +24,19 @@ void putId(std::vector<std::uint8_t>& b, const char* id) { b.insert(b.end(), id,
 
 } // namespace
 
+std::uint64_t wavMaxFrames(std::size_t headerBytes, int channels, int bytesPerSample) noexcept
+{
+    const std::uint64_t blockAlign = static_cast<std::uint64_t>(std::max(1, channels)) * static_cast<std::uint64_t>(std::max(1, bytesPerSample));
+    const std::uint64_t room = 0xFFFFFFFFull - (static_cast<std::uint64_t>(headerBytes) - 8u); // RIFF size = header - 8 + data
+    return room / blockAlign;
+}
+
 std::vector<std::uint8_t> encodeWav16(std::span<const float> interleaved, int channels, int sampleRate)
 {
+    // Past 4 GB a WAV cannot say how long it is: cut to the whole frames that fit.
+    const std::size_t perFrame = static_cast<std::size_t>(std::max(1, channels));
+    const std::uint64_t frames = std::min<std::uint64_t>(interleaved.size() / perFrame, wavMaxFrames(44, channels, 2));
+    interleaved = interleaved.first(static_cast<std::size_t>(frames) * perFrame);
     const auto dataBytes = static_cast<std::uint32_t>(interleaved.size() * 2);
     const auto ch = static_cast<std::uint16_t>(channels);
     std::vector<std::uint8_t> out;
@@ -54,8 +65,8 @@ std::vector<std::uint8_t> encodeWav16(std::span<const float> interleaved, int ch
 std::vector<std::uint8_t> wavFloatHeader(std::uint64_t frames, int channels, int sampleRate)
 {
     const auto ch = static_cast<std::uint16_t>(channels);
-    const std::uint64_t bytes64 = frames * ch * 4u;
-    const auto dataBytes = static_cast<std::uint32_t>(std::min<std::uint64_t>(bytes64, 0xFFFFFFFFu - kFloatHeaderBytes));
+    frames = std::min(frames, wavMaxFrames(kFloatHeaderBytes, channels, 4)); // whole frames that RIFF can count
+    const auto dataBytes = static_cast<std::uint32_t>(frames * ch * 4u);
     std::vector<std::uint8_t> out;
     out.reserve(kFloatHeaderBytes);
     putId(out, "RIFF");
@@ -72,7 +83,7 @@ std::vector<std::uint8_t> wavFloatHeader(std::uint64_t frames, int channels, int
     put16(out, 0); // no extension
     putId(out, "fact");
     put32(out, 4);
-    put32(out, static_cast<std::uint32_t>(std::min<std::uint64_t>(frames, 0xFFFFFFFFu)));
+    put32(out, static_cast<std::uint32_t>(frames));
     putId(out, "data");
     put32(out, dataBytes);
     return out;
@@ -82,8 +93,8 @@ std::vector<std::uint8_t> wavPcmHeader(std::uint64_t frames, int channels, int s
 {
     const auto ch = static_cast<std::uint16_t>(channels);
     const auto bytesPerSample = static_cast<std::uint32_t>(bits / 8);
-    const std::uint64_t bytes64 = frames * ch * bytesPerSample;
-    const auto dataBytes = static_cast<std::uint32_t>(std::min<std::uint64_t>(bytes64, 0xFFFFFFFFu - kPcmHeaderBytes));
+    frames = std::min(frames, wavMaxFrames(kPcmHeaderBytes, channels, static_cast<int>(bytesPerSample))); // whole frames that RIFF can count
+    const auto dataBytes = static_cast<std::uint32_t>(frames * ch * bytesPerSample);
     std::vector<std::uint8_t> out;
     out.reserve(kPcmHeaderBytes);
     putId(out, "RIFF");
@@ -131,9 +142,11 @@ void appendPcm(std::span<const float> interleaved, int bits, std::uint32_t& rng,
 
 std::vector<std::uint8_t> encodeWavFloat(std::span<const float> interleaved, int channels, int sampleRate)
 {
-    std::vector<std::uint8_t> out = wavFloatHeader(interleaved.size() / static_cast<std::size_t>(std::max(1, channels)), channels, sampleRate);
+    const std::size_t perFrame = static_cast<std::size_t>(std::max(1, channels));
+    const std::uint64_t frames = std::min<std::uint64_t>(interleaved.size() / perFrame, wavMaxFrames(kFloatHeaderBytes, channels, 4));
+    std::vector<std::uint8_t> out = wavFloatHeader(frames, channels, sampleRate);
     const auto* raw = reinterpret_cast<const std::uint8_t*>(interleaved.data());
-    out.insert(out.end(), raw, raw + interleaved.size() * sizeof(float)); // little-endian hosts only (Windows, macOS)
+    out.insert(out.end(), raw, raw + static_cast<std::size_t>(frames) * perFrame * sizeof(float)); // little-endian hosts only (Windows, macOS)
     return out;
 }
 

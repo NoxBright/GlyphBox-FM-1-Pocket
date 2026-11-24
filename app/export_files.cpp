@@ -29,7 +29,9 @@ struct WavStream {
 
 class FileSink : public engine::ExportSink {
 public:
-    FileSink(const fs::path& folder, bool stems, int rate, int bits) : rate_(rate), bits_(bits == 16 || bits == 24 ? bits : 32)
+    FileSink(const fs::path& folder, bool stems, int rate, int bits)
+        : rate_(rate), bits_(bits == 16 || bits == 24 ? bits : 32),
+          maxFrames_(engine::io::wavMaxFrames(bits_ == 32 ? engine::io::kFloatHeaderBytes : engine::io::kPcmHeaderBytes, 2, bits_ / 8))
     {
         for (int s = 0; s < (stems ? kStreams : 1); ++s) {
             auto w = std::make_unique<WavStream>();
@@ -60,6 +62,15 @@ public:
         WavStream* w = stream >= 0 && stream < kStreams ? streams_[static_cast<std::size_t>(stream)].get() : nullptr;
         if (w == nullptr) {
             return true; // not wanted
+        }
+        // A WAV holds at most ~4 GB (over an hour of 192 kHz float): the rest is left out,
+        // so the header always tells the truth.
+        const std::uint64_t room = maxFrames_ - std::min(maxFrames_, w->frames);
+        if (room < stereo.size() / 2) {
+            stereo = stereo.first(static_cast<std::size_t>(room) * 2);
+        }
+        if (stereo.empty()) {
+            return true;
         }
         if (bits_ == 32) {
             w->out.write(reinterpret_cast<const char*>(stereo.data()), static_cast<std::streamsize>(stereo.size_bytes()));
@@ -111,6 +122,7 @@ public:
 private:
     int rate_;
     int bits_;
+    std::uint64_t maxFrames_;
     std::array<std::unique_ptr<WavStream>, kStreams> streams_{};
     std::string error_;
 };

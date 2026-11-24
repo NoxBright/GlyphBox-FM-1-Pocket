@@ -385,3 +385,67 @@ TEST_CASE("PCM dither started from a zero state is still noise, not a fixed -1 L
     CHECK(distinct[2] > 0);
     CHECK(std::abs(static_cast<double>(sum) / static_cast<double>(silence.size())) < 0.1); // no DC
 }
+
+TEST_CASE("WAV headers near 4 GB stop at a whole frame, and declare what fits in RIFF")
+{
+    const std::uint64_t huge = 1ull << 40; // far past 4 GB
+    for (int bits : {16, 24, 32}) {
+        const std::vector<std::uint8_t> h = bits == 32 ? engine::io::wavFloatHeader(huge, 2, 48000)
+                                                       : engine::io::wavPcmHeader(huge, 2, 48000, bits);
+        const std::size_t headerBytes = h.size();
+        auto get32 = [&](std::size_t at) {
+            return std::uint32_t{h[at]} | (std::uint32_t{h[at + 1]} << 8) | (std::uint32_t{h[at + 2]} << 16) | (std::uint32_t{h[at + 3]} << 24);
+        };
+        const std::uint32_t data = get32(headerBytes - 4);
+        const std::uint32_t riff = get32(4);
+        const std::uint32_t blockAlign = 2u * static_cast<std::uint32_t>(bits / 8);
+        INFO("bits ", bits);
+        CHECK(data % blockAlign == 0);
+        CHECK(static_cast<std::uint64_t>(riff) == headerBytes - 8 + data);
+        CHECK(static_cast<std::uint64_t>(data) / blockAlign == engine::io::wavMaxFrames(headerBytes, 2, bits / 8));
+        CHECK(static_cast<std::uint64_t>(data) + blockAlign + headerBytes - 8 > 0xFFFFFFFFull); // one more frame would not fit
+    }
+}
+
+TEST_CASE("export: options out of range are brought into range, not cast blindly")
+{
+    auto song = std::make_unique<Song>();
+    for (const EditOp& op : engine::starterProjectEdits(*song)) {
+        apply(*song, op);
+    }
+    apply(*song, setSongCell(*song, 0, 0, 0));
+    apply(*song, setChainStep(*song, 0, 0, ChainStep{0, 0}));
+    apply(*song, setPhraseStep(*song, 0, 0, PhraseStep{36, 0x00, 0, 0, kEmpty, 0, kCmdNone, 0}));
+    struct Count : engine::ExportSink {
+        std::uint64_t frames = 0;
+        bool write(int stream, std::span<const float> stereo) override
+        {
+            frames += stream == 0 ? stereo.size() / 2 : 0;
+            return true;
+        }
+    };
+    const engine::SampleBank bank = engine::kitSamplesFor(*song, 48000);
+    for (double bad : {-5.0, std::nan("")}) {
+        engine::ExportOptions o;
+        o.maxSongSeconds = bad; // nothing of the song
+        o.maxTailSeconds = bad; // and no tail
+        Count sink;
+        const engine::ExportReport r = engine::exportSong(*song, bank, 48000, o, sink);
+        INFO("seconds ", bad);
+        CHECK_FALSE(r.failed);
+        CHECK(r.songFrames <= static_cast<std::uint64_t>(engine::Engine::kSubBlock));
+        CHECK(r.frames <= static_cast<std::uint64_t>(2 * engine::Engine::kSubBlock));
+        CHECK(sink.frames == r.frames);
+    }
+    {
+        engine::ExportOptions o;
+        o.startRow = 9999; // past the last row: from the last row
+        o.maxSongSeconds = 1.0;
+        Count sink;
+        CHECK_FALSE(engine::exportSong(*song, bank, 48000, o, sink).failed);
+    }
+    Count sink;
+    const engine::ExportReport bad = engine::exportSong(*song, bank, 0, {}, sink); // no rate: nothing to render
+    CHECK(bad.failed);
+    CHECK(sink.frames == 0);
+}
