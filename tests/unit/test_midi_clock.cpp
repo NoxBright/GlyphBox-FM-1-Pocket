@@ -7,6 +7,7 @@
 
 #include <doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -248,6 +249,54 @@ TEST_CASE("clock in: jittery MIDI (1 ms) stays locked; a sudden tempo jump is ca
     CHECK(f.jumpPeak < 960.0);  // a 20 % jump in one tick: at most 20 ms behind, briefly
     CHECK(f.jumpEnd < 48.0);    // locked again (1 ms) within two beats
     CHECK(f.bpm == doctest::Approx(150.0f).epsilon(0.01));
+}
+
+TEST_CASE("clock in: a burst of ticks (a USB hiccup) never runs faster than the tempo range, and locks again")
+{
+    Rig r;
+    r.engine->setClockFollow(true);
+    r.engine->setClockOut(true); // to observe our ticks
+    // A 120 BPM master (1000 samples per tick, tick k due at start + 1000 (k + 1)).
+    // Twice a tick is held up and arrives one frame before the next: at the very
+    // start (no tempo known yet) and in the middle of the song.
+    const std::uint64_t start = 4096;
+    std::vector<std::uint64_t> master;
+    for (int k = 0; k < 400; ++k) {
+        master.push_back(start + 1000 * static_cast<std::uint64_t>(k + 1));
+    }
+    master[0] = master[1] - 1;
+    master[150] = master[151] - 1;
+    std::size_t sent = 0;
+    bool started = false;
+    std::vector<std::uint64_t> ours;
+    std::size_t mostPerBlock = 0;
+    float fastest = 0.0f;
+    while (r.engine->framesOut() < start + 400 * 1000) {
+        const std::uint64_t now = r.engine->framesOut();
+        if (!started && now >= start) {
+            r.engine->postClockIn({ClockInEvent::Kind::Start, start});
+            started = true;
+        }
+        while (started && sent < master.size() && master[sent] <= now) {
+            r.engine->postClockIn({ClockInEvent::Kind::Tick, master[sent++]});
+        }
+        r.block();
+        const auto t = ticksOf(r.drain());
+        mostPerBlock = std::max(mostPerBlock, t.size());
+        ours.insert(ours.end(), t.begin(), t.end());
+        fastest = std::max(fastest, r.engine->externalBpm());
+    }
+    CHECK(fastest <= static_cast<float>(kMaxTempo) + 0.5f);
+    CHECK(mostPerBlock <= 3); // a 256-frame block at 999 BPM holds at most 3 ticks
+    // Locked again: our ticks keep pace with the master's to the end, close in time.
+    REQUIRE(ours.size() >= 300);
+    CHECK(ours.size() + 4 >= master.size());
+    CHECK(ours.size() <= master.size() + 4);
+    double worst = 0.0;
+    for (std::size_t k = 200; k < std::min(ours.size(), master.size()); ++k) {
+        worst = std::max(worst, std::fabs(static_cast<double>(ours[k]) - static_cast<double>(master[k])));
+    }
+    CHECK(worst < 50.0);
 }
 
 TEST_CASE("clock in: ten minutes against a jittery master: no drift; the master's Stop stops the song")

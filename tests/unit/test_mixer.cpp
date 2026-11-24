@@ -15,6 +15,7 @@
 #include <doctest.h>
 
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -137,6 +138,26 @@ TEST_CASE("the limiter's drive and ceiling glide when changed, so automating the
     CHECK(largest < 0.02f);
     CHECK(x[2 * 1499] == doctest::Approx(1.0f)); // drive 4x into a 0 dB ceiling
     CHECK(x.back() == doctest::Approx(decibelsToGain(-12.0f)));
+}
+
+TEST_CASE("the limiter turns NaN and infinity into silence and recovers at once")
+{
+    Limiter limiter;
+    limiter.reset(48000);
+    limiter.set(0.0f, 0.0f, 50.0f, true);
+    std::vector<float> x(2 * 100, 0.5f);
+    x[20] = std::numeric_limits<float>::infinity();
+    x[21] = std::numeric_limits<float>::quiet_NaN();
+    x[40] = -std::numeric_limits<float>::infinity();
+    limiter.process(x.data(), 100);
+    for (float v : x) {
+        REQUIRE(std::isfinite(v));
+    }
+    CHECK(x[20] == 0.0f);
+    CHECK(x[21] == 0.0f);
+    CHECK(x[2 * 99] == 0.5f); // the gain never dropped: no NaN gain, no ducking after
+    CHECK(std::isfinite(limiter.gainReductionDb()));
+    CHECK(limiter.gainReductionDb() == 0.0f);
 }
 
 TEST_CASE("send A echoes and send B rings on after the note; no send, no tail")

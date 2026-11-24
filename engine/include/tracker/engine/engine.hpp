@@ -261,6 +261,7 @@ private:
     void applyClockIn() noexcept;
     void clockTicked(std::uint64_t frame, bool song) noexcept;
     void steerClock() noexcept;
+    double clampTickPeriod(double frames) const noexcept;
     void pushClockOut(MidiOutEvent::Kind kind, std::uint64_t frame) noexcept;
     void pushMidi(std::uint64_t frame, std::uint8_t status, std::uint8_t a, std::uint8_t b, std::uint8_t size = 3) noexcept;
     void midiEvent(const StepEvent& e) noexcept;
@@ -387,6 +388,7 @@ private:
         static constexpr int kFit = 24;
         std::array<std::uint64_t, kFit> recent{};
         int recentCount = 0;
+        bool refit = false;             // the fit just restarted: don't judge the next interval by the old period
     } follow_;
     std::uint64_t songLength_ = 0;
 

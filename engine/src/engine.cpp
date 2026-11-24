@@ -340,8 +340,15 @@ void Engine::steerClock() noexcept
     const double master = static_cast<double>(f.master[static_cast<std::size_t>(k % Follower::kHistory)]);
     const double error = ours - master;
     f.correction = std::clamp(-0.25 * error, -0.1 * f.period, 0.1 * f.period);
-    const double length = f.period + f.correction;
+    const double length = f.period + f.correction; // within 10 % of a clamped period
     sequencer_.setExternalTickLength(static_cast<std::uint64_t>(std::max(16.0, length) * 256.0 + 0.5));
+}
+
+// A tick length in frames, kept to the song tempo range (kMinTempo-kMaxTempo BPM).
+double Engine::clampTickPeriod(double frames) const noexcept
+{
+    const double perMinute = static_cast<double>(sampleRate_) * 60.0 / kTicksPerBeat;
+    return std::clamp(frames, perMinute / model::kMaxTempo, perMinute / model::kMinTempo);
 }
 
 void Engine::applyClockIn() noexcept
@@ -355,11 +362,19 @@ void Engine::applyClockIn() noexcept
         }
         switch (e.kind) {
         case ClockInEvent::Kind::Tick: {
-            if (f.haveLast && e.frame > f.lastMaster) {
+            if (f.haveLast && e.frame >= f.lastMaster) {
                 const double interval = static_cast<double>(e.frame - f.lastMaster);
-                // A gap (the master paused its clock) starts the tempo estimate afresh.
-                if (f.period > 0.0 && (interval < 0.25 * f.period || interval > 4.0 * f.period)) {
+                // A gap (the master paused its clock) or a burst (ticks held up, then
+                // arriving together) starts the tempo estimate afresh. Before there is
+                // an estimate, the song's own tempo is the guide. Right after a restart
+                // the old estimate is no guide, or every tick would restart it again.
+                const double guide = f.period > 0.0 ? f.period : clampTickPeriod(static_cast<double>(sampleRate_) * 60.0 /
+                                                                                   (mirror_->project.tempo * kTicksPerBeat));
+                if (!f.refit && (interval < 0.25 * guide || interval > 4.0 * guide)) {
                     f.recentCount = 0;
+                    f.refit = true;
+                } else {
+                    f.refit = false;
                 }
             }
             // Tempo: the slope of a line through the last kFit ticks (least squares), which
@@ -386,7 +401,9 @@ void Engine::applyClockIn() noexcept
                     sxx += di * di;
                 }
                 if (sxy > 0.0) {
-                    f.period = sxy / sxx;
+                    // Within the tempos a song can have: a burst of ticks (a USB
+                    // hiccup) must not ask for hundreds of ticks in one block.
+                    f.period = clampTickPeriod(sxy / sxx);
                     externalBpm_.store(static_cast<float>(60.0 * sampleRate_ / (f.period * kTicksPerBeat)), std::memory_order_relaxed);
                 }
             }

@@ -8,6 +8,7 @@
 #include <doctest.h>
 
 #include <cmath>
+#include <limits>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -140,6 +141,21 @@ TEST_CASE("WAV decoding keeps the first two of many channels and rejects junk")
     CHECK_FALSE(bad.sample);
     CHECK_FALSE(bad.error.empty());
     CHECK_FALSE(decodeWav({}, "empty").sample);
+}
+
+TEST_CASE("NaN and infinity in a float WAV become silence, and the peak stays true")
+{
+    const float inf = std::numeric_limits<float>::infinity();
+    const std::vector<float> src = {0.25f, std::numeric_limits<float>::quiet_NaN(), -0.5f, inf, -inf, 0.125f};
+    const auto r = decodeWav(makeWav(src, 1, 48000, Fmt::Float32), "bad floats");
+    REQUIRE_MESSAGE(r.sample, r.error);
+    for (float v : r.sample->pcm) {
+        REQUIRE(std::isfinite(v));
+    }
+    CHECK(r.sample->at(1, 0) == 0.0f);
+    CHECK(r.sample->at(3, 0) == 0.0f);
+    CHECK(r.sample->at(4, 0) == 0.0f);
+    CHECK(r.sample->peak == 0.5f); // NORMALISE scales by the real peak, not by infinity (or a NaN it skipped)
 }
 
 TEST_CASE("WAV decoding trusts the data, not a header that claims more")
