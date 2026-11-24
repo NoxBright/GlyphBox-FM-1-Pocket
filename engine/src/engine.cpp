@@ -2,6 +2,7 @@
 
 #include "tracker/engine/denormals.hpp"
 #include "tracker/engine/rack/effect_info.hpp"
+#include "tracker/engine/synth/ceph_params.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
 #include "tracker/engine/synth/midi_params.hpp"
 #include "tracker/engine/synth/wave_tables.hpp"
@@ -876,6 +877,11 @@ void Engine::handleEvent(const StepEvent& e) noexcept
                                                : nullptr;
             tv.main.startChip(inst.type, p, readEnvelope(inst), e.note,
                               tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_, drawn);
+        } else if (inst.type == model::InstrumentType::Ceph) {
+            const CephParams p = readCephParams(inst);
+            tv.instrumentGain = volumeGain(p.volume);
+            tv.main.startCeph(p, readEnvelope(inst), e.note,
+                              tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_);
         } else {
             break; // NONE, and MIDI (its notes go out as MIDI): silence
         }

@@ -112,18 +112,28 @@ App settings, not the project's: they are kept in `settings.txt` in the app's fo
 - **START** previews this phrase on its track.
 
 ### Instrument
-**TYPE** (A+Left/Right) is NONE, SAMPLE, PULSE, WAVE, NOISE or MIDI. A on `NONE` makes a Sample instrument. Each type keeps its own settings, so switching back and forth loses nothing.
+**TYPE** (A+Left/Right) is NONE, SAMPLE, PULSE, WAVE, NOISE, MIDI or CEPH. A on `NONE` makes a Sample instrument. Each type keeps its own settings, so switching back and forth loses nothing.
 **NAME** (every type, up to 12 characters): A opens the letter grid (see *Typing a name* below); B+A clears it.
 - **Sample:** SAMPLE slot, VOLUME, ROOT, FINE, START, END, LOOP, LOOP ST, INTERP, with a waveform of the sample (reverse, normalise and slices are on the Sample screen). INTERP picks how the sample is pitched: CUBIC (the default, light, a little grit on high notes) or SINC (the cleanest: no aliasing when played high, fewer artefacts when played low). The waveform marks start (green), end (red) and loop start (amber).
 - **Pulse:** VOLUME, DUTY (`40` = 25 %, `80` = 50 %, `C0` = 75 %), SWEEP (a pitch glide from the start of each note), FINE and CRUSH.
 - **Wave:** VOLUME, WAVE (sine, triangle, saw, square, pulse 25, pulse 12, organ or hollow, or DRAWN 0–F from the Wave screen), MORPH, FINE and CRUSH. MORPH (drawn waves only) blends from the wave's first frame to its last over a time: `00` stays on the first frame, `FF` takes 10 s.
 - **Noise:** VOLUME, MODE (LONG = hiss, SHORT = metallic buzz, WHITE = soft noise filtered by the note), FINE and CRUSH.
 - **MIDI:** plays nothing itself; its notes go to the MIDI out port (choose it on the Settings screen) for a synth or DAW to play. CHANNEL (1–16), VEL (the velocity of notes without a Volume value; a Volume value `vv` plays at velocity `vv`/2), PROGRAM (`--` none; otherwise sent before the next note whenever it differs), BEND (`--`: pitch commands move in whole semitones, so an arpeggio plays new notes; otherwise set it to your synth's pitch‑bend range and slides, vibrato and glides bend within it), CC (the controller `0M` sets, `01` the mod wheel) and VOL CC (`--`, or a controller such as `07` volume or `0B` expression that follows fades, tremolo and Volume changes). Each track plays one MIDI note at a time, like every instrument; Stop and a new play end any note still on. When two tracks play the same note on the same channel, it is released only when both have let go of it. Middle C is C‑4 (MIDI note 60). Exports contain no MIDI.
-- **CRUSH** `1`–`F` makes a chip sound rougher on purpose; `C` is the classic 4‑bit sound.
+- **CEPH:** one instrument with eight synthesis models. VOLUME, MODEL (A+Left/Right), TIMBRE and COLOR (two tone controls whose meaning depends on the model; the decode line names it), MOD (`00` off; `01`–`7F`: TIMBRE starts higher at each note and falls back to its setting; `80`–`FF`: it starts lower; the decode line shows the amount in %), MOD DEC (how fast MOD falls, 5 ms to 4 s), FINE and CRUSH. The models:
+  - **CHORD:** four oscillators in a chord on one track. TIMBRE picks the chord (5TH, SUS2, MIN, MAJ, SUS4, MIN7, DOM7, MAJ7, DIM, MIN9, MAJ9, OCT); COLOR goes from triangle through saw to pulse. With MOD, the chord changes as TIMBRE falls.
+  - **FOLD:** a sine wave folded back on itself: TIMBRE is how hard, COLOR tilts it (more even harmonics away from the middle).
+  - **SYNC:** a hard‑synced oscillator, the tearing lead sound: TIMBRE sets the second oscillator's pitch (up to 8×), COLOR blends saw to square.
+  - **SUPER:** five detuned saws: TIMBRE spreads them, COLOR is how loud the outer four are.
+  - **FM2:** two‑operator FM: TIMBRE is how much, COLOR the operators' ratio (0.5× to 16×, shown on the decode line).
+  - **PLUCK:** a plucked string: TIMBRE is how bright and long it rings (low values give a short thud, especially on high notes), COLOR how bright the pluck is.
+  - **FORMANT:** a voice: TIMBRE moves through the vowels AH, EH, EE, OH, OO; COLOR makes the throat smaller or bigger.
+  - **RING:** two oscillators multiplied, a metallic or bell sound: TIMBRE sets the second one's pitch, COLOR blends sine to saw.
+  - On very high notes, FOLD and FM2 soften by themselves rather than turn into harsh noise.
+- **CRUSH** `1`–`F` makes a chip or CEPH sound rougher on purpose; `C` is the classic 4‑bit sound.
 - **Envelope (every type, right column):** ATT (attack), DEC (decay), SUS (sustain level) and REL (release). Times go from `00` (instant) to `FF` (10 s); the decode line shows each one in seconds. REL is the time the fade takes from whatever level the note has reached, so a note at a low sustain fades out over the same time as a loud one. **RPT** (repeat, under REL) makes the attack and decay cycle while the note is held: after decaying to SUS the level climbs back to full at the attack's speed (5 ms if ATT is `00`) and decays again, a pulsing note; it needs a DEC and a SUS below `FF`. Release ends it as usual.
 - **TABLE (every type, right column):** a table that every note of this instrument starts, so a sound-designed drum or lead doesn't need a `0Z` on each note. `--` is none. A `0Z` on the note starts its own table instead, and `0Z` with a number that is not a table (`80`–`FF`) plays that note without one. **SELECT+Right** opens the table.
-- **START** plays the instrument: a sample at its root note, a chip at C‑4.
-- Chip types draw two cycles of their wave.
+- **START** plays the instrument: a sample at its root note, a chip or CEPH at C‑4.
+- Chip types draw two cycles of their wave; CEPH draws a sketch of its model's wave.
 - **SELECT+Down** opens the Sample screen for a Sample instrument, or the Wave screen for any other. The mini‑map shows `S` or `W` under `I`.
 
 ### Sample (below Instrument, for Sample instruments)

@@ -103,6 +103,7 @@ enum class InstrumentType : std::uint8_t {
     Wave,
     Noise,
     MidiOut,
+    Ceph,
 };
 
 // Every type uses the same 64-byte block (DESIGN.md §6: changing type never

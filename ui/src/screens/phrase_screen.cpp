@@ -41,6 +41,7 @@ std::string_view instrumentTypeName(InstrumentType t) noexcept
     case InstrumentType::Wave: return "WAVE";
     case InstrumentType::Noise: return "NOISE";
     case InstrumentType::MidiOut: return "MIDI";
+    case InstrumentType::Ceph: return "CEPH";
     }
     return "?";
 }

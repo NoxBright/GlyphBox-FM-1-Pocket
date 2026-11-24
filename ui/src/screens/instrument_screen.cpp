@@ -3,6 +3,8 @@
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/model/note.hpp"
 #include "tracker/engine/sample/sample_params.hpp"
+#include "tracker/engine/synth/ceph_params.hpp"
+#include "tracker/engine/synth/ceph_voice.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
 #include "tracker/engine/synth/chip_voice.hpp"
 #include "tracker/engine/synth/midi_params.hpp"
@@ -42,13 +44,15 @@ constexpr int kBarCells = 12;
 constexpr int kWaveTopRow = 15;
 constexpr int kWaveRows = 8;
 
-// Screen row of each field (the Sample layout; chips move VOLUME up a row).
+// Screen row of each field (the Sample layout; chips/CEPH move VOLUME up a row).
 constexpr int kFieldRow[InstrumentScreen::FieldCount] = {2, 5, 6, 7, 8, 10, 11, 12, 13, 6, 7, 10, 5, 6, 7, 8, 14, 7,
-                                                         5, 6, 7, 8, 10, 11, 10, 9, 3};
+                                                         5, 6, 7, 8, 10, 11, 10, 9, 3,
+                                                         6, 7, 8, 9, 10};
 constexpr std::string_view kFieldLabel[InstrumentScreen::FieldCount] = {
     "TYPE",  "SAMPLE", "VOLUME", "ROOT", "FINE",  "START", "END", "LOOP",
     "LOOP ST", "SHAPE", "SWEEP", "CRUSH", "ATT", "DEC", "SUS", "REL", "INTERP", "MORPH",
-    "CHANNEL", "VEL", "PROGRAM", "BEND", "CC", "VOL CC", "TABLE", "RPT", "NAME"};
+    "CHANNEL", "VEL", "PROGRAM", "BEND", "CC", "VOL CC", "TABLE", "RPT", "NAME",
+    "MODEL", "TIMBRE", "COLOR", "MOD", "MOD DEC"};
 
 constexpr int kNoneFields[] = {F::Type, F::Name};
 constexpr int kSampleFields[] = {F::Type,      F::Name, F::Sample, F::Volume, F::Root,    F::Fine,    F::Start,   F::End,    F::Loop,
@@ -62,9 +66,13 @@ constexpr int kNoiseFields[] = {F::Type,   F::Name, F::Volume, F::Shape,   F::Fi
 
 constexpr int kMidiFields[] = {F::Type, F::Name, F::Channel, F::Velocity, F::Program, F::Bend, F::Cc, F::VolumeCc, F::Table};
 
-constexpr std::array<InstrumentType, 6> kTypeOrder = {InstrumentType::None,  InstrumentType::Sample,
+constexpr int kCephFields[] = {F::Type,   F::Name,   F::Volume,   F::CephModel, F::Timbre, F::Color,   F::Mod,   F::ModDecay,
+                               F::Fine,   F::Crush,  F::Attack,   F::Decay,     F::Sustain, F::Release, F::Repeat, F::Table};
+
+constexpr std::array<InstrumentType, 7> kTypeOrder = {InstrumentType::None,  InstrumentType::Sample,
                                                       InstrumentType::Pulse, InstrumentType::Wave,
-                                                      InstrumentType::Noise, InstrumentType::MidiOut};
+                                                      InstrumentType::Noise, InstrumentType::MidiOut,
+                                                      InstrumentType::Ceph};
 
 bool isMidiField(int f) noexcept { return f >= F::Channel && f <= F::VolumeCc; }
 
@@ -105,8 +113,16 @@ bool isRight(int f) noexcept { return isEnvelope(f) || f == F::Table || f == F::
 
 int rowOf(int f, InstrumentType t) noexcept
 {
-    if (engine::isChip(t) && f == F::Volume) {
+    if ((engine::isChip(t) || t == InstrumentType::Ceph) && f == F::Volume) {
         return 5;
+    }
+    if (t == InstrumentType::Ceph) {
+        if (f == F::Fine) {
+            return 11;
+        }
+        if (f == F::Crush) {
+            return 12;
+        }
     }
     return kFieldRow[f];
 }
@@ -121,6 +137,7 @@ std::string_view typeName(InstrumentType t) noexcept
     case InstrumentType::Wave: return "WAVE";
     case InstrumentType::Noise: return "NOISE";
     case InstrumentType::MidiOut: return "MIDI";
+    case InstrumentType::Ceph: return "CEPH";
     default: return "NONE";
     }
 }
@@ -180,6 +197,7 @@ std::span<const int> InstrumentScreen::fieldsFor(InstrumentType type) noexcept
     case InstrumentType::Wave: return kWaveFields;
     case InstrumentType::Noise: return kNoiseFields;
     case InstrumentType::MidiOut: return kMidiFields;
+    case InstrumentType::Ceph: return kCephFields;
     default: return kNoneFields;
     }
 }
@@ -224,6 +242,10 @@ void InstrumentScreen::changeType(ScreenContext& ctx, int delta)
         engine::writeChipParams(made, d);
     } else if (made.type == InstrumentType::MidiOut && engine::midiRegionEmpty(made)) {
         engine::writeMidiParams(made, engine::MidiParams{});
+    } else if (made.type == InstrumentType::Ceph && engine::cephRegionEmpty(made)) {
+        engine::CephParams d;
+        d.crush = engine::readCephParams(made).crush;
+        engine::writeCephParams(made, d);
     }
     ctx.doc.edit(setInstrument(ctx.doc.song(), instrument_, made));
 }
@@ -285,6 +307,31 @@ void InstrumentScreen::change(ScreenContext& ctx, int small, int big, bool isBig
         case Fine: put(3, static_cast<std::uint8_t>(static_cast<std::int8_t>(std::clamp(p.fineTune + step, -128, 127)))); break;
         case Crush: write8(ctx, instrument_, ip::kCrush, static_cast<std::uint8_t>(std::clamp(p.crush + (step > 0 ? 1 : -1), 0, 15))); break;
         case F::Morph: put(4, std::clamp(p.morph + step, 0, 0xFF)); break;
+        default: break;
+        }
+        return;
+    }
+    if (inst.type == InstrumentType::Ceph) {
+        namespace cp = engine::ceph_param;
+        const engine::CephParams p = engine::readCephParams(inst);
+        switch (field_) {
+        case Volume: write8(ctx, instrument_, cp::kVolume, static_cast<std::uint8_t>(std::clamp(p.volume + step, 0, 0xFF))); break;
+        case F::CephModel:
+            write8(ctx, instrument_, cp::kModel,
+                   static_cast<std::uint8_t>(std::clamp(static_cast<int>(p.model) + (step > 0 ? 1 : -1), 0, engine::kCephModelCount - 1)));
+            break;
+        case F::Timbre: write8(ctx, instrument_, cp::kTimbre, static_cast<std::uint8_t>(std::clamp(p.timbre + step, 0, 0xFF))); break;
+        case F::Color: write8(ctx, instrument_, cp::kColor, static_cast<std::uint8_t>(std::clamp(p.color + step, 0, 0xFF))); break;
+        case F::Mod:
+            write8(ctx, instrument_, cp::kMod,
+                   static_cast<std::uint8_t>(static_cast<std::int8_t>(std::clamp(p.mod + step, -128, 127))));
+            break;
+        case F::ModDecay: write8(ctx, instrument_, cp::kModDecay, static_cast<std::uint8_t>(std::clamp(p.modDecay + step, 0, 0xFF))); break;
+        case Fine:
+            write8(ctx, instrument_, cp::kFine,
+                   static_cast<std::uint8_t>(static_cast<std::int8_t>(std::clamp(p.fineTune + step, -128, 127))));
+            break;
+        case Crush: write8(ctx, instrument_, ip::kCrush, static_cast<std::uint8_t>(std::clamp(p.crush + (step > 0 ? 1 : -1), 0, 15))); break;
         default: break;
         }
         return;
@@ -354,6 +401,22 @@ void InstrumentScreen::reset(ScreenContext& ctx)
         case Fine: put(3, 0); break;
         case Crush: write8(ctx, instrument_, ip::kCrush, 0); break;
         case F::Morph: put(4, 0); break;
+        default: break;
+        }
+        return;
+    }
+    if (inst.type == InstrumentType::Ceph) {
+        namespace cp = engine::ceph_param;
+        const engine::CephParams d;
+        switch (field_) {
+        case Volume: write8(ctx, instrument_, cp::kVolume, d.volume); break;
+        case F::CephModel: write8(ctx, instrument_, cp::kModel, static_cast<std::uint8_t>(d.model)); break;
+        case F::Timbre: write8(ctx, instrument_, cp::kTimbre, d.timbre); break;
+        case F::Color: write8(ctx, instrument_, cp::kColor, d.color); break;
+        case F::Mod: write8(ctx, instrument_, cp::kMod, static_cast<std::uint8_t>(d.mod)); break;
+        case F::ModDecay: write8(ctx, instrument_, cp::kModDecay, d.modDecay); break;
+        case Fine: write8(ctx, instrument_, cp::kFine, static_cast<std::uint8_t>(d.fineTune)); break;
+        case Crush: write8(ctx, instrument_, ip::kCrush, 0); break;
         default: break;
         }
         return;
@@ -559,6 +622,27 @@ void drawChipWave(Framebuffer& fb, InstrumentType type, const ChipParams& p, con
     }
 }
 
+void drawCephWave(Framebuffer& fb, const engine::CephParams& p)
+{
+    int x0 = 0;
+    int w = 0;
+    int top = 0;
+    int h = 0;
+    waveformBox(fb, x0, w, top, h);
+    const int mid = top + h / 2;
+    fb.hline(x0, mid, w, Colour::Grid);
+    int prevY = mid;
+    for (int x = 0; x < w; ++x) {
+        const double phase = std::fmod(static_cast<double>(x) * 2.0 / static_cast<double>(std::max(1, w)), 1.0);
+        const float s = std::clamp(engine::CephVoice::previewSample(p, phase), -1.0f, 1.0f);
+        const int y = mid - static_cast<int>(s * static_cast<float>(h / 2 - 1));
+        const int a = std::min(prevY, y);
+        const int b = std::max(prevY, y);
+        fb.vline(x0 + x, x == 0 ? y : a, x == 0 ? 1 : b - a + 1, Colour::Text);
+        prevY = y;
+    }
+}
+
 void drawDecode(Framebuffer& fb, int field, const Instrument& inst, const engine::SampleData* data)
 {
     const int r = kDecodeRow;
@@ -574,6 +658,7 @@ void drawDecode(Framebuffer& fb, int field, const Instrument& inst, const engine
         case InstrumentType::Wave: drawTextAt(fb, 0, r, "WAVE: ONE OF 8 BUILT-IN WAVES", Colour::Label); break;
         case InstrumentType::Noise: drawTextAt(fb, 0, r, "NOISE: LFSR OR FILTERED WHITE", Colour::Label); break;
         case InstrumentType::MidiOut: drawTextAt(fb, 0, r, "MIDI: NOTES GO TO THE MIDI OUT PORT", Colour::Label); break;
+        case InstrumentType::Ceph: drawTextAt(fb, 0, r, "CEPH: 8-MODEL MACRO SYNTHESIZER", Colour::Label); break;
         default: drawTextAt(fb, 0, r, "NONE: SILENT. A MAKES IT A SAMPLE", Colour::Label); break;
         }
         return;
@@ -674,6 +759,63 @@ void drawDecode(Framebuffer& fb, int field, const Instrument& inst, const engine
             } else {
                 std::snprintf(text, sizeof(text), "FRAME 0 TO LAST IN %.2f S", engine::envelopeSeconds(p.morph));
             }
+            break;
+        case InstrumentScreen::Fine: std::snprintf(text, sizeof(text), "%+d CENTS", p.fineTune * 100 / 128); break;
+        case InstrumentScreen::Crush:
+            if (p.crush == 0) {
+                std::snprintf(text, sizeof(text), "OFF: CLEAN");
+            } else {
+                std::snprintf(text, sizeof(text), "%d LEVELS (LO-FI ON PURPOSE)", 1 << std::max(1, 16 - p.crush));
+            }
+            break;
+        default: text[0] = '\0'; break;
+        }
+        drawTextAt(fb, 0, r, std::string_view(text).substr(0, static_cast<std::size_t>(kCols)), Colour::Text);
+        return;
+    }
+    if (inst.type == InstrumentType::Ceph) {
+        const engine::CephParams p = engine::readCephParams(inst);
+        switch (field) {
+        case InstrumentScreen::Volume: {
+            const float g = engine::volumeGain(p.volume);
+            std::snprintf(text, sizeof(text), g <= 0.0f ? "SILENT" : "%+.1f DB", 20.0 * std::log10(std::max(1e-9, static_cast<double>(g))));
+            break;
+        }
+        case InstrumentScreen::CephModel:
+            std::snprintf(text, sizeof(text), "MODEL: %.*s (A+L/R TO SWITCH)",
+                          static_cast<int>(engine::cephModelName(p.model).size()), engine::cephModelName(p.model).data());
+            break;
+        case InstrumentScreen::Timbre: {
+            const std::string_view lbl = engine::cephTimbreLabel(p.model);
+            if (p.model == engine::CephModel::Chord) {
+                const std::string_view ch = engine::CephVoice::chordName(p.timbre);
+                std::snprintf(text, sizeof(text), "%.*s: %.*s", static_cast<int>(lbl.size()), lbl.data(),
+                              static_cast<int>(ch.size()), ch.data());
+            } else {
+                std::snprintf(text, sizeof(text), "%.*s: %d%%", static_cast<int>(lbl.size()), lbl.data(), p.timbre * 100 / 255);
+            }
+            break;
+        }
+        case InstrumentScreen::Color: {
+            const std::string_view lbl = engine::cephColorLabel(p.model);
+            if (p.model == engine::CephModel::Fm2) {
+                const std::string_view rt = engine::CephVoice::fmRatioName(p.color);
+                std::snprintf(text, sizeof(text), "%.*s: %.*s", static_cast<int>(lbl.size()), lbl.data(),
+                              static_cast<int>(rt.size()), rt.data());
+            } else {
+                std::snprintf(text, sizeof(text), "%.*s: %d%%", static_cast<int>(lbl.size()), lbl.data(), p.color * 100 / 255);
+            }
+            break;
+        }
+        case InstrumentScreen::Mod:
+            if (p.mod == 0) {
+                std::snprintf(text, sizeof(text), "OFF: TIMBRE ENV DEPTH");
+            } else {
+                std::snprintf(text, sizeof(text), "%+d%% TIMBRE ENV DEPTH", p.mod * 100 / 127);
+            }
+            break;
+        case InstrumentScreen::ModDecay:
+            std::snprintf(text, sizeof(text), "MOD ENV DECAY %.2f S", engine::cephModDecaySeconds(p.modDecay));
             break;
         case InstrumentScreen::Fine: std::snprintf(text, sizeof(text), "%+d CENTS", p.fineTune * 100 / 128); break;
         case InstrumentScreen::Crush:
@@ -928,6 +1070,39 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
                      Colour::Scope);
         drawTextAt(fb, 0, kWaveTopRow, "NOTES GO TO THE MIDI OUT PORT", Colour::Label);
         drawTextAt(fb, 0, kWaveTopRow + 1, "(CHOOSE THE PORT ON SETTINGS)", Colour::Label);
+    } else if (type == InstrumentType::Ceph) {
+        const engine::CephParams p = engine::readCephParams(inst);
+        const std::string_view modelName = engine::cephModelName(p.model);
+        label(Volume, "VOLUME");
+        drawParam(fb, kValueCol, rowOf(Volume, type), "", 0, p.volume, kBarCells);
+        label(F::CephModel, "MODEL");
+        drawTextAt(fb, kValueCol, rowOf(F::CephModel, type), modelName, Colour::Name);
+        label(F::Timbre, "TIMBRE");
+        drawParam(fb, kValueCol, rowOf(F::Timbre, type), "", 0, p.timbre, kBarCells);
+        label(F::Color, "COLOR");
+        drawParam(fb, kValueCol, rowOf(F::Color, type), "", 0, p.color, kBarCells);
+        label(F::Mod, "MOD");
+        drawTextAt(fb, kValueCol, rowOf(F::Mod, type), hex2(static_cast<std::uint8_t>(p.mod)).view(),
+                   p.mod == 0 ? Colour::Empty : Colour::Value);
+        label(F::ModDecay, "MOD DEC");
+        drawParam(fb, kValueCol, rowOf(F::ModDecay, type), "", 0, p.modDecay, kBarCells);
+        label(Fine, "FINE");
+        drawTextAt(fb, kValueCol, rowOf(Fine, type), hex2(static_cast<std::uint8_t>(p.fineTune)).view(),
+                   p.fineTune == 0 ? Colour::Empty : Colour::Value);
+        label(Crush, "CRUSH");
+        drawTextAt(fb, kValueCol, rowOf(Crush, type), hexDigit(p.crush), p.crush == 0 ? Colour::Empty : Colour::Value);
+        drawCephWave(fb, p);
+        switch (field) {
+        case Volume: put(hex2(p.volume).view()); break;
+        case F::CephModel: put(modelName); break;
+        case F::Timbre: put(hex2(p.timbre).view()); break;
+        case F::Color: put(hex2(p.color).view()); break;
+        case F::Mod: put(hex2(static_cast<std::uint8_t>(p.mod)).view()); break;
+        case F::ModDecay: put(hex2(p.modDecay).view()); break;
+        case Fine: put(hex2(static_cast<std::uint8_t>(p.fineTune)).view()); break;
+        case Crush: put(hexDigit(p.crush)); break;
+        default: break;
+        }
     }
 
     fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);

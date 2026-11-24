@@ -74,6 +74,7 @@ constexpr Case kCases[] = {
     {"instrument_pulse", Start::Instrument, "instrument_pulse.log"},
     {"instrument_midi", Start::Instrument, "instrument_midi.log"},
     {"instrument_name", Start::Instrument, "instrument_name.log"},
+    {"instrument_ceph", Start::Instrument, "instrument_ceph.log"},
     {"sample_slices", Start::Instrument, "sample_slices.log"},
     {"wave_draw", Start::Instrument, "wave_draw.log"},
     {"project_edit", Start::Project, "project_edit.log"},

@@ -1,0 +1,308 @@
+#include <doctest.h>
+
+#include "tracker/engine/document.hpp"
+#include "tracker/engine/engine.hpp"
+#include "tracker/engine/model/edit.hpp"
+#include "tracker/engine/realtime.hpp"
+#include "tracker/engine/sample/sample_params.hpp"
+#include "tracker/engine/synth/ceph_params.hpp"
+#include "tracker/engine/synth/ceph_voice.hpp"
+#include "tracker/engine/synth/chip_params.hpp"
+#include "tracker/engine/synth/midi_params.hpp"
+#include "tracker/ui/framebuffer.hpp"
+#include "tracker/ui/screens/instrument_screen.hpp"
+
+#include <cmath>
+#include <memory>
+#include <vector>
+
+namespace {
+
+using namespace tracker::engine;
+using namespace tracker::engine::model;
+using namespace tracker::ui;
+
+float peakOf(const std::vector<float>& stereo)
+{
+    float p = 0.0f;
+    for (float v : stereo) {
+        CHECK(std::isfinite(v));
+        p = std::max(p, std::fabs(v));
+    }
+    return p;
+}
+
+} // namespace
+
+TEST_CASE("ceph: params round-trip and do not collide with any v1 instrument region")
+{
+    Instrument inst;
+    CHECK(cephRegionEmpty(inst));
+
+    // Populate every v1 type's region first.
+    SampleParams sp;
+    sp.sampleSlot = 7;
+    sp.volume = 0xAA;
+    sp.reverse = true;
+    writeSampleParams(inst, sp);
+    inst.type = InstrumentType::Pulse;
+    ChipParams cp;
+    cp.volume = 0xB0;
+    cp.shape = 0x40;
+    writeChipParams(inst, cp);
+    writeMidiParams(inst, MidiParams{3, 99, 12, 5, 74, 7});
+    CHECK(cephRegionEmpty(inst));
+
+    CephParams c;
+    c.volume = 0xD4;
+    c.model = CephModel::Formant;
+    c.timbre = 0x92;
+    c.color = 0x55;
+    c.mod = -40;
+    c.modDecay = 0x70;
+    c.fineTune = 19;
+    c.crush = 4;
+    writeCephParams(inst, c);
+    CHECK_FALSE(cephRegionEmpty(inst));
+    CHECK(readCephParams(inst) == c);
+
+    // Every v1 region is untouched.
+    CHECK(readSampleParams(inst).sampleSlot == 7);
+    CHECK(readSampleParams(inst).reverse);
+    CHECK(readChipParams(inst).shape == 0x40);
+    CHECK(readMidiParams(inst).channel == 3);
+    CHECK(readMidiParams(inst).volumeCc == 7);
+}
+
+TEST_CASE("ceph: all 8 models render finite, deterministic, real-time safe audio")
+{
+    for (int m = 0; m < kCephModelCount; ++m) {
+        CephParams p;
+        p.model = static_cast<CephModel>(m);
+        p.timbre = 0x88;
+        p.color = 0x60;
+        p.mod = 48;
+        p.modDecay = 0x30;
+
+        std::vector<float> a(4096 * 2, 0.0f);
+        std::vector<float> b(4096 * 2, 0.0f);
+        {
+            CephVoice v;
+            const auto allocBefore = rt::allocationsInRealtime();
+            rt::ScopedRealtime guard;
+            v.start(p, EnvelopeParams{}, 48, 1.0f, 48000);
+            v.render(a.data(), 4096);
+            v.release();
+            v.render(a.data(), 256);
+            CHECK(rt::allocationsInRealtime() == allocBefore);
+        }
+        {
+            CephVoice v;
+            v.start(p, EnvelopeParams{}, 48, 1.0f, 48000);
+            v.render(b.data(), 4096);
+            v.release();
+            v.render(b.data(), 256);
+        }
+        CHECK(a == b); // bit-identical determinism
+        const float peak = peakOf(a);
+        CHECK(peak > 0.02f);
+        CHECK(peak < 2.0f);
+
+        // Also check 96 kHz stability (especially Formant SVF and Pluck delay line).
+        std::vector<float> hi(1024 * 2, 0.0f);
+        CephVoice v96;
+        v96.start(p, EnvelopeParams{}, 60, 1.0f, 96000);
+        v96.render(hi.data(), 1024);
+        CHECK(peakOf(hi) > 0.01f);
+    }
+}
+
+TEST_CASE("ceph: engine plays CEPH notes and releases cleanly")
+{
+    auto engine = std::make_unique<Engine>(48000);
+    Document doc(engine.get());
+
+    Instrument inst;
+    inst.type = InstrumentType::Ceph;
+    CephParams p;
+    p.model = CephModel::Fm2;
+    p.timbre = 0xA0;
+    p.color = 0x40;
+    writeCephParams(inst, p);
+    REQUIRE(doc.edit(setInstrument(doc.song(), 0, inst)));
+    while (doc.pending() > 0) {
+        doc.flush();
+        engine->process(nullptr, 0);
+    }
+
+    engine->post({Command::Type::PreviewNote, 0.0f, 0, 0, 48});
+    std::vector<float> out(512 * 2, 0.0f);
+    engine->process(out.data(), 512);
+    CHECK(peakOf(out) > 0.05f);
+
+    engine->post({Command::Type::Stop, 0.0f});
+    std::fill(out.begin(), out.end(), 0.0f);
+    engine->process(out.data(), 512);
+    // After 5 ms release (240 frames), tail finishes cleanly.
+    std::fill(out.begin(), out.end(), 0.0f);
+    engine->process(out.data(), 512);
+    CHECK(peakOf(out) == 0.0f);
+}
+
+TEST_CASE("ceph: InstrumentScreen edits CEPH fields and draws cleanly")
+{
+    struct DummyTransport : Transport {
+        void playSong(int) override {}
+        void playPhrase(int, int) override {}
+        void stop() override {}
+    };
+    Document doc;
+    DummyTransport transport;
+    Telemetry telemetry;
+    ScreenContext ctx{doc, transport, telemetry};
+
+    InstrumentScreen screen;
+    screen.open(5, 0); // unused instrument 05 (NONE)
+    // Cycle NONE -> SAMPLE -> PULSE -> WAVE -> NOISE -> MIDI -> CEPH (6 steps).
+    for (int i = 0; i < 6; ++i) {
+        screen.handle({ActionType::ValueChange, Direction::Right}, ctx);
+    }
+    REQUIRE(doc.song().instruments[5].type == InstrumentType::Ceph);
+    CHECK(readCephParams(doc.song().instruments[5]).volume == 0xC0);
+
+    // Move through NAME, VOLUME, MODEL and change MODEL to FOLD.
+    screen.handle({ActionType::Move, Direction::Down}, ctx); // NAME
+    screen.handle({ActionType::Move, Direction::Down}, ctx); // VOLUME
+    screen.handle({ActionType::Move, Direction::Down}, ctx); // MODEL
+    CHECK(screen.field() == InstrumentScreen::CephModel);
+    screen.handle({ActionType::ValueChange, Direction::Right}, ctx);
+    CHECK(readCephParams(doc.song().instruments[5]).model == CephModel::Fold);
+
+    // Draw every CEPH field to ensure no crash or invalid cursor.
+    Framebuffer fb;
+    for (int f : InstrumentScreen::fieldsFor(InstrumentType::Ceph)) {
+        (void)f;
+        screen.draw(fb, ctx);
+        screen.handle({ActionType::Move, Direction::Down}, ctx);
+    }
+}
+
+// --- Pitch and aliasing (review, 2026-11-25) -----------------------------------------------
+
+namespace {
+
+std::vector<float> renderLeft(const CephParams& p, int note, int frames, int rate = 48000)
+{
+    CephVoice v;
+    v.start(p, EnvelopeParams{}, static_cast<std::uint8_t>(note), 1.0f, rate);
+    std::vector<float> s(static_cast<std::size_t>(frames) * 2, 0.0f);
+    v.render(s.data(), frames);
+    std::vector<float> l(static_cast<std::size_t>(frames));
+    for (int i = 0; i < frames; ++i) {
+        l[static_cast<std::size_t>(i)] = s[static_cast<std::size_t>(2 * i)];
+    }
+    return l;
+}
+
+double noteHzOf(int note) { return 440.0 * std::pow(2.0, (note - 57) / 12.0); }
+
+// The pitch, by the strongest autocorrelation within +-30 % of the expected period.
+double measuredHz(const std::vector<float>& x, int from, double expectHz, int rate)
+{
+    const double period = rate / expectHz;
+    double best = -1e30;
+    double bestLag = period;
+    for (double lag = period * 0.7; lag <= period * 1.3; lag += 0.005) {
+        const int whole = static_cast<int>(lag);
+        const double f = lag - whole;
+        double c = 0.0;
+        for (int i = from; i < from + 4000; ++i) {
+            const auto at = static_cast<std::size_t>(i);
+            c += x[at] * (x[at + static_cast<std::size_t>(whole)] * (1.0 - f) + x[at + static_cast<std::size_t>(whole) + 1] * f);
+        }
+        if (c > best) {
+            best = c;
+            bestLag = lag;
+        }
+    }
+    return rate / bestLag;
+}
+
+// Energy below 20 kHz that is not near a harmonic of f0, relative to all of it below 20 kHz,
+// in dB: for a model whose sound is harmonic, this is its aliasing.
+double inharmonicDb(const std::vector<float>& x, int from, double f0, int rate)
+{
+    constexpr int n = 4096;
+    constexpr double kTwoPiD = 6.283185307179586;
+    double all = 0.0;
+    double off = 0.0;
+    for (int k = 1; k < n / 2; ++k) {
+        const double hz = static_cast<double>(k) * rate / n;
+        if (hz > 20000.0) {
+            break;
+        }
+        double re = 0.0;
+        double im = 0.0;
+        for (int i = 0; i < n; ++i) {
+            const double w = 0.5 - 0.5 * std::cos(kTwoPiD * i / n);
+            const double v = x[static_cast<std::size_t>(from + i)] * w;
+            re += v * std::cos(kTwoPiD * k * i / n);
+            im -= v * std::sin(kTwoPiD * k * i / n);
+        }
+        const double e = re * re + im * im;
+        all += e;
+        const double h = hz / f0;
+        if (std::fabs(h - std::round(h)) * f0 > 4.0 * rate / n) {
+            off += e;
+        }
+    }
+    return 10.0 * std::log10(off / all + 1e-30);
+}
+
+} // namespace
+
+TEST_CASE("ceph: PLUCK plays in tune where the string rings")
+{
+    // Before the fix the damping filter's delay made it flat: C-5 at TIMBRE 80 by 24 cents,
+    // C-6 by 42, darker settings more. A very dark TIMBRE on C-6 and up dies within a few
+    // periods (a thud with no pitch to measure), so it is left out.
+    for (int note : {36, 48, 60, 72}) {
+        for (int timbre : {0x40, 0x80, 0xFF}) {
+            CephParams p;
+            p.model = CephModel::Pluck;
+            p.timbre = static_cast<std::uint8_t>(timbre);
+            const auto x = renderLeft(p, note, 12000);
+            const double cents = 1200.0 * std::log2(measuredHz(x, 500, noteHzOf(note), 48000) / noteHzOf(note));
+            INFO("note ", note, " timbre ", timbre, ": ", cents, " cents");
+            CHECK(std::fabs(cents) < 8.0);
+        }
+    }
+}
+
+TEST_CASE("ceph: FOLD, FM2 and SYNC stay band-limited on high notes")
+{
+    // Measured on C-7 (note 84) with TIMBRE high: before the fix FOLD aliased at -29 dB, FM2
+    // at -2 dB and SYNC (TIMBRE 80) at -17 dB; rendered at 384 kHz all three sit near -46 dB,
+    // this measure's floor. PULSE on the same note is -37 dB.
+    struct Case {
+        CephModel model;
+        std::uint8_t timbre;
+        double limitDb;
+    };
+    for (const Case c : {Case{CephModel::Fold, 0xFF, -40.0}, Case{CephModel::Fm2, 0xFF, -40.0}, Case{CephModel::Sync, 0x80, -21.0}}) {
+        CephParams p;
+        p.model = c.model;
+        p.timbre = c.timbre;
+        p.color = 0x80;
+        const auto x = renderLeft(p, 84, 12000);
+        const double db = inharmonicDb(x, 6000, noteHzOf(84), 48000);
+        INFO(cephModelName(c.model), ": ", db, " dB");
+        CHECK(db < c.limitDb);
+    }
+    // Low notes are left alone: FM2 on C-4 keeps its full index, so it sounds as before.
+    CephParams fm;
+    fm.model = CephModel::Fm2;
+    fm.timbre = 0xFF;
+    fm.color = 0x80;
+    CHECK(inharmonicDb(renderLeft(fm, 48, 12000), 6000, noteHzOf(48), 48000) < -40.0);
+}

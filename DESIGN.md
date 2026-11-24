@@ -457,6 +457,7 @@ Any of the 8 tracks can use any instrument type. Instrument types, in build orde
 | **Wave** | M3 | Wavetable oscillator (DEFAULT 64 samples × 8‑bit per frame, up to 16 frames to morph through) | Own code |
 | **Noise** | M3 | LFSR noise (long/short modes) plus a filtered white‑noise option | Own code |
 | **MIDI out** | M4 | Sends notes/CC to external gear on a channel | LGPT `MidiInstrument` |
+| **CEPH** | M5 (decision 0052) | One instrument, 8 synthesis models (chord, fold, sync, supersaw, 2‑op FM, pluck, formant, ring) shaped by TIMBRE, COLOR and a MOD envelope | Own code; the macro‑synth idea from hardware synth modules |
 | *GB mode* | post‑v1 | Optional project setting restricting tracks 1–4 to an authentic emulated APU | libtrackerboy (fetch separately) |
 
 **Sample instrument — as built (M1.4, decision 0014):**
@@ -468,6 +469,8 @@ Any of the 8 tracks can use any instrument type. Instrument types, in build orde
 - **Lifetime:** samples are immutable and shared. The UI's `SampleLibrary` owns them; the engine's bank holds plain pointers, applies slot changes at block start and hands each replaced sample back; the UI frees it in `collect()`. The audio thread never frees, and a playing sample cannot disappear (DESIGN §5.3).
 
 **MIDI out instrument — as built (M4.3, decision 0035):** bytes 40–45 hold CHANNEL, VELOCITY, PROGRAM (0 = none), BEND range (0 = none), CC (for the `0M` command) and VOLUME CC (0 = none). It makes no sound: each track keeps one MIDI note, sent through the same frame‑stamped queue and sender as the clock, so notes land on their clock ticks and are heard with the audio. Pitch offsets bend within the range and move whole semitones beyond it (no range: an arpeggio plays new notes, legato); level changes set the volume CC and scale the velocity. Stop and every play end sounding notes; a play forgets the program, bend and volume sent, so each play sends the same MIDI. Exports ignore it.
+
+**CEPH — as built (M5, decision 0052):** bytes 27–31 and 46–47 hold VOLUME, MODEL, TIMBRE, COLOR, MOD (signed), MOD DECAY and FINE; it shares the envelope, CRUSH, TABLE and RPT bytes. Eight models behind one voice (`engine/synth/ceph_voice.hpp`), PolyBLEP oscillators; FOLD and FM2 hold their fold amount and index down on high notes so their harmonics stay under Nyquist, SYNC polyBLEPs every jump (wrap, edge, restart), and PLUCK's delay line is shortened by its damping filter's delay so it plays in tune. MOD adds a decaying amount to TIMBRE at each note.
 
 **Chip instruments and envelope — as built (M3.1, decision 0026):** Pulse (PolyBLEP, duty, sweep), Wave (8 built‑in shapes, one band‑limited table per octave; or one of 16 drawn waves, band‑limited the same way and morphing through up to 16 frames, M3.7 decision 0032) and Noise (15/7‑bit LFSR with PolyBLEP steps, or filtered white). Each type has its own bytes in the instrument block, so switching type keeps settings. Every type, Sample included, has a linear ADSR (time byte v → (v/FF)² × 10 s) stored so that all zeros means "no envelope" — existing songs render bit‑identically. CRUSH 1–F quantises chip oscillators on purpose. The engine plays every type through one `Voice` wrapper.
 

@@ -181,12 +181,15 @@ TEST_CASE("instrument: NONE becomes SAMPLE with A, and switching back keeps the 
     r.value(Direction::Right); // NOISE
     CHECK(r.doc.song().instruments[5].type == InstrumentType::Noise);
     r.value(Direction::Right); // MIDI (M4.3): its defaults
-    r.value(Direction::Right); // stays MIDI (last)
     CHECK(r.doc.song().instruments[5].type == InstrumentType::MidiOut);
     CHECK(engine::readMidiParams(r.doc.song().instruments[5]) == engine::MidiParams{});
-    r.value(Direction::Left);
-    r.value(Direction::Left);
-    r.value(Direction::Left);
+    r.value(Direction::Right); // CEPH: its defaults
+    r.value(Direction::Right); // stays CEPH (last)
+    CHECK(r.doc.song().instruments[5].type == InstrumentType::Ceph);
+    r.value(Direction::Left); // back to MIDI
+    r.value(Direction::Left); // NOISE
+    r.value(Direction::Left); // WAVE
+    r.value(Direction::Left); // PULSE
     CHECK(engine::readChipParams(r.doc.song().instruments[5]).shape == 0x70);
     r.value(Direction::Left);
     CHECK(r.params(5).volume == 0xB0);

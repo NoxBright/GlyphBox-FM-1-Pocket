@@ -61,6 +61,11 @@ public:
         Table, // every type: the table each note starts (decision 0042)
         Repeat, // every sounding type: the envelope's attack and decay repeat while held (decision 0046)
         Name,   // every type (decision 0050)
+        CephModel, // CEPH: synthesis model (CHORD, FOLD, SYNC, SUPER, FM2, PLUCK, FORMANT, RING)
+        Timbre,    // CEPH: primary tonal axis
+        Color,     // CEPH: secondary tonal axis
+        Mod,       // CEPH: internal mod-env depth on TIMBRE (signed)
+        ModDecay,  // CEPH: internal mod-env decay time
         FieldCount
     };
 

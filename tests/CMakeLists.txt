@@ -2,6 +2,7 @@
 add_executable(tracker_unit_tests
     unit/main.cpp
     unit/test_autosave.cpp
+    unit/test_ceph.cpp
     unit/test_chip.cpp
     unit/test_commands.cpp
     unit/test_data_folder.cpp

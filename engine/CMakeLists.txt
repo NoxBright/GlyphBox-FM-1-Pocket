@@ -20,6 +20,8 @@ add_library(tracker_engine STATIC
     src/rack/effects.cpp
     src/rack/rack_host.cpp
     src/sequencer.cpp
+    src/synth/ceph_params.cpp
+    src/synth/ceph_voice.cpp
     src/synth/chip_params.cpp
     src/synth/chip_voice.cpp
     src/synth/drawn_waves.cpp
