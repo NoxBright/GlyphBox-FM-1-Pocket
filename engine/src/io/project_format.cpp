@@ -1,5 +1,7 @@
 #include "tracker/engine/io/project_format.hpp"
 
+#include "tracker/engine/sample/starter_kit.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -238,8 +240,34 @@ DecodeResult decodeProject(std::span<const std::uint8_t> bytes)
             r.warnings.push_back("chunk " + std::string(names[i]) + " missing; defaults used");
         }
     }
+    // A name from the file is joined to samples/ when loading and saving: keep only plain names.
+    for (std::size_t i = 0; i < song->samples.size(); ++i) {
+        auto& file = song->samples[i].file;
+        const std::string_view name(file.data(), static_cast<std::size_t>(std::find(file.begin(), file.end(), '\0') - file.begin()));
+        if (!isSafeSampleFileName(name)) {
+            r.warnings.push_back("sample slot " + std::to_string(i) + ": the name is not a plain file name; slot emptied");
+            file.fill('\0');
+        }
+    }
     r.song = std::move(song);
     return r;
+}
+
+bool isSafeSampleFileName(std::string_view name) noexcept
+{
+    if (name.starts_with(kKitPrefix)) {
+        return true;
+    }
+    if (name == "." || name == "..") {
+        return false;
+    }
+    for (const char ch : name) {
+        const auto c = static_cast<unsigned char>(ch);
+        if (c < 0x20 || c == 0x7F || ch == '/' || ch == '\\' || ch == ':') {
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace tracker::engine::io

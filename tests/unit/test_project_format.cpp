@@ -250,3 +250,38 @@ TEST_CASE("a file from before M3.5 (no MIXR chunk) loads with the default mixer 
     CHECK(r.song->mixer == Mixer{});
     CHECK(r.song->phrases == song->phrases);
 }
+
+TEST_CASE("sample names that are not one plain file name are emptied on load")
+{
+    CHECK(io::isSafeSampleFileName("loop.wav"));
+    CHECK(io::isSafeSampleFileName("my loop (2).WAV"));
+    CHECK(io::isSafeSampleFileName("KIT:KICK")); // a kit name, never a path
+    CHECK(io::isSafeSampleFileName(""));
+    CHECK_FALSE(io::isSafeSampleFileName(".."));
+    CHECK_FALSE(io::isSafeSampleFileName("."));
+    CHECK_FALSE(io::isSafeSampleFileName("../evil.wav"));
+    CHECK_FALSE(io::isSafeSampleFileName("a/b.wav"));
+    CHECK_FALSE(io::isSafeSampleFileName("a\\b.wav"));
+    CHECK_FALSE(io::isSafeSampleFileName("C:evil.wav"));
+    CHECK_FALSE(io::isSafeSampleFileName("x.wav:stream"));
+
+    Song song;
+    auto name = [&](int slot, const char* text) {
+        auto& f = song.samples[static_cast<std::size_t>(slot)].file;
+        f.fill('\0');
+        const std::string_view t(text);
+        std::copy_n(t.begin(), std::min(t.size(), f.size() - 1), f.begin());
+    };
+    name(0, "KIT:KICK");
+    name(1, "ok.wav");
+    name(2, "../../outside.wav");
+    name(3, "C:\\Windows\\win.ini");
+    const auto back = decodeProject(encodeProject(song));
+    REQUIRE_MESSAGE(back.song, back.error);
+    CHECK(std::string(back.song->samples[0].file.data()) == "KIT:KICK");
+    CHECK(std::string(back.song->samples[1].file.data()) == "ok.wav");
+    CHECK(back.song->samples[2].file[0] == '\0');
+    CHECK(back.song->samples[3].file[0] == '\0');
+    CHECK(hasWarning(back, "sample slot 2"));
+    CHECK(hasWarning(back, "sample slot 3"));
+}

@@ -79,16 +79,38 @@ std::string lower(std::string s)
 
 bool isWav(const fs::path& p) { return lower(toUtf8(p.extension())) == ".wav"; }
 
-// A sample slot holds at most kSampleFileLength - 1 bytes of name.
-std::string fitName(const std::string& name)
+// A sample slot holds at most kSampleFileLength - 1 bytes of name. `suffix`
+// ("~2", "~3"...) goes before the extension and is never cut off, so every
+// suffix gives a different name; a long name is cut short with "~" instead.
+std::string fitName(const std::string& name, const std::string& suffix = {})
 {
     constexpr std::size_t kMax = engine::model::kSampleFileLength - 1;
-    if (name.size() <= kMax) {
-        return name;
+    constexpr std::size_t kMaxExt = 16; // longer: not an extension, just part of the name
+    std::size_t dot = name.rfind('.');
+    if (dot == 0 || (dot != std::string::npos && name.size() - dot > kMaxExt)) {
+        dot = std::string::npos;
     }
-    const std::size_t dot = name.rfind('.');
+    const std::string stem = dot == std::string::npos ? name : name.substr(0, dot);
     const std::string ext = dot == std::string::npos ? std::string() : name.substr(dot);
-    return name.substr(0, kMax - ext.size() - 1) + "~" + ext;
+    if (stem.size() + suffix.size() + ext.size() <= kMax) {
+        return stem + suffix + ext;
+    }
+    const std::string mark = suffix.empty() ? std::string("~") : suffix;
+    return stem.substr(0, kMax - mark.size() - ext.size()) + mark + ext;
+}
+
+// A file's name as a slot name: characters that can't be one plain file name
+// on every system (separators, ':', control characters) become '_'.
+std::string plainName(const std::string& file)
+{
+    std::string out = file;
+    for (char& ch : out) {
+        const auto c = static_cast<unsigned char>(ch);
+        if (c < 0x20 || c == 0x7F || ch == '/' || ch == '\\' || ch == ':') {
+            ch = '_';
+        }
+    }
+    return out == "." || out == ".." ? std::string("_") : out;
 }
 
 constexpr int kBackups = 5;
@@ -305,6 +327,10 @@ ui::StoreResult ProjectSession::save(int slot)
         if (name.empty() || name.starts_with(engine::kKitPrefix)) {
             continue;
         }
+        if (!engine::io::isSafeSampleFileName(name)) {
+            ++missing; // never written outside samples/
+            continue;
+        }
         const auto it = cache_.find(name);
         const fs::path dest = samples / fromUtf8(name);
         if (it == cache_.end() || it->second.source.empty()) {
@@ -447,6 +473,10 @@ void ProjectSession::loadSamples(const Song& song, const std::map<std::string, f
     for (const auto& s : song.samples) {
         const std::string name(slotName(s));
         if (name.empty() || name.starts_with(engine::kKitPrefix) || cache_.count(name) != 0) {
+            continue;
+        }
+        if (!engine::io::isSafeSampleFileName(name)) {
+            warnings_.push_back(name + ": not a plain file name");
             continue;
         }
         std::error_code ec;
@@ -661,7 +691,7 @@ std::shared_ptr<const engine::SampleData> ProjectSession::resolve(const std::str
         }
         return data;
     }
-    if (slot_ >= 0) { // a name typed or pasted in: try the project's samples/ folder
+    if (slot_ >= 0 && engine::io::isSafeSampleFileName(name)) { // a name typed or pasted in: try the project's samples/ folder
         std::error_code ec;
         const fs::path f = folder(slot_) / "samples" / fromUtf8(name);
         std::string why;
@@ -732,17 +762,16 @@ ui::StoreResult ProjectSession::importSample(const std::string& folder, const st
     const fs::path source = fromUtf8(folder) / fromUtf8(file);
 
     // The slot's name: the file name, made unique if another file already uses it.
-    const std::string base = fitName(file);
-    std::string name = base;
+    // Each suffix gives a new name, and the cache is finite, so this ends.
+    const std::string base = plainName(file);
+    std::string name = fitName(base);
     for (int n = 2;; ++n) {
         const auto it = cache_.find(name);
         std::error_code ec;
         if (it == cache_.end() || (!it->second.source.empty() && fs::equivalent(it->second.source, source, ec))) {
             break;
         }
-        const std::size_t dot = base.rfind('.');
-        const std::string suffix = "~" + std::to_string(n);
-        name = fitName(dot == std::string::npos ? base + suffix : base.substr(0, dot) + suffix + base.substr(dot));
+        name = fitName(base, "~" + std::to_string(n));
     }
     std::string error;
     if (!decodeInto(name, source, error)) {

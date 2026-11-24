@@ -31,6 +31,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace tracker::engine::io {
@@ -45,6 +46,12 @@ struct DecodeResult {
     std::vector<std::string> warnings;
 };
 
+// A sample slot's file name is joined to the project's samples/ folder, so it must
+// be one plain name there: no separators, drive or stream colons, "." or "..",
+// or control characters. Kit names ("KIT:...") are never paths and always pass.
+bool isSafeSampleFileName(std::string_view name) noexcept;
+
+// Sample slots whose names fail isSafeSampleFileName are emptied, with a warning.
 DecodeResult decodeProject(std::span<const std::uint8_t> bytes);
 
 // CRC-32 (IEEE 802.3, the one zip and PNG use). Exposed for tests.

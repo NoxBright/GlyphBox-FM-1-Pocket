@@ -6,6 +6,8 @@
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/synth/midi_params.hpp"
 
+#include "midi_sync.hpp"
+
 #include <doctest.h>
 
 #include <algorithm>
@@ -337,4 +339,56 @@ TEST_CASE("MIDI out: a note lands on the clock tick of its step")
     }
     REQUIRE(ticks.size() > 6);
     CHECK(noteOn == ticks[6]); // step 1 starts on tick 6
+}
+
+TEST_CASE("the MIDI out queue keeps taking events when some always wait to be sent")
+{
+    // A large buffer or offset: each round, new events arrive while the last
+    // few are not due yet. The queue must drop what was sent, not fill up.
+    app::MidiOutQueue q;
+    std::uint64_t frame = 0;
+    std::uint64_t refused = 0;
+    std::size_t mostStored = 0;
+    for (int round = 0; round < 20000; ++round) {
+        for (int i = 0; i < 4; ++i) {
+            MidiOutEvent e;
+            e.frame = frame++;
+            refused += q.push(e) ? 0 : 1;
+        }
+        q.sortWaiting();
+        while (q.waiting() > 8) { // eight stay behind, every round
+            q.pop();
+        }
+        mostStored = std::max(mostStored, q.stored());
+    }
+    CHECK(refused == 0);
+    CHECK(mostStored <= app::MidiOutQueue::kCompactAt + 12);
+    CHECK(q.front().frame == frame - 8);
+
+    // No audio clock to send by: it keeps only so many.
+    app::MidiOutQueue full;
+    int kept = 0;
+    for (std::size_t i = 0; i < app::MidiOutQueue::kMaxWaiting + 100; ++i) {
+        kept += full.push(MidiOutEvent{}) ? 1 : 0;
+    }
+    CHECK(kept == static_cast<int>(app::MidiOutQueue::kMaxWaiting));
+
+    // Events at one frame keep their order (note off before note on).
+    app::MidiOutQueue order;
+    MidiOutEvent late;
+    late.frame = 10;
+    MidiOutEvent off;
+    off.frame = 5;
+    off.size = 1;
+    MidiOutEvent on = off;
+    on.size = 2;
+    order.push(late);
+    order.push(off);
+    order.push(on);
+    order.sortWaiting();
+    CHECK(order.front().size == 1);
+    order.pop();
+    CHECK(order.front().size == 2);
+    order.pop();
+    CHECK(order.front().frame == 10);
 }

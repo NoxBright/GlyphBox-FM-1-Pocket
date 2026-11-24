@@ -21,6 +21,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace tracker::app {
 
@@ -56,6 +57,27 @@ private:
     std::atomic<std::uint64_t> version_{0};
     std::atomic<std::uint64_t> frame_{0};
     std::atomic<std::uint64_t> ns_{0};
+};
+
+// The sender's queue: events waiting to be sent, in frame order. Sent events
+// are dropped as it goes, so a queue that never quite empties (a large buffer
+// or a positive offset keeps some always waiting) still takes new events.
+class MidiOutQueue {
+public:
+    static constexpr std::size_t kMaxWaiting = 4096; // more: dropped (no audio clock to send them by)
+    static constexpr std::size_t kCompactAt = 256;   // sent events kept before they are dropped
+
+    bool push(const engine::MidiOutEvent& e); // false: full, not kept
+    void sortWaiting();                       // frame order; events at one frame keep their order
+    bool empty() const noexcept { return head_ == events_.size(); }
+    const engine::MidiOutEvent& front() const noexcept { return events_[head_]; }
+    void pop() noexcept;
+    std::size_t waiting() const noexcept { return events_.size() - head_; }
+    std::size_t stored() const noexcept { return events_.size(); } // waiting plus sent ones not yet dropped
+
+private:
+    std::vector<engine::MidiOutEvent> events_;
+    std::size_t head_ = 0;
 };
 
 class MidiSync {

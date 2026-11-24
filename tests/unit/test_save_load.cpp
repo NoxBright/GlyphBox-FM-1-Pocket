@@ -477,6 +477,21 @@ TEST_CASE("import puts a WAV in a slot; undo and redo bring the old and new audi
     CHECK(slotText(r.doc.song(), 0x11) == "loop~2.wav");
     CHECK(r.library.get(0x11)->frames == 50);
 
+    // Long names: cut to fit, and a second file with the same long name still
+    // gets its own (this used to loop for ever: the cut took the "~2" off again).
+    const std::string longName = std::string(80, 'x') + ".wav";
+    writeWav(lib.path / longName, 20);
+    writeWav(other.path / longName, 30);
+    REQUIRE(r.session.importSample(utf8(lib.path), longName, 0x13).ok);
+    REQUIRE(r.session.importSample(utf8(other.path), longName, 0x14).ok);
+    const std::string first = slotText(r.doc.song(), 0x13);
+    const std::string second = slotText(r.doc.song(), 0x14);
+    CHECK(first.size() == engine::model::kSampleFileLength - 1);
+    CHECK(first.ends_with("~.wav"));
+    CHECK(second.size() <= engine::model::kSampleFileLength - 1);
+    CHECK(second.ends_with("~2.wav"));
+    CHECK(r.library.get(0x14)->frames == 30);
+
     // Not a WAV: nothing changes.
     std::string error;
     REQUIRE(platform::writeFileAtomic(lib.path / "bad.wav", bytes("nope"), error));
