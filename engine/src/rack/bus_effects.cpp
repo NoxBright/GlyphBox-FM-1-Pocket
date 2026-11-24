@@ -166,8 +166,17 @@ void Reverb::process(float* stereo, int frames) noexcept
             damp = rescaled;
         }
         const float pre = predelayMs_.next() * msToFrames;
-        const float inL = pre >= 1.0f ? predelay_.read(0, pre) : stereo[2 * i];
-        const float inR = pre >= 1.0f ? predelay_.read(1, pre) : stereo[2 * i + 1];
+        // Under one frame the line cannot read: blend the input with the one-frame read, so a
+        // glide through 1 frame is smooth instead of a step.
+        float inL = stereo[2 * i];
+        float inR = stereo[2 * i + 1];
+        if (pre >= 1.0f) {
+            inL = predelay_.read(0, pre);
+            inR = predelay_.read(1, pre);
+        } else if (pre > 0.0f) {
+            inL += (predelay_.read(0, 1.0f) - inL) * pre;
+            inR += (predelay_.read(1, 1.0f) - inR) * pre;
+        }
         predelay_.write(stereo[2 * i], stereo[2 * i + 1]);
         const float input = (inL + inR) * kInputGain;
         for (int c = 0; c < 2; ++c) {

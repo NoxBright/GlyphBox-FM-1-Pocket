@@ -4,13 +4,19 @@
 #include "tracker/engine/model/commands.hpp"
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/model/queries.hpp"
+#include "tracker/engine/sample/sample_params.hpp"
 #include "tracker/engine/sample/starter_kit.hpp"
+#include "tracker/engine/synth/chip_params.hpp"
+#include "tracker/ui/command_text.hpp"
+#include "tracker/ui/layout.hpp"
 #include "tracker/ui/framebuffer.hpp"
 #include "tracker/ui/shell/app_shell.hpp"
 
 #include <doctest.h>
 
+#include <algorithm>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 using namespace tracker;
@@ -297,4 +303,51 @@ TEST_CASE("file: SELECT+Up from Phrase; open folders, go back, import for the cu
 
     r.act(ActionType::NavScreen, Direction::Down);
     CHECK(r.shell.screen() == AppShell::Phrase);
+}
+
+TEST_CASE("file: importing into a chip instrument keeps its settings and name, like a type change")
+{
+    Rig r(AppShell::Phrase);
+    FolderStore store;
+    r.ctx.store = &store;
+    Instrument lead{};
+    lead.type = InstrumentType::Pulse;
+    engine::ChipParams cp;
+    cp.shape = 0x40;
+    cp.volume = 0x90;
+    engine::writeChipParams(lead, cp);
+    const std::string_view name = "LEAD";
+    std::copy(name.begin(), name.end(), lead.name.begin());
+    REQUIRE(r.doc.edit(setInstrument(r.doc.song(), 9, lead)));
+    r.put(0, 0, 48);
+    REQUIRE(r.doc.edit(setPhraseStep(r.doc.song(), 0, 0, PhraseStep{48, 9, 0, 0, kEmpty, 0, kCmdNone, 0})));
+    r.act(ActionType::NavScreen, Direction::Up);
+    REQUIRE(r.shell.screen() == AppShell::File);
+    REQUIRE(r.shell.fileScreen().instrument() == 9);
+    r.move(Direction::Down, 2); // bass.wav
+    r.act(ActionType::Confirm);
+    REQUIRE(store.imports.size() == 1);
+    const Instrument& now = r.doc.song().instruments[9];
+    CHECK(now.type == InstrumentType::Sample);
+    CHECK(engine::readSampleParams(now).sampleSlot == 9);
+    CHECK(std::string(now.name.data(), 4) == "LEAD"); // its own name kept
+    Instrument back = now; // switched back to PULSE, as TYPE would: the settings waited in their bytes
+    back.type = InstrumentType::Pulse;
+    CHECK(engine::readChipParams(back).shape == 0x40);
+    CHECK(engine::readChipParams(back).volume == 0x90);
+}
+
+TEST_CASE("the command chooser stays inside the centre panel")
+{
+    using namespace layout;
+    Framebuffer fb;
+    fb.clear(Colour::Void);
+    drawCommandChooser(fb, 0x01, kRows - 1);
+    int outside = 0;
+    for (int y = 0; y < kScreenH; ++y) {
+        for (int x = kCentre.right(); x < kScreenW; ++x) {
+            outside += fb.pixels()[static_cast<std::size_t>(y * kScreenW + x)] != static_cast<std::uint8_t>(Colour::Void) ? 1 : 0;
+        }
+    }
+    CHECK(outside == 0);
 }

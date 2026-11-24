@@ -142,7 +142,7 @@ std::string_view commandHelp(std::uint8_t id) noexcept
 void drawCommandChooser(Framebuffer& fb, std::uint8_t current, int decodeRow)
 {
     // A list beside the grid: the commands around the current one, the current one in the cursor.
-    constexpr int kCol = 24;
+    constexpr int kCol = 23; // the box (2 px of margin each side) ends inside the centre panel
     constexpr int kTop = 3;
     constexpr int kShown = 15;
     constexpr int kWidth = 15; // "0S SAMPLE START"

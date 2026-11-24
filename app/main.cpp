@@ -33,7 +33,7 @@
 //   --crash-at-frame N  end abruptly after frame N, as a crash would (tests)
 //   --capture FILE S    record the first S seconds of live output from the first
 //                       play start to a 32-bit float WAV (compared with exports, M4.1)
-// Keys: F12 saves screenshot-NNN.png (4x). Default pad keys: arrows, X = A, Z = B,
+// Keys: F12 saves screenshots/screenshot-NNN.png (4x) in the data folder. Default pad keys: arrows, X = A, Z = B,
 // A = L, S = R, Shift = SELECT, Return/Space = START.
 #include "tracker/engine/document.hpp"
 #include "tracker/engine/engine.hpp"
@@ -59,6 +59,7 @@
 
 #include "app_settings.hpp"
 #include "midi_sync.hpp"
+#include "screenshots.hpp"
 #include "session.hpp"
 
 #include <algorithm>
@@ -201,6 +202,11 @@ bool parseOptions(int argc, char** argv, Options& out)
             return false;
         }
     }
+    if (out.recover && out.openSlot >= 0) {
+        // Loading the slot would replace the recovered work and clear it from disk.
+        std::fprintf(stderr, "--recover and --open-slot cannot be used together\n");
+        return false;
+    }
     return true;
 }
 
@@ -232,18 +238,6 @@ bool saveScreenshot(const std::filesystem::path& path, const tracker::ui::Frameb
     return ok;
 }
 
-std::filesystem::path nextScreenshotName()
-{
-    char name[32];
-    for (int n = 1; n < 1000; ++n) {
-        std::snprintf(name, sizeof(name), "screenshot-%03d.png", n);
-        std::error_code ec;
-        if (!std::filesystem::exists(name, ec)) { // an error counts as free: the write then reports it
-            break;
-        }
-    }
-    return name;
-}
 
 void printGamepads(const std::vector<std::string>& names)
 {
@@ -724,7 +718,17 @@ int main(int argc, char** argv)
             exitCode = 1;
         }
         if (events.screenshotRequested) {
-            saveScreenshot(nextScreenshotName(), fb, palette, 4);
+            // Into screenshots/ in the app's data folder, never over an old one.
+            const std::filesystem::path& data = dataFolder();
+            const std::filesystem::path folder = (data.empty() ? std::filesystem::path(".") : data) / "screenshots";
+            std::error_code ec;
+            std::filesystem::create_directories(folder, ec);
+            const std::filesystem::path shot = app::nextScreenshotPath(folder);
+            if (shot.empty()) {
+                std::printf("  screenshot: all 999 names in %s are used\n", folder.string().c_str());
+            } else {
+                saveScreenshot(shot, fb, palette, 4);
+            }
         }
 
         // Autosave (M4.5): fast replays keep time in frames, so tests do not depend on the machine.

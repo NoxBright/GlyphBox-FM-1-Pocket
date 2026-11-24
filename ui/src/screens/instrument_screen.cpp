@@ -823,7 +823,9 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
             }
         }
         drawTextAt(fb, kValueCol, kFieldRow[Sample], hex2(p.sampleSlot).view(), Colour::Value);
-        drawTextAt(fb, kValueCol + 3, kFieldRow[Sample], fixedText(song.samples[p.sampleSlot].file).substr(0, 14),
+        // A damaged file can name a slot past 7F: show none rather than read past the slots.
+        const std::string_view file = p.sampleSlot < kSampleSlots ? fixedText(song.samples[p.sampleSlot].file) : std::string_view("--");
+        drawTextAt(fb, kValueCol + 3, kFieldRow[Sample], file.substr(0, 14),
                    data ? Colour::Text : Colour::Warn);
         drawParam(fb, kValueCol, kFieldRow[Volume], "", 0, p.volume, kBarCells);
         drawTextAt(fb, kValueCol, kFieldRow[Root], noteText(p.rootNote).view(), Colour::Value);
@@ -925,7 +927,7 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         drawValueBar(fb, cellX(kValueCol + 3), cellY(rowOf(Velocity, type)), static_cast<std::uint8_t>(p.velocity * 2), kBarCells * kCellW,
                      Colour::Scope);
         drawTextAt(fb, 0, kWaveTopRow, "NOTES GO TO THE MIDI OUT PORT", Colour::Label);
-        drawTextAt(fb, 0, kWaveTopRow + 1, "(START THE APP WITH --MIDI-OUT)", Colour::Label);
+        drawTextAt(fb, 0, kWaveTopRow + 1, "(CHOOSE THE PORT ON SETTINGS)", Colour::Label);
     }
 
     fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);

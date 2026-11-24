@@ -26,6 +26,9 @@ public:
 private:
     int rate_ = 48000;
     int mode_ = 0;
+    int fromMode_ = 0; // the mode being faded out after a change
+    int fadeLeft_ = 0; // samples of that fade still to go (0: none)
+    int fadeLength_ = 1;
     Smoothed octaves_; // log2(cutoff Hz)
     Smoothed resonance_;
     std::array<float, 2> ic1_{};

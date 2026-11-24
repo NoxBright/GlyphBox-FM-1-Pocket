@@ -146,14 +146,33 @@ void FileScreen::handle(const Action& a, ScreenContext& ctx)
         const StoreResult r = ctx.store->importSample(folder_, e.name, slot);
         message_ = r.message;
         messageOk_ = r.ok;
-        if (r.ok && ctx.doc.song().instruments[static_cast<std::size_t>(instrument_)].type != InstrumentType::Sample) {
+        const Instrument& now = ctx.doc.song().instruments[static_cast<std::size_t>(instrument_)];
+        if (r.ok && now.type != InstrumentType::Sample) {
             // Named after the file (upper case, as the font shows it).
             std::string name = textOf(pathOf(e.name).stem());
             for (char& c : name) {
                 c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 32 : c);
             }
-            const Instrument inst = engine::makeSampleInstrument(static_cast<std::uint8_t>(slot), name);
-            ctx.doc.edit(setInstrument(ctx.doc.song(), instrument_, inst));
+            if (now.type == InstrumentType::None) {
+                const Instrument inst = engine::makeSampleInstrument(static_cast<std::uint8_t>(slot), name);
+                ctx.doc.edit(setInstrument(ctx.doc.song(), instrument_, inst));
+            } else {
+                // A chip or MIDI instrument becomes a Sample one like a TYPE change: its own
+                // settings wait in their bytes, and it keeps its name if it has one.
+                Instrument made = now;
+                made.type = InstrumentType::Sample;
+                bool fresh = true;
+                for (int b = 0; b <= engine::sample_param::kResampler; ++b) {
+                    fresh = fresh && made.params[static_cast<std::size_t>(b)] == 0;
+                }
+                engine::SampleParams sp = fresh ? engine::SampleParams{} : engine::readSampleParams(made);
+                sp.sampleSlot = static_cast<std::uint8_t>(slot);
+                engine::writeSampleParams(made, sp);
+                if (screen_util::fixedText(made.name).empty()) {
+                    std::copy_n(name.begin(), std::min(name.size(), made.name.size()), made.name.begin());
+                }
+                ctx.doc.edit(setInstrument(ctx.doc.song(), instrument_, made));
+            }
         }
         break;
     }

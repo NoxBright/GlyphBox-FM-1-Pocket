@@ -48,7 +48,20 @@ void Filter::setParam(int index, std::uint8_t v, bool snap) noexcept
 {
     const float x = value(model::EffectType::Filter, index, v);
     switch (index) {
-    case 0: mode_ = static_cast<int>(x); break;
+    case 0: {
+        // A new mode fades in over 5 ms from the old one (an FX command while it plays would
+        // otherwise jump between two different outputs in one sample: a click).
+        const int next = static_cast<int>(x);
+        if (snap) {
+            fadeLeft_ = 0;
+        } else if (next != mode_) {
+            fromMode_ = mode_;
+            fadeLength_ = std::max(1, rate_ / 200);
+            fadeLeft_ = fadeLength_;
+        }
+        mode_ = next;
+        break;
+    }
     case 1: apply(octaves_, std::log2(x), snap); break;
     case 2: apply(resonance_, x / 100.0f, snap); break;
     default: break;
@@ -77,6 +90,10 @@ void Filter::process(float* stereo, int frames) noexcept
         const float a1 = a1_;
         const float a2 = a2_;
         const float a3 = a3_;
+        const float old = fadeLeft_ > 0 ? static_cast<float>(fadeLeft_) / static_cast<float>(fadeLength_) : 0.0f;
+        if (fadeLeft_ > 0) {
+            --fadeLeft_;
+        }
         for (int c = 0; c < 2; ++c) {
             const float x = stereo[2 * i + c];
             float& s1 = ic1_[static_cast<std::size_t>(c)];
@@ -86,7 +103,9 @@ void Filter::process(float* stereo, int frames) noexcept
             const float v2 = s2 + a2 * s1 + a3 * v3;
             s1 = 2.0f * v1 - s1;
             s2 = 2.0f * v2 - s2;
-            stereo[2 * i + c] = mode_ == 0 ? v2 : mode_ == 1 ? x - k * v1 - v2 : k * v1; // low, high, band
+            const auto output = [&](int mode) { return mode == 0 ? v2 : mode == 1 ? x - k * v1 - v2 : k * v1; }; // low, high, band
+            const float now = output(mode_);
+            stereo[2 * i + c] = old > 0.0f ? now + (output(fromMode_) - now) * old : now;
         }
     }
 }

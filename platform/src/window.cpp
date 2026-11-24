@@ -130,8 +130,9 @@ std::unique_ptr<Window> Window::create(const WindowConfig& config, std::string& 
         return nullptr;
     }
 
-    const int scale = config.scale > 0 ? config.scale
-                                       : initialScale(impl->window, config.logicalWidth, config.logicalHeight);
+    // A chosen scale is kept to what fits the display, as SCALE on the Settings screen is.
+    const int fits = initialScale(impl->window, config.logicalWidth, config.logicalHeight);
+    const int scale = config.scale > 0 ? std::min(config.scale, fits) : fits;
     sizeForScale(impl->window, config.logicalWidth, config.logicalHeight, scale);
     {
         const float density = std::max(1.0f, SDL_GetWindowPixelDensity(impl->window));

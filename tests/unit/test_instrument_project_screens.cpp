@@ -10,7 +10,9 @@
 #include "tracker/engine/synth/chip_params.hpp"
 #include "tracker/engine/synth/midi_params.hpp"
 #include "tracker/ui/framebuffer.hpp"
+#include "tracker/ui/layout.hpp"
 #include "tracker/ui/shell/app_shell.hpp"
+#include "tracker/ui/text.hpp"
 
 #include <doctest.h>
 
@@ -359,3 +361,73 @@ TEST_CASE("engine: a preview note sounds the instrument until Stop releases it")
     CHECK(e->soundingNote(1) == kEmpty);
     CHECK(std::all_of(out.begin(), out.end(), [](float x) { return x == 0.0f; }));
 }
+
+TEST_CASE("a sample slot past 7F (a damaged file) draws on every screen without reading past the slots")
+{
+    Rig r(AppShell::Instrument);
+    REQUIRE(r.doc.edit(setInstrumentParam(r.doc.song(), 0, engine::sample_param::kSlot, 0xC0)));
+    REQUIRE(r.params(0).sampleSlot == 0xC0);
+    Framebuffer fb;
+    for (int screen : {static_cast<int>(AppShell::Instrument), static_cast<int>(AppShell::Phrase), static_cast<int>(AppShell::SampleEdit)}) {
+        r.shell.setScreen(screen);
+        r.shell.draw(fb, r.ctx); // before the fix: std::array read past its end (a Debug build aborts)
+    }
+    CHECK(true);
+}
+
+TEST_CASE("table screen: a 12-letter instrument name does not run into the root note")
+{
+    Rig r(AppShell::Table);
+    auto drawWith = [&](std::string_view name) {
+        for (const EditOp& op : setInstrumentName(r.doc.song(), 0, name)) {
+            REQUIRE(r.doc.edit(op));
+        }
+        Framebuffer fb;
+        r.shell.draw(fb, r.ctx);
+        return fb;
+    };
+    const Framebuffer eleven = drawWith("ABCDEFGHIJK");
+    const Framebuffer twelve = drawWith("ABCDEFGHIJKX"); // X: no part of it hides under the root's C
+    // The two differ by the 12th letter alone, drawn whole: nothing else shares its cell.
+    using namespace layout;
+    Framebuffer letter;
+    letter.clear(Colour::Panel);
+    drawTextAt(letter, 0, 0, "X", Colour::Name);
+    long letterPixels = 0;
+    for (std::uint8_t px : letter.pixels()) {
+        letterPixels += px == static_cast<std::uint8_t>(Colour::Name) ? 1 : 0;
+    }
+    long differ = 0;
+    long beyond = 0;
+    for (int y = 0; y < kScreenH; ++y) {
+        for (int x = 0; x < kScreenW; ++x) {
+            const auto at = static_cast<std::size_t>(y * kScreenW + x);
+            if (eleven.pixels()[at] != twelve.pixels()[at]) {
+                ++differ;
+                beyond += x >= cellX(31) ? 1 : 0;
+            }
+        }
+    }
+    CHECK(differ == letterPixels);
+    CHECK(beyond == 0);
+}
+
+TEST_CASE("text stops at the centre panel's edge")
+{
+    using namespace layout;
+    Framebuffer fb;
+    fb.clear(Colour::Void);
+    drawTextAt(fb, kCols - 3, 2, "A MESSAGE FAR TOO LONG FOR THE LINE", Colour::Warn);
+    int outside = 0;
+    int inside = 0;
+    for (int y = 0; y < kScreenH; ++y) {
+        for (int x = 0; x < kScreenW; ++x) {
+            if (fb.pixels()[static_cast<std::size_t>(y * kScreenW + x)] == static_cast<std::uint8_t>(Colour::Warn)) {
+                (x >= kCentre.right() ? outside : inside) += 1;
+            }
+        }
+    }
+    CHECK(inside > 0);
+    CHECK(outside == 0);
+}
+

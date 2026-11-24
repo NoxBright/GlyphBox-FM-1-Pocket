@@ -4,6 +4,7 @@
 #include "tracker/engine/rack/bus_effects.hpp"
 #include "tracker/engine/rack/effect_info.hpp"
 #include "tracker/engine/rack/effects.hpp"
+#include "tracker/engine/sample/starter_kit.hpp"
 
 #include <doctest.h>
 
@@ -365,5 +366,40 @@ TEST_CASE("bit crush RATE at its top takes every sample, at any engine rate")
         }
         INFO("rate ", rate);
         CHECK(worst <= 1.0f / 32768.0f); // only the bit depth's rounding: no held samples
+    }
+}
+
+TEST_CASE("filter: changing MODE while it plays cross-fades instead of jumping")
+{
+    // Byte for HIGH: the first whose value is 1.
+    int high = 0;
+    while (high < 256 && static_cast<int>(paramValue(effectInfo(EffectType::Filter).params[0], static_cast<std::uint8_t>(high))) != 1) {
+        ++high;
+    }
+    REQUIRE(high < 256);
+    auto e = make(EffectType::Filter, {{1, 0xA0}}); // a cutoff the 200 Hz tone passes as low
+    std::vector<float> x = sine(200.0, 4800);
+    e->process(x.data(), 2400);
+    e->setParam(0, static_cast<std::uint8_t>(high), false); // as an FX command would
+    e->process(x.data() + 4800, 2400);
+    float worst = 0.0f;
+    for (int i = 2400 - 50; i < 2400 + 400; ++i) {
+        worst = std::max(worst, std::fabs(x[static_cast<std::size_t>(2 * i)] - x[static_cast<std::size_t>(2 * (i - 1))]));
+    }
+    // A 200 Hz sine at 0.5 moves at most 0.013 a sample; a switch in one sample jumps by ~0.5.
+    CHECK(worst < 0.03f);
+}
+
+TEST_CASE("the starter kit's drums fade to silence at their end, so they never click off")
+{
+    const auto kit = makeStarterKit(48000);
+    for (int i : {0, 1, 2}) { // KICK, SNARE, HAT: one-shots (BASS and LEAD loop)
+        const SampleData& d = *kit[static_cast<std::size_t>(i)];
+        float tail = 0.0f;
+        for (std::uint32_t f = d.frames - 8; f < d.frames; ++f) {
+            tail = std::max(tail, std::fabs(d.at(f, 0)));
+        }
+        INFO("sound ", kStarterKitNames[static_cast<std::size_t>(i)]);
+        CHECK(tail < 1.0e-3f); // under -60 dB
     }
 }

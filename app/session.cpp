@@ -337,11 +337,17 @@ ui::StoreResult ProjectSession::save(int slot)
         return {false, "NO SUCH SLOT"};
     }
     const std::vector<std::uint8_t> bytes = engine::io::encodeProject(doc_.song());
-    backup(slot, bytes);
+    // The file being replaced, read now; it becomes backup 1 only once the save has worked,
+    // so a failed save (or many) never rotates the older backups away.
+    std::vector<std::uint8_t> old;
     std::string error;
+    const bool replacing = exists(slot) && platform::readFile(file(slot), old, error) && old != bytes;
     if (!platform::writeFileAtomic(file(slot), bytes, error)) {
         std::fprintf(stderr, "save %s: %s\n", file(slot).string().c_str(), error.c_str());
         return {false, screenText("SAVE FAILED: " + error)};
+    }
+    if (replacing) {
+        backup(slot, old);
     }
     std::error_code ec;
     const fs::path samples = folder(slot) / "samples";
@@ -528,13 +534,9 @@ void ProjectSession::loadSamples(const Song& song, const std::map<std::string, f
 
 // Before a save replaces a slot's file: the old file becomes backups/project-1.trk
 // and older backups move down, five kept. Saving the same song again changes nothing.
-void ProjectSession::backup(int slot, const std::vector<std::uint8_t>& bytes)
+void ProjectSession::backup(int slot, const std::vector<std::uint8_t>& old)
 {
-    std::vector<std::uint8_t> old;
     std::string error;
-    if (!exists(slot) || !platform::readFile(file(slot), old, error) || old == bytes) {
-        return;
-    }
     std::error_code ec;
     const fs::path dir = folder(slot) / "backups";
     fs::create_directories(dir, ec);

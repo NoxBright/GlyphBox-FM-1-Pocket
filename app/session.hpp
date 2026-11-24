@@ -130,7 +130,8 @@ private:
     void markClean();
     void scanRecovery();
     void removeOwnAutosave();
-    void backup(int slot, const std::vector<std::uint8_t>& bytes);
+    // Keeps `old` (the file a save just replaced) as backup 1, moving the others down.
+    void backup(int slot, const std::vector<std::uint8_t>& old);
     // Decodes the song's imported samples: `sources` first, then `samplesDir`.
     void loadSamples(const engine::model::Song& song, const std::map<std::string, std::filesystem::path>& sources,
                      const std::filesystem::path& samplesDir);

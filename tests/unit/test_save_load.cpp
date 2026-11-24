@@ -1,6 +1,7 @@
 // M1.7: saving and loading projects — Document::replaceSong, atomic files,
 // project folders, and the Project screen's Save/Load/New.
 
+#include "screenshots.hpp"
 #include "session.hpp"
 
 #include "tracker/engine/document.hpp"
@@ -20,7 +21,9 @@
 #include <chrono>
 #include <atomic>
 #include <cstring>
+#include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <thread>
@@ -656,4 +659,50 @@ TEST_CASE("project screen: after RECOVER the cursor leaves the line that is no l
     screen.handle({ui::ActionType::Confirm, ui::Direction::Up}, ctx);
     REQUIRE_FALSE(store.recovery().available);
     CHECK(screen.field() == ui::ProjectScreen::Export);
+}
+
+TEST_CASE("a save that fails leaves the backups as they were")
+{
+    SessionRig r;
+    for (int i = 0; i < 7; ++i) { // the project, then five backups of earlier saves
+        REQUIRE(r.doc.edit(setTempo(r.doc.song(), static_cast<std::uint16_t>(100 + i))));
+        REQUIRE(r.session.save(2).ok);
+    }
+    const fs::path dir = r.dir.path / "slot-02";
+    auto snapshot = [&] {
+        std::vector<std::vector<std::uint8_t>> all;
+        for (int i = 1; i <= 5; ++i) {
+            std::vector<std::uint8_t> b;
+            std::string error;
+            REQUIRE(platform::readFile(dir / "backups" / ("project-" + std::to_string(i) + ".trk"), b, error));
+            all.push_back(b);
+        }
+        return all;
+    };
+    const auto before = snapshot();
+    // The project can no longer be replaced (read-only): the save fails.
+    fs::permissions(dir / "project.trk", fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write,
+                    fs::perm_options::remove);
+    REQUIRE(r.doc.edit(setTempo(r.doc.song(), 150)));
+    for (int retry = 0; retry < 3; ++retry) {
+        CHECK_FALSE(r.session.save(2).ok);
+    }
+    fs::permissions(dir / "project.trk", fs::perms::owner_write, fs::perm_options::add);
+    const bool unchanged = snapshot() == before;
+    CHECK(unchanged); // nothing rotated out for saves that never happened
+}
+
+TEST_CASE("screenshots: the first free name in the folder, and never over an old one")
+{
+    TempDir dir;
+    CHECK(app::nextScreenshotPath(dir.path) == dir.path / "screenshot-001.png");
+    std::string error;
+    REQUIRE(platform::writeFileAtomic(dir.path / "screenshot-001.png", bytes("x"), error));
+    CHECK(app::nextScreenshotPath(dir.path) == dir.path / "screenshot-002.png");
+    for (int n = 2; n <= 999; ++n) {
+        char name[32];
+        std::snprintf(name, sizeof(name), "screenshot-%03d.png", n);
+        std::ofstream(dir.path / name) << "x";
+    }
+    CHECK(app::nextScreenshotPath(dir.path).empty()); // all taken: none, rather than 999 again
 }

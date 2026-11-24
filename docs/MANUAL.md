@@ -27,7 +27,7 @@ To hear what it can do first, open a demo song: from the Chain screen press **SE
 | SELECT | Left or Right Shift | also the **X** face button |
 | START | Return or Space | also the **Y** face button |
 
-On a gamepad, A and B are found by the labels printed on the buttons, so Xbox and Nintendo layouts both feel right. **F11** or **Alt+Enter** toggles fullscreen. **F12** saves a screenshot.
+On a gamepad, A and B are found by the labels printed on the buttons, so Xbox and Nintendo layouts both feel right. **F11** or **Alt+Enter** toggles fullscreen. **F12** saves a screenshot, `screenshot-001.png` and on, in a `screenshots` folder beside the app.
 
 ---
 
@@ -174,7 +174,7 @@ Up to 16 step lengths in ticks (24 ticks = one beat; 6 = a sixteenth note).
 Browse folders and WAV files.
 - A opens a folder or `../`, or **imports** the WAV under the cursor. B goes up one folder.
 - The import goes into the sample slot of the instrument under the Phrase cursor; L/R picks another instrument.
-- An empty instrument becomes a Sample instrument named after the file.
+- An empty instrument becomes a Sample instrument named after the file. A PULSE, WAVE, NOISE or MIDI instrument becomes a Sample one as a TYPE change would: its own settings wait for a switch back, and it keeps its name.
 
 ### Rack (below Phrase)
 One track's rack: the **channel strip** (slot 0: volume, pan, sends, width) and **effect slots 1–8**, which process the sound in order before the strip.

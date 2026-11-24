@@ -356,7 +356,7 @@ void TableScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     drawTextAt(fb, 12, infoRow, "INS", Colour::Label);
     drawTextAt(fb, 16, infoRow, hex2(static_cast<std::uint8_t>(instrument_)).view(), Colour::Value);
     drawTextAt(fb, 19, infoRow, screen_util::fixedText(inst.name), Colour::Name);
-    drawTextAt(fb, 30, infoRow, noteText(rootNoteOf(song, instrument_)).view(), Colour::Value);
+    drawTextAt(fb, 32, infoRow, noteText(rootNoteOf(song, instrument_)).view(), Colour::Value); // after a 12-letter name
 
     // Decode line.
     fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);

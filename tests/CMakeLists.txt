@@ -178,9 +178,13 @@ add_test(NAME app_record
 add_test(NAME app_tone COMMAND tracker --no-vsync --tone --frames 120)
 # Save a project with controller input only (a replayed log), then render the
 # saved file headless: the app's save path and glyph-box-render agree (M1 exit).
+# A save from an earlier run must not stand in for this one: the slot starts empty.
+add_test(NAME app_save_clean COMMAND ${CMAKE_COMMAND} -E rm -rf ${CMAKE_CURRENT_BINARY_DIR}/app_projects)
+set_tests_properties(app_save_clean PROPERTIES FIXTURES_SETUP app_save_empty)
 add_test(NAME app_save
          COMMAND tracker --no-vsync --no-audio --replay ${CMAKE_CURRENT_SOURCE_DIR}/golden/app_save.log
                  --projects ${CMAKE_CURRENT_BINARY_DIR}/app_projects)
+set_tests_properties(app_save PROPERTIES FIXTURES_REQUIRED app_save_empty)
 add_test(NAME app_save_render
          COMMAND tracker_render ${CMAKE_CURRENT_BINARY_DIR}/app_projects/slot-00/project.trk
                  ${CMAKE_CURRENT_BINARY_DIR}/app_projects/slot-00.wav --seconds 1)
@@ -207,8 +211,12 @@ set_tests_properties(export_render PROPERTIES FIXTURES_REQUIRED mix_trk)
 # live output (through a real or dummy audio device), then exports it from the
 # Project screen. The capture must equal the start of the export, bit for bit.
 set(TRACKER_CAPTURE_DIR ${CMAKE_CURRENT_BINARY_DIR}/capture_projects)
+# An export from an earlier run must not stand in for this one's: start from nothing.
+add_test(NAME export_capture_clean COMMAND ${CMAKE_COMMAND} -E rm -rf ${TRACKER_CAPTURE_DIR})
+set_tests_properties(export_capture_clean PROPERTIES FIXTURES_SETUP capture_empty)
 add_test(NAME export_capture_fixture
          COMMAND tracker_golden_audio --write-mix-demo ${TRACKER_CAPTURE_DIR}/slot-00/project.trk)
+set_tests_properties(export_capture_fixture PROPERTIES FIXTURES_REQUIRED capture_empty)
 add_test(NAME export_capture_app
          COMMAND tracker --no-vsync --realtime --projects ${TRACKER_CAPTURE_DIR} --open-slot 0
                  --replay ${CMAKE_CURRENT_SOURCE_DIR}/golden/play_export.log

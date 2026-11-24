@@ -46,7 +46,11 @@ int drawText(Framebuffer& fb, int x, int y, std::string_view text, Colour fg) no
 
 void drawTextAt(Framebuffer& fb, int col, int row, std::string_view text, Colour fg) noexcept
 {
-    drawText(fb, layout::cellX(col), layout::cellY(row), text, fg);
+    // Cells end at the centre panel's edge: a long name or message never draws into the side panel.
+    if (col >= layout::kCols) {
+        return;
+    }
+    drawText(fb, layout::cellX(col), layout::cellY(row), text.substr(0, static_cast<std::size_t>(layout::kCols - std::max(0, col))), fg);
 }
 
 void drawCursor(Framebuffer& fb, int col, int row, std::string_view text) noexcept

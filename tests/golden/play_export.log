@@ -1,6 +1,6 @@
 # tracker input log v1
 # With the M3 demo open: SELECT+START plays the song (captured live for 1 s), START stops it after
-# about 2.5 s; SELECT+Left, SELECT+Up to the Project screen, down 6 to EXPORT, A exports it.
+# about 2.5 s; SELECT+Left, SELECT+Up to the Project screen, down 7 to EXPORT, A exports it.
 0 0000
 4 0040
 6 00C0
@@ -28,6 +28,8 @@
 194 0000
 196 0002
 198 0000
-200 0010
+200 0002
 202 0000
-end 210
+204 0010
+206 0000
+end 214

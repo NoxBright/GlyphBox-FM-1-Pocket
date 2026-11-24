@@ -187,7 +187,10 @@ void SampleScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
 
     std::snprintf(text, sizeof(text), "SLOT %02X", static_cast<unsigned>(p.sampleSlot));
     drawTextAt(fb, 0, 1, text, Colour::Label);
-    drawTextAt(fb, 8, 1, fixedText(ctx.doc.song().samples[p.sampleSlot].file).substr(0, 18), data ? Colour::Text : Colour::Warn);
+    // A damaged file can name a slot past 7F: show none rather than read past the slots.
+    const std::string_view file = p.sampleSlot < engine::model::kSampleSlots ? fixedText(ctx.doc.song().samples[p.sampleSlot].file)
+                                                                             : std::string_view("--");
+    drawTextAt(fb, 8, 1, file.substr(0, 18), data ? Colour::Text : Colour::Warn);
     if (data) {
         std::snprintf(text, sizeof(text), "%dHZ", data->sampleRate);
         drawTextAt(fb, 31, 1, text, Colour::Empty);

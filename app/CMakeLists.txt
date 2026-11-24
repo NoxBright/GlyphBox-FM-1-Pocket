@@ -1,7 +1,7 @@
 # app: entry point and wiring. Talks to SDL only through tracker_platform.
 
 # The open project and its folders on disk (M1.7). A library so tests can use it.
-add_library(tracker_session STATIC session.cpp export_files.cpp)
+add_library(tracker_session STATIC session.cpp export_files.cpp screenshots.cpp)
 target_include_directories(tracker_session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tracker_session PUBLIC tracker_ui tracker_engine PRIVATE tracker_platform)
 tracker_set_warnings(tracker_session)

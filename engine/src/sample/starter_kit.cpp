@@ -24,6 +24,15 @@ struct Noise {
     }
 };
 
+// The last 5 ms of a one-shot fade to silence, so it never stops on a click.
+void fadeOut(std::vector<float>& s, int rate)
+{
+    const std::size_t n = std::min(s.size(), static_cast<std::size_t>(std::max(1, rate / 200)));
+    for (std::size_t i = 0; i < n; ++i) {
+        s[s.size() - 1 - i] *= static_cast<float>(i) / static_cast<float>(n); // 0 at the very end
+    }
+}
+
 std::vector<float> kick(int rate)
 {
     const int n = rate * 45 / 100;
@@ -36,6 +45,7 @@ std::vector<float> kick(int rate)
         const double amp = std::exp(-t / 0.12);
         s[static_cast<std::size_t>(i)] = static_cast<float>(0.95 * amp * std::sin(kTwoPi * phase));
     }
+    fadeOut(s, rate);
     return s;
 }
 
@@ -50,6 +60,7 @@ std::vector<float> snare(int rate)
         const double hiss = 0.55 * std::exp(-t / 0.07) * noise.next();
         s[static_cast<std::size_t>(i)] = static_cast<float>(tone + hiss);
     }
+    fadeOut(s, rate);
     return s;
 }
 
@@ -67,6 +78,7 @@ std::vector<float> hat(int rate)
         prev = x;
         s[static_cast<std::size_t>(i)] = static_cast<float>(0.35 * std::exp(-t / 0.02)) * high;
     }
+    fadeOut(s, rate);
     return s;
 }
 
