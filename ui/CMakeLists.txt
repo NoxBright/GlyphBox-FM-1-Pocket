@@ -17,6 +17,7 @@ add_library(tracker_ui STATIC
     src/screens/instrument_screen.cpp
     src/screens/mixer_screen.cpp
     src/screens/phrase_screen.cpp
+    src/screens/phrase_functions_screen.cpp
     src/screens/project_screen.cpp
     src/screens/settings_screen.cpp
     src/screens/history_screen.cpp

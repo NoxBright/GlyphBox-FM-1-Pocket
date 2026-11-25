@@ -17,6 +17,7 @@
 #include "tracker/ui/screens/rack_screen.hpp"
 #include "tracker/ui/screens/sample_screen.hpp"
 #include "tracker/ui/screens/settings_screen.hpp"
+#include "tracker/ui/screens/phrase_functions_screen.hpp"
 #include "tracker/ui/screens/phrase_screen.hpp"
 #include "tracker/ui/screens/song_screen.hpp"
 #include "tracker/ui/screens/table_screen.hpp"
@@ -37,11 +38,13 @@ public:
     // Main row of the screen map, then the screens off it (decision 0059):
     //   top row, from Song only:  PROJECT - SETTINGS - HISTORY (Up from Song, then Right)
     //   below Song MIXER, below Chain GROOVE, below Phrase RACK, below Instrument the
-    //   Sample or Wave screen (by the instrument's type), above a Sample instrument FILE.
+    //   Sample or Wave screen (by the instrument's type), above a Sample instrument FILE,
+    //   above Phrase its FUNCTIONS (decision 0060).
     // Off the main row you go back the way you came: Down from Project, Up from below.
     enum ScreenId : int {
         Song = 0, Chain, Phrase, Instrument, Table, ScreenCount,
-        Project = ScreenCount, Groove, File, Rack, Mixer, SampleEdit, WaveEdit, Settings, History, LastScreen = History
+        Project = ScreenCount, Groove, File, Rack, Mixer, SampleEdit, WaveEdit, Settings, History, PhraseFx,
+        LastScreen = PhraseFx
     };
 
     AppShell();
@@ -91,6 +94,7 @@ public:
     TableScreen& tableScreen() noexcept { return *table_; }
     SettingsScreen& settingsScreen() noexcept { return *settings_; }
     HistoryScreen& historyScreen() noexcept { return *history_; }
+    PhraseFunctionsScreen& phraseFunctionsScreen() noexcept { return *phraseFx_; }
 
 private:
     std::array<std::unique_ptr<Screen>, ScreenCount> screens_;
@@ -101,7 +105,7 @@ private:
     bool instrumentIsSample(const ScreenContext& ctx) const noexcept;
     int mapColumn() const noexcept
     {
-        return current_ == Rack                                                       ? Phrase
+        return current_ == Rack || current_ == PhraseFx                               ? Phrase
                : (current_ == File || current_ == SampleEdit || current_ == WaveEdit) ? Instrument
                : current_ == Groove                                                   ? Chain
                : offRow()                                                             ? Song // the top row and Mixer
@@ -122,6 +126,7 @@ private:
     std::unique_ptr<WaveScreen> wave_;
     std::unique_ptr<SettingsScreen> settings_;
     std::unique_ptr<HistoryScreen> history_;
+    std::unique_ptr<PhraseFunctionsScreen> phraseFx_;
     void openInstrumentEditor(const ScreenContext& ctx);
     int current_ = Phrase;
     PadBits held_ = 0;

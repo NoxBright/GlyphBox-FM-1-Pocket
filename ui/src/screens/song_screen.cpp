@@ -132,6 +132,9 @@ void SongScreen::clone(ScreenContext& ctx, bool deep)
             for (int i = 0; i < kPhraseSteps; ++i) {
                 ctx.doc.edit(setPhraseStep(ctx.doc.song(), to, i, phrase.steps[static_cast<std::size_t>(i)]));
             }
+            // Its length, beat and command too (decision 0060).
+            const PhraseSettings settings = ctx.doc.song().phraseSettings[static_cast<std::size_t>(from)];
+            ctx.doc.edit(setPhraseSettings(ctx.doc.song(), to, settings));
         }
     }
     for (int i = 0; i < kChainSteps; ++i) {

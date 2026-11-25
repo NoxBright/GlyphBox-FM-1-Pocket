@@ -63,3 +63,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0057](0057-side-panels-swapped-on-the-grid.md) | The side panels swap sides, on the screen grid | accepted |
 | [0058](0058-screenshot-menu.md) | Screenshots: SELECT+B+A, Share or F12, then SAVE or COPY | accepted |
 | [0059](0059-top-row-and-path-map.md) | A top row from Song, Mixer below Song, and a mini-map of the path back | accepted |
+| [0060](0060-phrase-functions-and-icon.md) | Phrase Functions above Phrase (length, beats, a phrase CMD, transpose); the app icon | accepted |

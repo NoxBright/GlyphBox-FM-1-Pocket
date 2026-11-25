@@ -1,0 +1,47 @@
+# tracker input log v1
+# As phrase_functions, then SELECT+Down back to the Phrase screen: 12 steps in 3s, the rest dim
+# under the end line, and the phrase's settings in the title row (decision 0060).
+0 0000
+4 0010
+6 0000
+8 0002
+10 0000
+12 0002
+14 0000
+16 0002
+18 0000
+20 0002
+22 0000
+24 0010
+26 0000
+28 0040
+30 0041
+32 0040
+34 0000
+36 0010
+38 0012
+40 0010
+42 0000
+44 0002
+46 0000
+48 0010
+50 0014
+52 0010
+54 0000
+56 0002
+58 0000
+60 0010
+62 0000
+64 0008
+66 0000
+68 0010
+70 0011
+72 0010
+74 0011
+76 0010
+78 0000
+80 0040
+82 0042
+84 0040
+86 0000
+end 92

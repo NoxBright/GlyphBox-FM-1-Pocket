@@ -181,6 +181,7 @@ Screens are arranged on a 2D grid; SELECT+D‑pad moves between neighbours.
 
 ```
  PROJECT → SETTINGS → HISTORY          FILE (Sample)
+                     FUNCTIONS
    SONG  →  CHAIN  →  PHRASE  →  INSTRUMENT  →  TABLE
   MIXER     GROOVE    RACK        SAMPLE / WAVE
 ```
@@ -228,7 +229,7 @@ Screens are arranged on a 2D grid; SELECT+D‑pad moves between neighbours.
 
 ## 4. Musical data model
 
-Fixed‑capacity pools, hex‑indexed, plain data (no pointers, no heap inside the song). Implemented in `engine/include/tracker/engine/model/` (M1.1); sizes and layout are pinned by `static_assert`s, and the whole `Song` is **111,576 bytes** (95,192 before the slice starts of decision 0056; 78,552 before the drawn waves of M3.7; 78,456 before the mixer of M3.5), trivially copyable and comparable with `==`.
+Fixed‑capacity pools, hex‑indexed, plain data (no pointers, no heap inside the song). Implemented in `engine/include/tracker/engine/model/` (M1.1); sizes and layout are pinned by `static_assert`s, and the whole `Song` is **112,596 bytes** (111,576 before the phrase settings of decision 0060; 95,192 before the slice starts of decision 0056; 78,552 before the drawn waves of M3.7; 78,456 before the mixer of M3.5), trivially copyable and comparable with `==`.
 
 | Entity | Count | Ids | Shape (bytes) |
 |---|---|---|---|

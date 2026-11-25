@@ -60,6 +60,7 @@
 #include "app_settings.hpp"
 #include "midi_sync.hpp"
 #include "screenshots.hpp"
+#include "glyph_box_icon.h"
 #include "session.hpp"
 
 #include <algorithm>
@@ -366,6 +367,8 @@ int main(int argc, char** argv)
     }
 
     opts.window.title = "Glyph-Box " + version;
+    opts.window.icon32 = kGlyphBoxIcon32; // the designer's icon (decision 0060)
+    opts.window.icon16 = kGlyphBoxIcon16;
     opts.window.logicalWidth = ui::layout::kScreenW;
     opts.window.logicalHeight = ui::layout::kScreenH;
 

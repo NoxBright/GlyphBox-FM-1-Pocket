@@ -74,6 +74,7 @@ Some pads have no Share button that Windows can see: one that presents itself as
 
 ```
  PROJECT → SETTINGS → HISTORY          FILE (Sample)
+                     FUNCTIONS
    SONG  →  CHAIN  →  PHRASE  →  INSTRUMENT  →  TABLE
   MIXER     GROOVE    RACK        SAMPLE / WAVE
 ```
@@ -116,7 +117,7 @@ App settings, not the project's: they are kept in `settings.txt` in the app's fo
 - **START** loops this chain on its track.
 
 ### Phrase
-16 steps: `NOT IN VL FX CMD`.
+16 steps: `NOT IN VL FX CMD`. Bright step numbers start a beat (every 4th, unless the phrase's BEATS says otherwise). A phrase shorter than 16 steps shows its LENGTH under a line, with the steps after it dimmed, and its settings in the title row (`LEN 12 BY 3`).
 - **NOT:** the note, `OFF` (release), or `---`.
 - **IN:** the instrument. `--` keeps the one already playing.
 - **VL:** volume `00`–`FF`. `--` leaves the volume alone.
@@ -202,6 +203,16 @@ Browse folders and WAV files. **SELECT+Up** from a Sample instrument opens it, l
 - A opens a folder or `../`, or **imports** the WAV under the cursor. B goes up one folder.
 - The import goes into the instrument's sample slot; L/R picks another instrument (and SELECT+Down then opens that one).
 - An empty instrument becomes a Sample instrument named after the file. A PULSE, WAVE, NOISE or MIDI instrument becomes a Sample one as a TYPE change would: its own settings wait for a switch back, and it keeps its name.
+
+### Phrase Functions (above Phrase)
+Settings and actions for the whole phrase. **SELECT+Up** from the Phrase screen opens it for that phrase, **SELECT+Down** goes back; L/R step to another phrase, START plays it. The mini‑map shows `X` above `P`.
+- **LENGTH:** how many steps the phrase plays, 1–16 (A±1 / ±4, B+A back to 16). The chain moves on after the last one; the steps after it are kept, just not played. A `ZB` hop into a shorter phrase past its end starts on its last step.
+- **BEATS:** how many rows make a beat, 1–16 (B+A back to 4). Only the look changes: the Phrase screen brightens the first row of each beat. With LENGTH it gives the time signature you see, for example 12 steps in 3s or 6 in 3s; timing stays the groove's job.
+- **CMD:** a command every note of the phrase plays with when its own step has none, for example `0V 24` for vibrato throughout. A inserts one, A±1 / ±4 picks another, Right moves to its value (A±1 / ±16), B+A clears it. A step's own command always wins, and steps without a note are not affected.
+- **TRANSPOSE:** moves every note of the phrase, A+Left/Right by a semitone, A+Up/Down by an octave; it shows the lowest and highest note. If a note would go below C‑0 or above B‑9 nothing moves and the bottom line says so. Each press is one undo step.
+- The **STEPS** strip shows the phrase as it plays: beat starts lit, the steps past LENGTH dim.
+
+All of it is saved with the phrase, copied when the phrase is cloned, and undone like any edit.
 
 ### Rack (below Phrase)
 One track's rack: the **channel strip** (slot 0: volume, pan, sends, width) and **effect slots 1–8**, which process the sound in order before the strip.

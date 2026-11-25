@@ -53,6 +53,7 @@ AppShell::AppShell()
     wave_ = std::make_unique<WaveScreen>();
     settings_ = std::make_unique<SettingsScreen>();
     history_ = std::make_unique<HistoryScreen>();
+    phraseFx_ = std::make_unique<PhraseFunctionsScreen>();
     auto table = std::make_unique<TableScreen>();
     table_ = table.get();
     screens_[Table] = std::move(table);
@@ -95,6 +96,9 @@ Screen& AppShell::active() noexcept
     }
     if (current_ == History) {
         return *history_;
+    }
+    if (current_ == PhraseFx) {
+        return *phraseFx_;
     }
     return *screens_[static_cast<std::size_t>(current_)];
 }
@@ -262,6 +266,11 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
                 if (a.dir == Direction::Up) {
                     setScreen(Phrase); // back above it
                 }
+            } else if (current_ == PhraseFx) {
+                if (a.dir == Direction::Down) {
+                    phrase_->open(phraseFx_->phrase(), phraseFx_->currentTrack()); // L/R may have moved on
+                    setScreen(Phrase); // back under it
+                }
             } else if (current_ == Mixer) {
                 if (a.dir == Direction::Up) {
                     setScreen(Song); // back above it
@@ -287,6 +296,10 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
                 // A Sample instrument's files: above it, loading into it (decision 0054).
                 file_->open(instrument_->instrument(), ctx);
                 setScreen(File);
+            } else if (a.dir == Direction::Up && current_ == Phrase) {
+                // The phrase's functions: above it (decision 0060).
+                phraseFx_->open(phrase_->phrase(), phrase_->currentTrack());
+                setScreen(PhraseFx);
             } else if (a.dir == Direction::Down && current_ == Phrase) {
                 rack_->open(phrase_->currentTrack(), phrase_->phrase());
                 setScreen(Rack);
@@ -353,7 +366,7 @@ MiniMap AppShell::miniMap(const ScreenContext& ctx) const
         for (int c = 0; c < MiniMap::kCols; ++c) {
             cell(1, c) = {kMainRow[static_cast<std::size_t>(c)], c == column ? Colour::Title : kMapReach};
         }
-        char above = column == Song ? kTopRow[0] : column == Instrument && sample ? 'F' : 0;
+        char above = column == Song ? kTopRow[0] : column == Phrase ? 'X' : column == Instrument && sample ? 'F' : 0;
         char below = column == Instrument ? (sample ? 'S' : wave ? 'W' : 0) : kBelow[column];
         cell(0, column) = {above, kMapReach};
         cell(2, column) = {below, kMapReach};
@@ -370,6 +383,8 @@ MiniMap AppShell::miniMap(const ScreenContext& ctx) const
         }
     } else if (current_ == File) {
         cell(0, column) = {'F', kMapHere};
+    } else if (current_ == PhraseFx) {
+        cell(0, column) = {'X', kMapHere};
     } else {
         const char below = current_ == SampleEdit ? 'S' : current_ == WaveEdit ? 'W' : kBelow[column];
         cell(2, column) = {below, kMapHere};

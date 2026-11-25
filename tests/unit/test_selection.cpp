@@ -275,7 +275,9 @@ TEST_CASE("file: SELECT+Up from a Sample instrument; open folders, go back, impo
     r.ctx.store = &store;
     r.put(0, 0, 48); // instrument 01 (SNARE, slot 01)
     r.act(ActionType::NavScreen, Direction::Up);
-    CHECK(r.shell.screen() == AppShell::Phrase); // nothing above Phrase any more
+    CHECK(r.shell.screen() == AppShell::PhraseFx); // above Phrase: its functions, not files (decision 0060)
+    r.act(ActionType::NavScreen, Direction::Down);
+    REQUIRE(r.shell.screen() == AppShell::Phrase);
     r.act(ActionType::NavScreen, Direction::Right); // the cursor's instrument: 01, a Sample
     REQUIRE(r.shell.screen() == AppShell::Instrument);
     r.act(ActionType::NavScreen, Direction::Up);
@@ -469,4 +471,77 @@ TEST_CASE("mini-map: off the main row it lights the path back and dims what is o
     CHECK(at(2, 0).colour == Colour::Value);
     r.act(ActionType::NavScreen, Direction::Up);
     CHECK(r.shell.screen() == AppShell::Song);
+}
+
+TEST_CASE("phrase functions: above Phrase; length, beats, the phrase's CMD and transpose, each undoable (decision 0060)")
+{
+    Rig r(AppShell::Phrase);
+    r.put(0, 0, 48);
+    r.put(0, 4, 55);
+    r.act(ActionType::NavScreen, Direction::Up);
+    REQUIRE(r.shell.screen() == AppShell::PhraseFx);
+    PhraseFunctionsScreen& f = r.shell.phraseFunctionsScreen();
+    CHECK(f.phrase() == 0);
+    auto settings = [&] { return r.doc.song().phraseSettings[0]; };
+
+    // LENGTH: A+Left 1, A+Down 4; B+A back to 16.
+    r.act(ActionType::ValueChange, Direction::Left);
+    CHECK(settings().steps() == 15);
+    r.act(ActionType::ValueChange, Direction::Down);
+    CHECK(settings().steps() == 11);
+    r.act(ActionType::Cut);
+    CHECK(settings().steps() == 16);
+    r.act(ActionType::ValueChange, Direction::Down, 3);
+    CHECK(settings().steps() == 4);
+
+    // BEATS.
+    r.move(Direction::Down);
+    CHECK(f.field() == PhraseFunctionsScreen::Beat);
+    r.act(ActionType::ValueChange, Direction::Left);
+    CHECK(settings().beatRows() == 3);
+
+    // CMD: A inserts one, A+Right picks the next, Right to its value, A+Up +16; B+A on the code clears.
+    r.move(Direction::Down);
+    CHECK(f.field() == PhraseFunctionsScreen::CmdId);
+    r.act(ActionType::Confirm);
+    CHECK(settings().cmd == kCommands[0].id);
+    r.act(ActionType::ValueChange, Direction::Right);
+    CHECK(settings().cmd == kCommands[1].id);
+    r.move(Direction::Right);
+    r.act(ActionType::ValueChange, Direction::Up);
+    CHECK(settings().cmdValue == 0x10);
+    r.move(Direction::Left);
+    r.act(ActionType::Cut);
+    CHECK(settings().cmd == kCmdNone);
+
+    // TRANSPOSE: every note, one undo step per press; refused past B-9.
+    r.move(Direction::Down);
+    CHECK(f.field() == PhraseFunctionsScreen::Transpose);
+    r.act(ActionType::ValueChange, Direction::Right);
+    CHECK(r.step(0, 0).note == 49);
+    CHECK(r.step(0, 4).note == 56);
+    CHECK(r.step(0, 1).note == kNoteEmpty); // empty steps stay empty
+    r.act(ActionType::ValueChange, Direction::Up);
+    CHECK(r.step(0, 0).note == 61);
+    r.act(ActionType::Undo);
+    CHECK(r.step(0, 0).note == 49);
+    CHECK(r.step(0, 4).note == 56);
+    for (int i = 0; i < 10; ++i) {
+        r.act(ActionType::ValueChange, Direction::Up);
+    }
+    CHECK(r.step(0, 4).note == 56 + 12 * 5); // G-9 + 12 would leave the range: stopped there
+    CHECK_FALSE(f.message().empty());
+
+    // L/R: another phrase; SELECT+Down opens it on the Phrase screen.
+    r.act(ActionType::NextItem);
+    CHECK(f.phrase() == 1);
+    r.act(ActionType::NavScreen, Direction::Down);
+    CHECK(r.shell.screen() == AppShell::Phrase);
+    CHECK(r.shell.phraseScreen().phrase() == 1);
+
+    // The mini-map: X above P from the Phrase screen; on it, P grey and X white.
+    CHECK(r.shell.miniMap(r.ctx).cells[0][2].glyph == 'X');
+    r.act(ActionType::NavScreen, Direction::Up);
+    CHECK(r.shell.miniMap(r.ctx).cells[0][2].colour == Colour::Value);
+    CHECK(r.shell.miniMap(r.ctx).cells[1][2].colour == Colour::Text);
 }

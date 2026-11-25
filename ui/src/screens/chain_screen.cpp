@@ -130,6 +130,8 @@ void ChainScreen::handle(const Action& a, ScreenContext& ctx)
         for (int i = 0; i < kPhraseSteps; ++i) {
             ctx.doc.edit(setPhraseStep(ctx.doc.song(), copy, i, source.steps[static_cast<std::size_t>(i)]));
         }
+        // Its length, beat and command too (decision 0060).
+        ctx.doc.edit(setPhraseSettings(ctx.doc.song(), copy, ctx.doc.song().phraseSettings[s.phrase]));
         const std::uint8_t from = s.phrase;
         s.phrase = static_cast<std::uint8_t>(copy);
         commit(ctx, s);

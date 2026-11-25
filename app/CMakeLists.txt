@@ -17,6 +17,14 @@ add_executable(tracker
     main.cpp
     ${PROJECT_SOURCE_DIR}/cmake/realtime_alloc_guard.cpp)
 target_link_libraries(tracker PRIVATE tracker_appcore tracker_session tracker_platform tracker_ui tracker_engine)
+# The app icon (decision 0060): its pixels for the window, from tools/icon_to_header.py; on
+# Windows also the .ico in the executable, for Explorer and shortcuts.
+target_include_directories(tracker PRIVATE ${PROJECT_SOURCE_DIR}/assets/icons)
+if(WIN32)
+    set(TRACKER_ICON_FILE ${PROJECT_SOURCE_DIR}/assets/icons/glyph-box.ico)
+    configure_file(${CMAKE_CURRENT_SOURCE_DIR}/glyph-box.rc.in ${CMAKE_CURRENT_BINARY_DIR}/glyph-box.rc @ONLY)
+    target_sources(tracker PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/glyph-box.rc)
+endif()
 tracker_set_warnings(tracker)
 
 # The app is Glyph-Box (decision 0048): Glyph-Box.exe on Windows, Glyph-Box.app on macOS.

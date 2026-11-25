@@ -12,6 +12,7 @@
 #include "tracker/ui/widgets.hpp"
 
 #include <algorithm>
+#include <string>
 #include <string_view>
 
 namespace tracker::ui {
@@ -494,10 +495,24 @@ void PhraseScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
                            kFirstStepRow + sel_.top(row_), kFirstStepRow + sel_.bottom(row_));
     }
 
+    // Its settings (decision 0060): beat lines every BEATS rows; the steps after LENGTH dim, under a line.
+    const PhraseSettings& settings = song.phraseSettings[static_cast<std::size_t>(phrase_)];
+    if (settings.steps() < kPhraseSteps) {
+        fb.hline(cellX(kColStep), cellY(kFirstStepRow + settings.steps()) - 1, cellX(kGroupTo[4] + 1) - cellX(kColStep),
+                 Colour::Accent);
+    }
+    if (settings != PhraseSettings{}) {
+        const std::string info = "LEN " + std::to_string(settings.steps()) + " BY " + std::to_string(settings.beatRows()) +
+                                 (settings.cmd != kCmdNone ? " " + std::string(commandCode(settings.cmd)) : std::string());
+        drawTextAt(fb, 10, 0, info, Colour::Label);
+    }
     for (int i = 0; i < kPhraseSteps; ++i) {
         const int row = kFirstStepRow + i;
         const PhraseStep& s = phrase.steps[static_cast<std::size_t>(i)];
-        const Colour stepColour = playingStep[i] ? Colour::Play : (i % 4 == 0 ? Colour::Text : Colour::Label);
+        const Colour stepColour = playingStep[i]              ? Colour::Play
+                                  : i >= settings.steps()     ? Colour::Empty
+                                  : i % settings.beatRows() == 0 ? Colour::Text
+                                                               : Colour::Label;
         drawTextAt(fb, kColStep, row, std::string_view(&kHexDigits[i], 1), stepColour);
         if (playingStep[i]) {
             drawTextAt(fb, kColMarker, row, kPlay, Colour::Play);

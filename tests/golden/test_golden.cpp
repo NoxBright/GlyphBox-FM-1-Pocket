@@ -60,6 +60,8 @@ constexpr Case kCases[] = {
     {"phrase_commands", Start::Phrase, "phrase_commands.log"},
     {"phrase_select", Start::Phrase, "phrase_select.log"},
     {"undo_empty", Start::Phrase, "undo_empty.log"},
+    {"phrase_functions", Start::Phrase, "phrase_functions.log"},
+    {"phrase_length", Start::Phrase, "phrase_length.log"},
     {"screenshot_menu", Start::Phrase, "screenshot_menu.log"},
     {"file_browse", Start::Phrase, "file_browse.log"},
     {"rack_filter", Start::Phrase, "rack_filter.log"},

@@ -1,5 +1,6 @@
 #include "tracker/engine/document.hpp"
 #include "tracker/engine/engine.hpp"
+#include "tracker/engine/model/commands.hpp"
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/model/song.hpp"
 #include "tracker/engine/realtime.hpp"
@@ -401,4 +402,79 @@ TEST_CASE("chain preview loops one chain on one track, with its transposes; mode
     // A chain without a phrase on its first step plays nothing.
     seq.playChain(*s, 0, 7);
     CHECK(seq.mode() == PlayMode::Stopped);
+}
+
+TEST_CASE("a phrase plays its LENGTH, then the chain moves on; a preview loops at it (decision 0060)")
+{
+    auto song = std::make_unique<Song>();
+    song->project.tempo = 125;
+    song->rows[0].chain[0] = 0x05;
+    song->chains[5].steps[0].phrase = 0x10;
+    song->chains[5].steps[1].phrase = 0x11;
+    for (int i = 0; i < kPhraseSteps; ++i) {
+        song->phrases[0x10].steps[static_cast<std::size_t>(i)] = note(static_cast<std::uint8_t>(30 + i));
+    }
+    song->phrases[0x11].steps[0] = note(90);
+    apply(*song, setPhraseLength(*song, 0x10, 6));
+    REQUIRE(song->phraseSettings[0x10].steps() == 6);
+
+    Sequencer seq(kRate);
+    seq.play(*song, 0);
+    const auto ons = noteOns(run(seq, *song, 6 * 5760 + 92160 + 1));
+    REQUIRE(ons.size() == 8);
+    for (int i = 0; i < 6; ++i) {
+        CHECK(ons[static_cast<std::size_t>(i)].e.note == 30 + i);
+        CHECK(ons[static_cast<std::size_t>(i)].frame == static_cast<std::uint64_t>(i) * 5760);
+    }
+    CHECK(ons[6].e.note == 90); // the next chain step right after step 5
+    CHECK(ons[6].frame == 6u * 5760u);
+    CHECK(ons[7].e.note == 30); // phrase 11 plays its 16, then the chain loops
+    CHECK(ons[7].frame == 6u * 5760u + 92160u);
+
+    Sequencer preview(kRate);
+    preview.playPhrase(*song, 0, 0x10);
+    const auto loop = noteOns(run(preview, *song, 7 * 5760 + 1));
+    REQUIRE(loop.size() == 8);
+    CHECK(loop[5].e.note == 35);
+    CHECK(loop[6].e.note == 30); // back to the top after 6 steps
+    CHECK(loop[6].frame == 6u * 5760u);
+}
+
+TEST_CASE("the phrase's CMD plays on every note without its own; a hop past a shorter phrase lands on its last step (decision 0060)")
+{
+    auto song = everyStepSong();
+    song->phrases[0].steps[1].cmd = kCmdTremolo; // its own command wins
+    song->phrases[0].steps[1].cmdValue = 0x33;
+    song->phrases[0].steps[2] = PhraseStep{}; // an empty step plays nothing
+    apply(*song, setPhraseCommand(*song, 0, kCmdVibrato, 0x24));
+    Sequencer seq(kRate);
+    seq.play(*song, 0);
+    const auto ons = noteOns(run(seq, *song, 4 * 5760));
+    REQUIRE(ons.size() == 3);
+    CHECK(ons[0].e.cmd == kCmdVibrato);
+    CHECK(ons[0].e.cmdValue == 0x24);
+    CHECK(ons[1].e.cmd == kCmdTremolo);
+    CHECK(ons[1].e.cmdValue == 0x33);
+    CHECK(ons[2].frame == 3u * 5760u); // step 2 had no note
+    CHECK(ons[2].e.cmd == kCmdVibrato);
+
+    // ZB 0A hops into a 4-step phrase: it starts on its last step, 3.
+    auto hop = std::make_unique<Song>();
+    hop->project.tempo = 125;
+    hop->rows[0].chain[0] = 0x00;
+    hop->chains[0].steps[0].phrase = 0x00;
+    hop->chains[0].steps[1].phrase = 0x01;
+    hop->phrases[0].steps[0] = note(40);
+    hop->phrases[0].steps[0].cmd = kCmdHop;
+    hop->phrases[0].steps[0].cmdValue = 0x0A;
+    for (int i = 0; i < 4; ++i) {
+        hop->phrases[1].steps[static_cast<std::size_t>(i)] = note(static_cast<std::uint8_t>(60 + i));
+    }
+    apply(*hop, setPhraseLength(*hop, 1, 4));
+    Sequencer h(kRate);
+    h.play(*hop, 0);
+    const auto hops = noteOns(run(h, *hop, 2 * 5760 + 1));
+    REQUIRE(hops.size() == 3);
+    CHECK(hops[1].e.note == 63); // phrase 01's last step...
+    CHECK(hops[2].e.note == 40); // ...and it ends there: the chain starts again
 }

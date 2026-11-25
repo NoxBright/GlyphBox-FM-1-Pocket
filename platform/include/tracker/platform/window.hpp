@@ -19,6 +19,10 @@ struct WindowConfig {
     int scale = 0;           // initial whole-number scale; 0 = largest that fits the display
     bool fullscreen = false; // start in borderless fullscreen
     bool vsync = true;
+    // The window's icon (title bar, taskbar, dock), RGBA row by row: a 32x32 image and a
+    // 16x16 one for small places. Empty: the system's default.
+    std::span<const std::uint8_t> icon32;
+    std::span<const std::uint8_t> icon16;
 };
 
 // What happened since the last poll. Window-level shortcuts (fullscreen toggle)

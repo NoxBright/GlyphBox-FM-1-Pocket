@@ -285,7 +285,9 @@ void Sequencer::advanceStep(const Song& song, Track& t) noexcept
 void Sequencer::advanceStepInner(const Song& song, Track& t) noexcept
 {
     const int track = static_cast<int>(&t - tracks_.data());
-    if (++t.phraseStep < kPhraseSteps) {
+    // The phrase ends after its LENGTH (decision 0060); 16 unless set.
+    const int length = validPhrase(t.phrase) ? song.phraseSettings[t.phrase].steps() : kPhraseSteps;
+    if (++t.phraseStep < length) {
         return;
     }
     t.phraseStep = 0;
@@ -360,6 +362,10 @@ bool Sequencer::readStep(const Song& song, int index, Track& t, StepEvent& e) no
     if (!validPhrase(phraseId)) {
         return false;
     }
+    const PhraseSettings& settings = song.phraseSettings[phraseId];
+    if (t.phraseStep >= settings.steps()) {
+        t.phraseStep = settings.steps() - 1; // a hop (ZB) past a shorter phrase's end: its last step
+    }
     const PhraseStep& ps = song.phrases[phraseId].steps[static_cast<std::size_t>(t.phraseStep)];
 
     if (ps.instrument != kEmpty) {
@@ -379,8 +385,13 @@ bool Sequencer::readStep(const Song& song, int index, Track& t, StepEvent& e) no
     } else if (ps.note == kNoteOff) {
         e.action = StepEvent::NoteAction::NoteOff;
     }
+    // The phrase's command (decision 0060): every note whose step has no command of its own.
+    if (e.action == StepEvent::NoteAction::NoteOn && e.cmd == kCmdNone && settings.cmd != kCmdNone) {
+        e.cmd = settings.cmd;
+        e.cmdValue = settings.cmdValue;
+    }
     return e.action != StepEvent::NoteAction::None || e.hasVolume || ps.fxAddress != kEmpty ||
-           ps.cmd != kCmdNone || ps.instrument != kEmpty;
+           e.cmd != kCmdNone || ps.instrument != kEmpty;
 }
 
 namespace {

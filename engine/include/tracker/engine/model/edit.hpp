@@ -77,6 +77,13 @@ std::vector<EditOp> setWaveFrame(const Song& s, int wave, int frame, std::span<c
 EditOp setProjectTranspose(const Song& s, std::int8_t semitones) noexcept;
 // Where slice `k` (1 to kSliceCount - 1) of an instrument starts: a 16-bit point, 0 = even.
 EditOp setSliceStart(const Song& s, int instrument, int k, std::uint16_t point) noexcept;
+// A phrase's settings (decision 0060): its length in steps (1-16), its beat (rows per beat
+// line, 1-16), and the command every note without one plays with (kCmdNone: none).
+EditOp setPhraseLength(const Song& s, int phrase, int steps) noexcept;
+EditOp setPhraseBeat(const Song& s, int phrase, int rows) noexcept;
+EditOp setPhraseCommand(const Song& s, int phrase, std::uint8_t cmd, std::uint8_t value) noexcept;
+// All of a phrase's settings at once (a clone copies them with the steps).
+EditOp setPhraseSettings(const Song& s, int phrase, const PhraseSettings& settings) noexcept;
 
 // Several bytes (1-8) of an instrument's parameter block at once, e.g. a
 // 16-bit sample point. `param` is the first byte's index (0-47).

@@ -110,6 +110,21 @@ std::unique_ptr<Window> Window::create(const WindowConfig& config, std::string& 
         return nullptr;
     }
     requestSquareCorners(impl->window);
+    if (config.icon32.size() == 32u * 32u * 4u) {
+        // The icon, with the 16x16 as the image for small places (SDL picks per size).
+        auto* data = const_cast<std::uint8_t*>(config.icon32.data()); // SDL only reads it
+        if (SDL_Surface* icon = SDL_CreateSurfaceFrom(32, 32, SDL_PIXELFORMAT_RGBA32, data, 32 * 4)) {
+            if (config.icon16.size() == 16u * 16u * 4u) {
+                auto* data16 = const_cast<std::uint8_t*>(config.icon16.data());
+                if (SDL_Surface* s = SDL_CreateSurfaceFrom(16, 16, SDL_PIXELFORMAT_RGBA32, data16, 16 * 4)) {
+                    SDL_AddSurfaceAlternateImage(icon, s);
+                    SDL_DestroySurface(s);
+                }
+            }
+            SDL_SetWindowIcon(impl->window, icon);
+            SDL_DestroySurface(icon);
+        }
+    }
 
     impl->renderer = SDL_CreateRenderer(impl->window, nullptr);
     if (!impl->renderer) {
