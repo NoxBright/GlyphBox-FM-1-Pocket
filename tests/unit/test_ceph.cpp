@@ -14,6 +14,7 @@
 #include "tracker/ui/screens/instrument_screen.hpp"
 
 #include <cmath>
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -695,4 +696,50 @@ TEST_CASE("ceph and chips: CRUSH F is two levels, the sign, however quiet the wa
     for (float v : s) {
         CHECK((v == 0.25f || v == -0.25f)); // +-0.5 at the voice's level (0.5)
     }
+}
+
+TEST_CASE("ceph: PLUCK's output is pinned bit for bit (its per-sample maths is cached)")
+{
+    // A pluck with MOD moving TIMBRE, then slid by pitch, at 48 kHz (the reference rate) and
+    // 44.1 kHz (the rate-converted damping). Caching what only changes with TIMBRE or pitch
+    // must not change a single bit of what it plays.
+    auto fingerprint = [](int rate) {
+        CephParams p;
+        p.model = CephModel::Pluck;
+        p.timbre = 0xA0;
+        p.color = 0x60;
+        p.mod = -0x30;
+        p.modDecay = 0x30;
+        CephVoice v;
+        v.start(p, EnvelopeParams{}, 52, 1.0f, rate);
+        std::vector<float> s(2 * 2048, 0.0f);
+        std::uint64_t h = 1469598103934665603ull; // FNV-1a over the float bits
+        for (int block = 0; block < 24; ++block) {
+            if (block == 8) {
+                v.setPitch(-3.5);
+            } else if (block == 16) {
+                v.setPitch(2.25);
+            }
+            std::fill(s.begin(), s.end(), 0.0f);
+            v.render(s.data(), 2048);
+            for (float x : s) {
+                std::uint32_t bits = 0;
+                std::memcpy(&bits, &x, sizeof(bits));
+                for (int b = 0; b < 4; ++b) {
+                    h ^= (bits >> (8 * b)) & 0xFFu;
+                    h *= 1099511628211ull;
+                }
+            }
+        }
+        return h;
+    };
+    const std::uint64_t at48 = fingerprint(48000);
+    const std::uint64_t at44 = fingerprint(44100);
+    MESSAGE("pluck fingerprints: 48k " << at48 << ", 44.1k " << at44);
+#if defined(_MSC_VER)
+    // Recorded before the caching (2026-11-25). Pinned for MSVC only: other compilers' maths
+    // libraries round sin, atan2 and pow differently, so their bits differ from these.
+    CHECK(at48 == 2753050973337761443ull);
+    CHECK(at44 == 15181537127434577343ull);
+#endif
 }

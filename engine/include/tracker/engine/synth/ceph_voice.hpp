@@ -98,6 +98,13 @@ private:
     std::array<float, kPluckMaxDelay> pluckBuf_{};
     int pluckWrite_ = 0;
     float pluckLp_ = 0.0f;
+    // PLUCK's per-sample constants, worked out again only when TIMBRE (or MOD) or the pitch moves.
+    float pluckT_ = -1.0f;      // the TIMBRE they were worked out for (-1: none yet)
+    double pluckInc_ = -1.0;    // and the increment
+    float pluckDamp_ = 0.0f;    // the string's damping filter coefficient
+    int pluckD0_ = 1;           // the delay line's length, whole frames
+    float pluckFrac_ = 0.0f;    // and its fraction
+    float pluckDecay_ = 1.0f;   // feedback per trip round the string
 
     Envelope env_;
     float gain_ = 1.0f;
