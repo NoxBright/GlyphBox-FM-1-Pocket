@@ -96,6 +96,8 @@ public:
     // with shorter blocks loop meanwhile, as in normal playback.
     void play(const model::Song& song, int row, bool once = false) noexcept;
     bool songEnded() const noexcept { return songEnded_; }
+    // Frames a beat lasts at the playing tempo (ZT, or the followed clock), for tempo-synced effects.
+    double beatFrames() const noexcept { return clock_.tickFrames() * kTicksPerBeat; }
     // The frame of the last advance() where the pass ended.
     std::uint32_t endFrame() const noexcept { return endFrame_; }
 

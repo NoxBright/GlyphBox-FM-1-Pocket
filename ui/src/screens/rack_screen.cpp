@@ -115,8 +115,8 @@ void RackScreen::handle(const Action& a, ScreenContext& ctx)
             const engine::ParamInfo& p = info.params[static_cast<std::size_t>(param_)];
             const int now = slotOf(rack, slot_).params[static_cast<std::size_t>(param_)];
             int v = now + sign * (big ? 16 : 1);
-            if (!big && p.curve == engine::Curve::Stepped) {
-                // A whole step (MODE, BITS, DUCK's SOURCE): the first byte that shows the next value.
+            if (!big && (p.curve == engine::Curve::Stepped || p.curve == engine::Curve::Note)) {
+                // A whole step (MODE, BITS, a SOURCE, a NOTE): the first byte that shows the next value.
                 const float shown = engine::paramValue(p, static_cast<std::uint8_t>(now));
                 while (v > 0 && v < 0xFF && engine::paramValue(p, static_cast<std::uint8_t>(v)) == shown) {
                     v += sign;

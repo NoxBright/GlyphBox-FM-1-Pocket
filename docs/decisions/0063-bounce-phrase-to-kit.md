@@ -17,7 +17,7 @@ for a built-in way, they put it on Phrase Functions: bounce a phrase to a kit.
   rack, the shared delay and reverb, the master), and rings until silent (at most 10 s). The engine gains
   `PlayPhraseOnce`, the sequencer a play-once phrase that ends like a play-once song.
 - **Hits** are the frames where a step's note starts, read from the engine's events: exact whatever the
-  groove or a `0D` delay. A `0R` retrigger (now flagged on its event) and a `0G` glide are not hits.
+  groove or a `0Q` delay. A `0R` retrigger (now flagged on its event) and a `0G` glide are not hits.
 - **The file:** a 32-bit float WAV with a `cue ` chunk (a marker per hit), written to `bounces/` beside
   `exports/` in the data folder, named `<PROJECT>-P<phrase>.wav` (`BOUNCE-` without a name; `-2`, `-3` if
   taken). It is never deleted by the app.

@@ -66,6 +66,8 @@ public:
     }
 
     int bpm() const noexcept { return bpm_; }
+    // Frames a tick lasts now (fractional), at the tempo or the followed clock.
+    double tickFrames() const noexcept { return static_cast<double>(num_) / static_cast<double>(den_); }
 
 private:
     int sampleRate_ = 48000;

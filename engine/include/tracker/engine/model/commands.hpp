@@ -42,7 +42,18 @@ enum CommandId : std::uint8_t {
     kCmdTable = 0x12,     // 0Z xx  run table xx on this track until the next note (decision 0020)
     kCmdMidiCc = 0x13,    // 0M xx  MIDI instruments: set the instrument's CC to xx (00-7F; decision 0035)
     kCmdProgram = 0x14,   // ZP xx  MIDI instruments: program xx (00-7F) for this track from here (decision 0047)
+    kCmdBeatRepeat = 0x15, // 0B xy  repeat the track's sound from here: slice x (kRepeatSlices), heard y times (decision 0067)
 };
+
+// 0B's slice lengths by x (0 = 1/16, the usual): a note value, and its length in ticks (24 a beat).
+inline constexpr int kRepeatSliceCount = 10;
+inline constexpr std::array<std::string_view, kRepeatSliceCount> kRepeatSliceNames = {
+    "1/16", "1/4", "1/8", "1/16", "1/32", "1/64", "1/4T", "1/8T", "1/16T", "1/32T"};
+inline constexpr std::array<float, kRepeatSliceCount> kRepeatSliceTicks = {6.0f, 24.0f, 12.0f, 6.0f, 3.0f,
+                                                                           1.5f, 16.0f, 8.0f,  4.0f, 2.0f};
+// x past 9 is the last; y 0 or 1 is heard twice (the first time, then once again).
+constexpr int repeatSlice(std::uint8_t value) noexcept { return (value >> 4) < kRepeatSliceCount ? (value >> 4) : kRepeatSliceCount - 1; }
+constexpr int repeatTimes(std::uint8_t value) noexcept { return (value & 0x0F) < 2 ? 2 : (value & 0x0F); }
 
 enum class CommandValue : std::uint8_t { Byte, TwoDigits }; // xx, or x and y
 
@@ -54,8 +65,9 @@ struct CommandInfo {
 };
 
 // Sorted by code (the order A + Left/Right steps through).
-inline constexpr std::array<CommandInfo, 20> kCommands = {{
+inline constexpr std::array<CommandInfo, 21> kCommands = {{
     {kCmdArpeggio, "0A", "ARPEGGIO", CommandValue::TwoDigits},
+    {kCmdBeatRepeat, "0B", "BEAT REPEAT", CommandValue::TwoDigits},
     {kCmdCut, "0C", "CUT", CommandValue::TwoDigits},
     {kCmdSlideDown, "0D", "SLIDE DOWN", CommandValue::Byte},
     {kCmdGlide, "0G", "GLIDE", CommandValue::Byte},

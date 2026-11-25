@@ -17,7 +17,7 @@ constexpr ParamInfo P(std::string_view name, std::string_view unit, float min, f
     return ParamInfo{name, unit, min, max, curve, def, {}};
 }
 
-constexpr ParamInfo Steps(std::string_view name, std::array<std::string_view, 4> steps, int count,
+constexpr ParamInfo Steps(std::string_view name, std::array<std::string_view, 12> steps, int count,
                           std::uint8_t def) noexcept
 {
     return ParamInfo{name, "", 0.0f, static_cast<float>(count - 1), Curve::Stepped, def, steps};
@@ -26,7 +26,7 @@ constexpr ParamInfo Steps(std::string_view name, std::array<std::string_view, 4>
 constexpr EffectInfo kNone{EffectType::None, "EMPTY", 0, {}};
 
 constexpr EffectInfo kFilter{EffectType::Filter, "FILTER", 3, {{
-    Steps("MODE", {"LOW", "HIGH", "BAND", ""}, 3, 0x00),
+    Steps("MODE", {"LOW", "HIGH", "BAND"}, 3, 0x00),
     P("CUTOFF", "HZ", 20.0f, 20000.0f, Curve::Exponential, 0xFF),
     P("RESONANCE", "%", 0.0f, 100.0f, Curve::Linear, 0x20),
 }}};
@@ -73,6 +73,37 @@ constexpr EffectInfo kDuck{EffectType::Duck, "DUCK", 5, {{
     P("THRESHOLD", "DB", -48.0f, 0.0f, Curve::Decibels, 0xC0),
     P("ATTACK", "MS", 0.1f, 50.0f, Curve::Exponential, 0x40),
     P("RELEASE", "MS", 10.0f, 1000.0f, Curve::Exponential, 0x80),
+}}};
+
+// Decision 0067. TREMOLO's RATE is a note value at the playing tempo (kTremoloBeats).
+constexpr EffectInfo kTremolo{EffectType::Tremolo, "TREM", 4, {{
+    Steps("MODE", {"LEVEL", "PAN"}, 2, 0x00),
+    Steps("RATE", {"1/1", "1/2", "1/4.", "1/4", "1/4T", "1/8.", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/64"}, 12, 0xAA),
+    P("DEPTH", "%", 0.0f, 100.0f, Curve::Linear, 0x80),
+    Steps("SHAPE", {"SINE", "TRI", "SQUARE", "SAW"}, 4, 0x00),
+}}};
+
+constexpr EffectInfo kGate{EffectType::Gate, "GATE", 4, {{
+    P("THRESHOLD", "DB", -72.0f, 0.0f, Curve::Decibels, 0x00),
+    P("ATTACK", "DB", -12.0f, 12.0f, Curve::Centered, 0x80),
+    P("SUSTAIN", "DB", -12.0f, 12.0f, Curve::Centered, 0x80),
+    P("RELEASE", "MS", 5.0f, 500.0f, Curve::Exponential, 0x80),
+}}};
+
+constexpr EffectInfo kResonator{EffectType::Resonator, "RESO", 5, {{
+    ParamInfo{"NOTE", "", 0.0f, 119.0f, Curve::Note, 0x67, {}},
+    Steps("FOLLOW", {"OFF", "ON"}, 2, 0x00),
+    P("DECAY", "MS", 10.0f, 5000.0f, Curve::Exponential, 0x80),
+    P("TONE", "HZ", 500.0f, 20000.0f, Curve::Exponential, 0xC0),
+    P("MIX", "%", 0.0f, 100.0f, Curve::Linear, 0x80),
+}}};
+
+constexpr EffectInfo kPhaser{EffectType::Phaser, "PHASER", 5, {{
+    Steps("MODE", {"PHASER", "FLANGER"}, 2, 0x00),
+    P("RATE", "HZ", 0.05f, 10.0f, Curve::Exponential, 0x60),
+    P("DEPTH", "%", 0.0f, 100.0f, Curve::Linear, 0xC0),
+    P("FEEDBACK", "%", 0.0f, 90.0f, Curve::Linear, 0x60),
+    P("MIX", "%", 0.0f, 100.0f, Curve::Linear, 0x80),
 }}};
 
 constexpr EffectInfo kDelay{EffectType::Delay, "DELAY", 4, {{
@@ -133,6 +164,10 @@ const EffectInfo& effectInfo(EffectType type) noexcept
     case EffectType::Chorus: return kChorus;
     case EffectType::Delay: return kDelay;
     case EffectType::Duck: return kDuck;
+    case EffectType::Tremolo: return kTremolo;
+    case EffectType::Gate: return kGate;
+    case EffectType::Resonator: return kResonator;
+    case EffectType::Phaser: return kPhaser;
     default: return kNone;
     }
 }
@@ -146,7 +181,8 @@ float paramValue(const ParamInfo& p, std::uint8_t v) noexcept
     const float x = static_cast<float>(v) / 255.0f;
     switch (p.curve) {
     case Curve::Exponential: return p.min * std::pow(p.max / p.min, x);
-    case Curve::Stepped: return std::round(p.min + (p.max - p.min) * x);
+    case Curve::Stepped:
+    case Curve::Note: return std::round(p.min + (p.max - p.min) * x);
     case Curve::Centered: return (static_cast<float>(v) - 128.0f) / 128.0f * p.max; // 80 = exactly 0
     case Curve::Volume: {
         const float g = x * x; // the (v/FF)^2 volume curve
@@ -180,6 +216,10 @@ std::unique_ptr<Effect> createEffect(EffectType type)
     case EffectType::Chorus: return std::make_unique<Chorus>();
     case EffectType::Delay: return std::make_unique<Delay>();
     case EffectType::Duck: return std::make_unique<Duck>();
+    case EffectType::Tremolo: return std::make_unique<Tremolo>();
+    case EffectType::Gate: return std::make_unique<Gate>();
+    case EffectType::Resonator: return std::make_unique<Resonator>();
+    case EffectType::Phaser: return std::make_unique<Phaser>();
     default: return nullptr;
     }
 }

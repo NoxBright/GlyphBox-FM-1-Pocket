@@ -1,5 +1,7 @@
 #include "tracker/ui/fx_text.hpp"
 
+#include "tracker/engine/model/note.hpp"
+
 #include "tracker/ui/text.hpp"
 
 #include <algorithm>
@@ -18,6 +20,7 @@ std::string paramText(const ParamInfo& p, std::uint8_t v)
     const float x = paramValue(p, v);
     const std::string_view unit = p.unit;
     switch (p.curve) {
+    case Curve::Note: return std::string(engine::model::noteText(static_cast<std::uint8_t>(x)).view());
     case Curve::Stepped: {
         const int i = static_cast<int>(x);
         if (i >= 0 && i < static_cast<int>(p.steps.size()) && !p.steps[static_cast<std::size_t>(i)].empty()) {

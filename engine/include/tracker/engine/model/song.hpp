@@ -128,7 +128,11 @@ enum class EffectType : std::uint8_t {
     Compressor,
     Chorus,
     Delay,
-    Duck, // decision 0064: ducks this track when another track sounds
+    Duck,      // decision 0064: ducks this track when another track sounds
+    Tremolo,   // decision 0067: tempo-synced level or pan movement
+    Gate,      // decision 0067: gate and transient shaper
+    Resonator, // decision 0067: a comb tuned to a note
+    Phaser,    // decision 0067: phaser or flanger
 };
 
 struct RackSlot {

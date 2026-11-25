@@ -24,6 +24,7 @@ enum class Curve : std::uint8_t {
     Decibels,    // Linear in dB (shown in dB, used as a gain)
     Centered,    // 00 = -max, 80 = exactly 0, FF = almost +max (EQ gains, pan)
     Volume,      // the (v/FF)^2 volume curve, shown in dB
+    Note,        // Stepped over note numbers (0 = C-0), shown as a note
 };
 
 struct ParamInfo {
@@ -33,7 +34,7 @@ struct ParamInfo {
     float max = 1.0f;
     Curve curve = Curve::Linear;
     std::uint8_t defaultValue = 0;
-    std::array<std::string_view, 4> steps{}; // names for a Stepped parameter's values, if any
+    std::array<std::string_view, 12> steps{}; // names for a Stepped parameter's values, if any
 };
 
 struct EffectInfo {
@@ -53,10 +54,16 @@ const EffectInfo& stripInfo() noexcept;
 const EffectInfo& mixerInfo(int slot) noexcept;
 
 // Every effect type in order (None first), for the Rack screen.
-inline constexpr std::array<model::EffectType, 9> kEffectTypes = {
-    model::EffectType::None, model::EffectType::Filter, model::EffectType::Drive, model::EffectType::BitCrush,
-    model::EffectType::Eq,   model::EffectType::Compressor, model::EffectType::Chorus, model::EffectType::Delay,
-    model::EffectType::Duck};
+inline constexpr std::array<model::EffectType, 13> kEffectTypes = {
+    model::EffectType::None,    model::EffectType::Filter,    model::EffectType::Drive,   model::EffectType::BitCrush,
+    model::EffectType::Eq,      model::EffectType::Compressor, model::EffectType::Chorus, model::EffectType::Delay,
+    model::EffectType::Duck,    model::EffectType::Tremolo,   model::EffectType::Gate,    model::EffectType::Resonator,
+    model::EffectType::Phaser};
+
+// TREMOLO's RATE (decision 0067): the note value of one cycle, and its length in beats.
+inline constexpr int kTremoloRates = 12;
+inline constexpr std::array<float, kTremoloRates> kTremoloBeats = {4.0f,  2.0f,  1.5f, 1.0f, 2.0f / 3.0f, 0.75f,
+                                                                    0.5f, 1.0f / 3.0f, 0.25f, 1.0f / 6.0f, 0.125f, 0.0625f};
 
 // A parameter's value for byte `v`, in its unit (dB for Decibels).
 float paramValue(const ParamInfo& p, std::uint8_t v) noexcept;

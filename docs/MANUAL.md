@@ -221,7 +221,7 @@ Settings and actions for the whole phrase. **SELECT+Up** from the Phrase screen 
 - **CMD:** a command every note of the phrase plays with when its own step has none, for example `0V 24` for vibrato throughout. A inserts one, A±1 / ±4 picks another, Right moves to its value (A±1 / ±16), B+A clears it. A step's own command always wins, and steps without a note are not affected.
 - **TRANSPOSE:** moves every note of the phrase, A+Left/Right by a semitone, A+Up/Down by an octave; it shows the lowest and highest note. If a note would go below C‑0 or above B‑9 nothing moves and the bottom line says so. Each press is one undo step.
 - **BOUNCE:** **A** turns the phrase into a kit. It plays the phrase once on its track, alone, as you would hear it (the instruments and their commands, the track's rack, the shared delay and reverb, the master), lets the last sound ring out, and saves that as a WAV in the `bounces` folder beside `exports` (named after the project and phrase: `MYSONG-P05.wav`). The WAV is then loaded into the first empty instrument as a Sample instrument called `P05 KIT`, **sliced at each note**: the root note plays the first, the next semitone the second, and so on. The bottom line says how many, for example `8 HITS TO INSTRUMENT 0A`.
-  - A slice starts exactly where its step's note starts, whatever the groove or a `0D` delay does. A `0R` retrigger or a `0G` glide inside a step is part of that note, not a new slice. Notes from other tracks are not in it: the phrase plays alone.
+  - A slice starts exactly where its step's note starts, whatever the groove or a `0Q` delay does. A `0R` retrigger or a `0G` glide inside a step is part of that note, not a new slice. Notes from other tracks are not in it: the phrase plays alone.
   - Each slice runs until the next note starts, the last one to the end of its tail. Leave space after a long sound, or it rings into the next slice; turn the delay and reverb sends down first if you don't want them in the kit.
   - The WAV has a marker at each note, so it arrives sliced in any project you import it into (see File). One undo takes the instrument back; the file stays.
 - The **STEPS** strip shows the phrase as it plays: beat starts lit, the steps past LENGTH dim.
@@ -258,6 +258,7 @@ A new note resets the pitch and level left by slides and fades. Level `FF` is fu
 | Code | Name | Value | Does | Lasts |
 |---|---|---|---|---|
 | 0A | ARPEGGIO | xy | note, +x, +y semitones, one per tick | note |
+| 0B | BEAT REPEAT | xy | loop the track's sound from here: a slice x long (0 or 3 = 1/16, 1 = 1/4, 2 = 1/8, 4 = 1/32, 5 = 1/64, 6–9 = 1/4 to 1/32 triplets), heard y times (0 or 1: twice) | slices |
 | 0C | CUT | xy | level to x/F at tick y (x = 0: release the note) | step |
 | 0D | SLIDE DOWN | xx | pitch down xx/16 semitone per tick | step |
 | 0G | GLIDE | xx | glide to this step's note without restarting it, xx/16 semitone per tick | until reached |
@@ -279,7 +280,9 @@ A new note resets the pitch and level left by slides and fades. Level `FF` is fu
 | ZT | TEMPO | xx | playback tempo xx BPM (14–FF); the song's tempo is unchanged | track |
 <!-- commands:end -->
 
-Editing a CMD cell: A+Left/Right on the code steps through the codes in the order above (A+Up/Down: 4 at a time). While A is held on the code, a list of the commands appears beside the grid with the current one highlighted, and the decode line says what it does, so you can browse without the manual. Letting go of A keeps the command you landed on. The decode line names the command and spells out its value, for example `CMD 0A37 ARPEGGIO +3 +7`.
+Editing a CMD cell: A+Left/Right on the code steps through the codes in the order above (A+Up/Down: 4 at a time). While A is held on the code, a list of the commands appears beside the grid with the current one highlighted, running bottom to top so it moves the way you press (Up and Right go up the list), and the decode line says what it does, so you can browse without the manual. Letting go of A keeps the command you landed on. The decode line names the command and spells out its value, for example `CMD 0A37 ARPEGGIO +3 +7`.
+
+**Beat repeat (`0B`)** records the track's sound for one slice from the step it is on (after the track's rack, so its effects and echoes are in it), then plays that slice again in place of the track, as many times as asked, and lets the track carry on. `0B 33` on a snare: the snare, then the same 1/16 twice more. The slice follows the tempo; it is at most a second long. It differs from `0R`, which restarts the note itself: `0B` loops what came out, effects and all.
 
 Inside a **table**, `ZB x` jumps to row x of the table, `0C` and `0X` act on that tick, `0S` acts only on a tick where a note starts or retriggers, and `0Q`, `0Y` and `0G` do nothing (the decode line says so).
 
@@ -303,6 +306,10 @@ Every parameter maps `00`–`FF` onto its own range and glides over 5 ms when it
 | CHORUS | 0 RATE · 1 DEPTH · 2 MIX · 3 FEEDBACK |
 | DELAY | 0 TIME · 1 FEEDBACK · 2 MIX · 3 TONE |
 | DUCK | 0 SOURCE · 1 AMOUNT · 2 THRESHOLD · 3 ATTACK · 4 RELEASE |
+| TREM | 0 MODE · 1 RATE · 2 DEPTH · 3 SHAPE |
+| GATE | 0 THRESHOLD · 1 ATTACK · 2 SUSTAIN · 3 RELEASE |
+| RESO | 0 NOTE · 1 FOLLOW · 2 DECAY · 3 TONE · 4 MIX |
+| PHASER | 0 MODE · 1 RATE · 2 DEPTH · 3 FEEDBACK · 4 MIX |
 | DELAY | 0 TIME · 1 FEEDBACK · 2 TONE · 3 RETURN |
 | REVERB | 0 SIZE · 1 DAMP · 2 PREDELAY · 3 RETURN |
 | MASTER | 0 LOW · 1 MID · 2 MID FREQ · 3 HIGH · 4 DRIVE · 5 CEILING · 6 RELEASE · 7 VOLUME |
@@ -312,6 +319,10 @@ Every parameter maps `00`–`FF` onto its own range and glides over 5 ms when it
 - **DRIVE:** soft distortion with a tone control. **CRUSH:** fewer bits and a lower sample rate. At 1 bit only the sign is left: any sound, however quiet, becomes a square wave at half level.
 - **EQ:** a bass shelf at 200 Hz, a movable mid band and a treble shelf at 5 kHz, each ±15 dB (`80` = flat).
 - **DUCK:** turns this track down while another track sounds: sidechain ducking, for a bass or pad that dips with every kick. **SOURCE** is that track (1–8); A+Left/Right steps one track. It listens to the source's instruments themselves (before that track's own rack and volume), so a source with its volume down still ducks. The track goes down in step with the source's level up to **THRESHOLD**, and from there by **AMOUNT** (`FF`: silent). **ATTACK** is how fast it dips, **RELEASE** how fast it comes back. Any slot works, but put it last so it ducks what the other effects made.
+- **TREM:** tremolo or autopan in time with the song. **MODE** LEVEL moves the volume, PAN moves it between the speakers. **RATE** is a note value at the playing tempo (1/1 to 1/64, dotted `.` and triplet `T`), so it stays in time when the tempo or a `ZT` changes; every play starts it from the top. **DEPTH** is how far it moves, **SHAPE** SINE, TRI, SQUARE or SAW (the square and saw are softened over 2 ms so they never click). It differs from the `0T` command, which wobbles one note at a speed of its own.
+- **GATE:** a gate and a transient shaper. **ATTACK** lifts (above `80`) or softens (below) the start of every sound, **SUSTAIN** its body, each up to 12 dB: punchier or roomier drums. **THRESHOLD** above `00` closes the gate when the sound falls under it, over **RELEASE**. At its defaults it changes nothing.
+- **RESO:** a resonator. The sound rings at **NOTE** (A+Left/Right a semitone), or with **FOLLOW** ON at the note the track is playing. **DECAY** is how long the ring lasts, **TONE** how bright it stays, **MIX** dry to ringing. Drums and noise through it become pitched metal and plucks.
+- **PHASER:** **MODE** PHASER sweeps notches through the sound (six stages, 200 Hz–4 kHz), FLANGER a short delay (0.5–8 ms) for the jet sweep. **RATE**, **DEPTH**, **FEEDBACK** (stronger, more resonant) and **MIX**.
 - **COMP:** evens out levels. **CHORUS:** width and movement. **DELAY:** echoes from 10 to 500 ms, darker with each repeat. Its MIX sets how loud the echoes are, added on top of the dry sound; at `FF` the dry sound stays at full level (the other MIX controls cross‑fade from dry to wet).
 - Strip **PAN** `80` is centre; **WIDTH** `00` folds the track to mono. The strip's **DELAY** and **REVERB** send the track to the shared delay and reverb. The second DELAY and REVERB rows are those two effects themselves, shared by every track (FX slots `9` and `A`), not to be confused with the DELAY effect for a rack slot; **MASTER** is FX slot `B`.
 

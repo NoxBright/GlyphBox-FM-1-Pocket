@@ -215,8 +215,9 @@ TEST_CASE("rack screen: A+Left/Right moves a stepped parameter a whole step (DUC
     r.shell.setScreen(AppShell::Mixer);
     r.act(ActionType::NavScreen, Direction::Right); // the Rack, track 1
     r.act(ActionType::Move, Direction::Down);       // slot 1
-    // A+Right through the effect types to DUCK, the last.
-    r.act(ActionType::ValueChange, Direction::Right, static_cast<int>(kEffectTypes.size()));
+    // A+Right through the effect types to DUCK.
+    const auto duckAt = std::find(kEffectTypes.begin(), kEffectTypes.end(), EffectType::Duck) - kEffectTypes.begin();
+    r.act(ActionType::ValueChange, Direction::Right, static_cast<int>(duckAt));
     REQUIRE(r.rack(0).slots[0].type == EffectType::Duck);
     r.act(ActionType::Move, Direction::Right); // its parameters: SOURCE
     const ParamInfo& source = effectInfo(EffectType::Duck).params[0];

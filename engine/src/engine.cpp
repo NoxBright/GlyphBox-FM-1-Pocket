@@ -2,6 +2,7 @@
 
 #include "tracker/engine/denormals.hpp"
 #include "tracker/engine/rack/effect_info.hpp"
+#include "tracker/engine/model/commands.hpp"
 #include "tracker/engine/rack/effects.hpp"
 #include "tracker/engine/synth/ceph_params.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
@@ -33,6 +34,9 @@ Engine::Engine(int sampleRate)
     gainStep_ = kToneAmplitude / (kFadeSeconds * static_cast<float>(sampleRate_));
     WaveTables::instance(); // built here, on the UI thread, never on the audio thread
     SincTables::instance();
+    for (BeatRepeat& r : repeats_) {
+        r.buffer.assign(static_cast<std::size_t>(sampleRate_) * 2, 0.0f); // a second: 0B's longest slice
+    }
     live_ = mirror_->racks;
     liveMixer_ = mirror_->mixer;
     busDelay_ = std::make_unique<BusDelay>();
@@ -130,6 +134,11 @@ void Engine::resetForPlay() noexcept
     }
     for (TrackVoices& tv : voices_) {
         tv.reset();
+    }
+    for (BeatRepeat& r : repeats_) {
+        r.phase = BeatRepeat::Phase::Idle;
+        r.startAt = -1;
+        r.fadeIn = kRepeatFade;
     }
     returnA_ = Glide{};
     returnB_ = Glide{};
@@ -848,6 +857,9 @@ void Engine::handleEvent(const StepEvent& e) noexcept
         return;
     }
     TrackVoices& tv = voices_[e.track];
+    if (e.cmd == model::kCmdBeatRepeat) {
+        startRepeat(e.track, static_cast<int>(e.frame), e.cmdValue); // 0B, from this frame (decision 0067)
+    }
     // FX column: set one live rack parameter (strip or effect) until changed or play restarts.
     if (model::fxAddressValid(e.fxAddress)) {
         const int slot = model::fxSlot(e.fxAddress);
@@ -936,6 +948,71 @@ void Engine::handleEvent(const StepEvent& e) noexcept
     }
 }
 
+// --- 0B, beat repeat (decision 0067) -------------------------------------------------------
+
+void Engine::startRepeat(int track, int frame, std::uint8_t value) noexcept
+{
+    BeatRepeat& r = repeats_[static_cast<std::size_t>(track)];
+    const double ticks = model::kRepeatSliceTicks[static_cast<std::size_t>(model::repeatSlice(value))];
+    const double frames = ticks * sequencer_.beatFrames() / kTicksPerBeat;
+    r.nextLength = static_cast<int>(std::clamp(frames, static_cast<double>(2 * kRepeatFade),
+                                               static_cast<double>(r.buffer.size() / 2)));
+    r.nextTimes = model::repeatTimes(value);
+    r.startAt = std::clamp(frame, 0, kSubBlock - 1);
+}
+
+void Engine::applyRepeat(int track, float* stereo, int frames) noexcept
+{
+    BeatRepeat& r = repeats_[static_cast<std::size_t>(track)];
+    for (int f = 0; f < frames; ++f) {
+        if (f == r.startAt) {
+            r.phase = BeatRepeat::Phase::Record;
+            r.length = r.nextLength;
+            r.left = r.nextTimes - 1;
+            r.pos = 0;
+            r.startAt = -1;
+            r.fadeIn = kRepeatFade;
+        }
+        float* s = stereo + 2 * f;
+        switch (r.phase) {
+        case BeatRepeat::Phase::Idle:
+            if (r.fadeIn < kRepeatFade) { // the track's own sound comes back without a click
+                const float w = static_cast<float>(r.fadeIn) / kRepeatFade;
+                s[0] *= w;
+                s[1] *= w;
+                ++r.fadeIn;
+            }
+            break;
+        case BeatRepeat::Phase::Record:
+            r.buffer[static_cast<std::size_t>(2 * r.pos)] = s[0];
+            r.buffer[static_cast<std::size_t>(2 * r.pos + 1)] = s[1];
+            if (++r.pos >= r.length) {
+                r.phase = BeatRepeat::Phase::Replay;
+                r.pos = 0;
+            }
+            break;
+        case BeatRepeat::Phase::Replay: {
+            // The slice again, in place of the track's sound, its edges faded.
+            const float w = std::min({1.0f, static_cast<float>(r.pos + 1) / kRepeatFade,
+                                      static_cast<float>(r.length - r.pos) / kRepeatFade});
+            s[0] = r.buffer[static_cast<std::size_t>(2 * r.pos)] * w;
+            s[1] = r.buffer[static_cast<std::size_t>(2 * r.pos + 1)] * w;
+            if (++r.pos >= r.length) {
+                r.pos = 0;
+                if (--r.left <= 0) {
+                    r.phase = BeatRepeat::Phase::Idle;
+                    r.fadeIn = 0;
+                }
+            }
+            break;
+        }
+        }
+    }
+    if (r.startAt >= frames) {
+        r.startAt = -1; // never past a sub-block (startRepeat keeps it inside one)
+    }
+}
+
 void Engine::renderVoices(int from, int to) noexcept
 {
     if (to <= from) {
@@ -965,9 +1042,17 @@ void Engine::renderVoices(int from, int to) noexcept
         // sample-accurate). They run even on a silent track: delays and reverbs ring on.
         for (int s = 0; s < model::kRackSlots; ++s) {
             if (Effect* e = activeEffect(static_cast<int>(t), s)) {
-                if (e->type() == model::EffectType::Duck) {
+                switch (e->type()) {
+                case model::EffectType::Duck: {
                     auto* duck = static_cast<Duck*>(e);
                     duck->listen(duckKeys_[static_cast<std::size_t>(duck->source())].data() + from);
+                    break;
+                }
+                case model::EffectType::Tremolo: static_cast<Tremolo*>(e)->setBeatFrames(sequencer_.beatFrames()); break;
+                case model::EffectType::Resonator:
+                    static_cast<Resonator*>(e)->setTrackNote(tv.main().active() && tv.note < model::kNoteCount ? tv.note : -1);
+                    break;
+                default: break;
                 }
                 e->process(buf, to - from);
                 tv.soundedThisBlock = true;
@@ -1133,6 +1218,10 @@ void Engine::renderSubBlock(float* out, int frames, float& peakL, float& peakR) 
         }
         tv.sendA.aim(volumeGain(strip.params[model::kStripSendA]), kSubBlock);
         tv.sendB.aim(volumeGain(strip.params[model::kStripSendB]), kSubBlock);
+        if (repeats_[t].busy()) {
+            tv.soundedThisBlock = true; // a replay sounds even when the track has gone quiet
+            applyRepeat(static_cast<int>(t), trackBuffers_[t].data(), frames);
+        }
         if (!tv.soundedThisBlock) {
             tv.stripLeft = targetL; // silent this block: nothing to mix, and no glide needed
             tv.stripRight = targetR;

@@ -297,9 +297,9 @@ TEST_CASE("CMD: A inserts the last command; A + Left/Right steps through the tab
     r.a();
     CHECK(r.step(0, 0).cmd == kCmdArpeggio);
     r.value(Direction::Right);
-    CHECK(r.step(0, 0).cmd == kCmdCut); // 0A -> 0C
-    r.value(Direction::Up);             // 4 entries on: 0M
-    CHECK(r.step(0, 0).cmd == kCmdMidiCc);
+    CHECK(r.step(0, 0).cmd == kCmdBeatRepeat); // 0A -> 0B
+    r.value(Direction::Up);                    // 4 entries on: 0I
+    CHECK(r.step(0, 0).cmd == kCmdFadeIn);
     r.value(Direction::Up, 10);
     CHECK(r.step(0, 0).cmd == kCmdTempo); // last code, ZT
     r.value(Direction::Left, 30);
@@ -382,10 +382,10 @@ TEST_CASE("table: volume inserts, transpose steps by 1 and 12, B + A resets, CMD
     r.a();
     CHECK(row(0).cmd == kCmdArpeggio);
     r.value(Direction::Right);
-    CHECK(row(0).cmd == kCmdCut);
+    CHECK(row(0).cmd == kCmdBeatRepeat);
     r.move(Direction::Down);
     r.a(); // remembered from the row above
-    CHECK(row(1).cmd == kCmdCut);
+    CHECK(row(1).cmd == kCmdBeatRepeat);
     r.act(ActionType::PageJump, Direction::Down, 5);
     CHECK(r.shell.tableScreen().row() == 15);
 }

@@ -33,6 +33,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <vector>
 #include <span>
 
 namespace tracker::engine {
@@ -443,6 +444,27 @@ private:
     std::array<std::array<float, kSubBlock * 2>, model::kTrackCount> trackBuffers_{};
     // Each track's voices before its rack, as a level (the louder side), for DUCK (decision 0064).
     std::array<std::array<float, kSubBlock>, model::kTrackCount> duckKeys_{};
+
+    // 0B, beat repeat (decision 0067): each track's sound after its rack, from the step that
+    // asked, recorded for one slice while it plays, then that slice again in place of the
+    // track's sound. The buffers (a second of audio a track) are made with the engine.
+    struct BeatRepeat {
+        enum class Phase : std::uint8_t { Idle, Record, Replay };
+        std::vector<float> buffer; // interleaved stereo
+        Phase phase = Phase::Idle;
+        int startAt = -1;   // frame of the current sub-block where a 0B starts, -1: none
+        int nextLength = 0; // the slice it asked for, in frames
+        int nextTimes = 0;  // and how many times it is heard
+        int length = 0;
+        int pos = 0;
+        int left = 0;       // replays still to come
+        int fadeIn = kRepeatFade; // frames into the track's own sound coming back (kRepeatFade: done)
+        bool busy() const noexcept { return phase != Phase::Idle || startAt >= 0 || fadeIn < kRepeatFade; }
+    };
+    static constexpr int kRepeatFade = 64; // frames each edge of a slice fades over: no clicks
+    std::array<BeatRepeat, model::kTrackCount> repeats_{};
+    void startRepeat(int track, int frame, std::uint8_t value) noexcept;
+    void applyRepeat(int track, float* stereo, int frames) noexcept;
     std::array<float, kSubBlock * 2> mix_{};
     std::atomic<std::uint64_t> eventsTotal_{0};
     double phase_ = 0.0;          // 0..1

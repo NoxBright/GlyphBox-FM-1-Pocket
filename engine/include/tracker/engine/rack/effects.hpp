@@ -128,7 +128,7 @@ private:
     const float* key_ = nullptr;
 };
 
-// Delay line shared by Chorus and Delay: interpolated reads, fixed capacity.
+// Delay line shared by Chorus, Delay, the resonator and the flanger: interpolated reads, fixed capacity.
 class DelayLine {
 public:
     explicit DelayLine(std::size_t frames);
@@ -145,6 +145,101 @@ private:
     std::vector<float> data_; // interleaved
     std::size_t size_;      // frames in use
     std::size_t pos_ = 0;
+};
+
+
+// --- Decision 0067 ---------------------------------------------------------------------------
+
+// 0 MODE level/pan  1 RATE a note value (kTremoloBeats)  2 DEPTH 0-100 %  3 SHAPE sine/tri/square/saw
+// Tremolo or autopan in time with the music: one cycle per RATE at the playing tempo (the engine
+// says how long a beat is before each process()), from the start of play. The square and saw
+// are softened over 2 ms so they never click.
+class Tremolo final : public Effect {
+public:
+    model::EffectType type() const noexcept override { return model::EffectType::Tremolo; }
+    void reset(int rate, const std::uint8_t* params) noexcept override;
+    void setParam(int index, std::uint8_t value, bool snap) noexcept override;
+    void process(float* stereo, int frames) noexcept override;
+    void setBeatFrames(double frames) noexcept { beatFrames_ = frames > 1.0 ? frames : 1.0; }
+
+private:
+    int rate_ = 48000;
+    int mode_ = 0;
+    int shape_ = 0;
+    float beats_ = 1.0f;
+    Smoothed depth_;
+    double beatFrames_ = 24000.0; // 120 BPM at 48 kHz until the engine says otherwise
+    double phase_ = 0.0;
+    float soft_ = 0.0f;   // the shape after the 2 ms smoothing
+    float softCoef_ = 0.0f;
+};
+
+// 0 THRESHOLD -72-0 dB (00: no gate)  1 ATTACK +-12 dB  2 SUSTAIN +-12 dB  3 RELEASE 5-500 ms
+// A gate and a transient shaper: ATTACK lifts or softens the start of each sound, SUSTAIN its
+// body; below THRESHOLD the gate closes over RELEASE. At its defaults it is exactly a wire.
+class Gate final : public Effect {
+public:
+    model::EffectType type() const noexcept override { return model::EffectType::Gate; }
+    void reset(int rate, const std::uint8_t* params) noexcept override;
+    void setParam(int index, std::uint8_t value, bool snap) noexcept override;
+    void process(float* stereo, int frames) noexcept override;
+
+private:
+    int rate_ = 48000;
+    bool gateOn_ = false;
+    Smoothed threshold_, attackDb_, sustainDb_; // linear gain; dB; dB
+    float releaseCoef_ = 0.0f;
+    float fastCoefUp_ = 0.0f, fastCoefDown_ = 0.0f, slowCoefUp_ = 0.0f, slowCoefDown_ = 0.0f, openCoef_ = 0.0f;
+    float fast_ = 0.0f, slow_ = 0.0f, gate_ = 1.0f;
+};
+
+// 0 NOTE C-0..B-9  1 FOLLOW off/on (the track's note instead)  2 DECAY 10 ms-5 s  3 TONE 500 Hz-20 kHz  4 MIX
+// A feedback comb tuned to a note: drums and noise ring at that pitch. Its loop's low-pass
+// darkens each pass (TONE) and its delay is shortened by that filter's own, so it rings in tune.
+class Resonator final : public Effect {
+public:
+    Resonator();
+    model::EffectType type() const noexcept override { return model::EffectType::Resonator; }
+    void reset(int rate, const std::uint8_t* params) noexcept override;
+    void setParam(int index, std::uint8_t value, bool snap) noexcept override;
+    void process(float* stereo, int frames) noexcept override;
+    bool follows() const noexcept { return follow_; }
+    // The track's sounding note (FOLLOW), before each process(); < 0: none, keep the last.
+    void setTrackNote(int note) noexcept;
+
+private:
+    void tune() noexcept;
+    int rate_ = 48000;
+    int note_ = 48;
+    int trackNote_ = 48;
+    bool follow_ = false;
+    float decayMs_ = 500.0f;
+    float toneHz_ = 10000.0f;
+    Smoothed mix_;
+    float feedback_ = 0.0f, damp_ = 1.0f, delay_ = 100.0f;
+    std::array<float, 2> lp_{};
+    DelayLine line_;
+};
+
+// 0 MODE phaser/flanger  1 RATE 0.05-10 Hz  2 DEPTH  3 FEEDBACK 0-90 %  4 MIX
+// PHASER: six all-pass stages swept 200 Hz-4 kHz, left and right a quarter cycle apart.
+// FLANGER: a 0.5-8 ms delay swept the same way, with feedback.
+class Phaser final : public Effect {
+public:
+    Phaser();
+    model::EffectType type() const noexcept override { return model::EffectType::Phaser; }
+    void reset(int rate, const std::uint8_t* params) noexcept override;
+    void setParam(int index, std::uint8_t value, bool snap) noexcept override;
+    void process(float* stereo, int frames) noexcept override;
+
+private:
+    int rate_ = 48000;
+    int mode_ = 0;
+    Smoothed rateHz_, depth_, feedback_, mix_;
+    double lfo_ = 0.0;
+    std::array<std::array<float, 6>, 2> ap_{}; // all-pass states
+    std::array<float, 2> last_{};              // the stages' output, fed back
+    DelayLine line_;
 };
 
 // 0 RATE 0.05-5 Hz  1 DEPTH  2 MIX  3 FEEDBACK 0-90 %

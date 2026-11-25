@@ -74,6 +74,11 @@ std::string commandDetail(std::uint8_t id, std::uint8_t v)
     case kCmdDelay:
         std::snprintf(b, sizeof(b), "%d TICKS LATE", v);
         return b;
+    case kCmdBeatRepeat: {
+        const std::string_view slice = kRepeatSliceNames[static_cast<std::size_t>(repeatSlice(v))];
+        std::snprintf(b, sizeof(b), "%.*s HEARD %dX", static_cast<int>(slice.size()), slice.data(), repeatTimes(v));
+        return b;
+    }
     case kCmdRetrigger:
         if (y == 0) return "OFF";
         if (x == 0) {
@@ -124,6 +129,7 @@ std::string_view commandHelp(std::uint8_t id) noexcept
     case kCmdFadeOut: return "LEVEL DOWN BY XX EVERY TICK";
     case kCmdDelay: return "HOLD THE WHOLE STEP BACK XX TICKS";
     case kCmdRetrigger: return "REPEAT EVERY Y TICKS, FADING BY X";
+    case kCmdBeatRepeat: return "LOOP THE SOUND: SLICE X, Y TIMES";
     case kCmdOffset: return "START XX/256 INTO THE SAMPLE";
     case kCmdTremolo: return "WOBBLE THE LEVEL: SPEED X, DEPTH Y";
     case kCmdSlideUp: return "SLIDE UP XX/16 SEMITONE A TICK";
@@ -142,6 +148,7 @@ std::string_view commandHelp(std::uint8_t id) noexcept
 void drawCommandChooser(Framebuffer& fb, std::uint8_t current, int decodeRow)
 {
     // A list beside the grid: the commands around the current one, the current one in the cursor.
+    // It runs bottom to top, the way A+Up and A+Right step through it (decision 0067).
     constexpr int kCol = 23; // the box (2 px of margin each side) ends inside the centre panel
     constexpr int kTop = 3;
     constexpr int kShown = 15;
@@ -153,9 +160,10 @@ void drawCommandChooser(Framebuffer& fb, std::uint8_t current, int decodeRow)
                            std::min(kShown, count) * layout::kCellH + 3};
     fb.fillRect(box, Colour::Panel);
     fb.rectOutline(box, Colour::Grid);
-    for (int i = 0; i < kShown && first + i < count; ++i) {
+    const int shown = std::min(kShown, count);
+    for (int i = 0; i < shown; ++i) {
         const CommandInfo& c = kCommands[static_cast<std::size_t>(first + i)];
-        const int row = kTop + i;
+        const int row = kTop + shown - 1 - i; // the first at the bottom
         if (first + i == at) {
             drawCursor(fb, kCol, row, std::string_view(c.code, 2));
             drawTextAt(fb, kCol + 3, row, c.name, Colour::Title);

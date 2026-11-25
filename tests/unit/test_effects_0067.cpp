@@ -1,0 +1,240 @@
+// Decision 0067: TREMOLO, GATE, RESONATOR and PHASER in the rack; 0B, beat repeat.
+
+#include "tracker/engine/model/commands.hpp"
+#include "tracker/engine/model/edit.hpp"
+#include "tracker/engine/rack/effect_info.hpp"
+#include "tracker/engine/rack/effects.hpp"
+#include "tracker/engine/render/offline.hpp"
+#include "tracker/engine/synth/chip_params.hpp"
+
+#include <doctest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <vector>
+
+using namespace tracker;
+using namespace tracker::engine;
+using namespace tracker::engine::model;
+
+namespace {
+
+constexpr int kRate = 48000;
+
+template <class T>
+std::unique_ptr<T> made(EffectType type, std::initializer_list<std::pair<int, std::uint8_t>> overrides = {})
+{
+    RackSlot s = defaultSlot(type);
+    for (const auto& [i, v] : overrides) {
+        s.params[static_cast<std::size_t>(i)] = v;
+    }
+    auto e = std::make_unique<T>();
+    e->reset(kRate, s.params.data());
+    return e;
+}
+
+std::vector<float> constant(int frames, float v = 0.5f) { return std::vector<float>(static_cast<std::size_t>(frames) * 2, v); }
+
+// The byte that shows step `k` of a stepped parameter with `count` values.
+std::uint8_t stepByte(int k, int count) { return static_cast<std::uint8_t>(std::lround(255.0 * k / (count - 1))); }
+
+} // namespace
+
+TEST_CASE("tremolo: LEVEL rises and falls once per RATE at the tempo; PAN swaps the sides; DEPTH 0 is a wire")
+{
+    // 1/4 at 120 BPM (a beat of 24000 frames): one cycle a beat, from full level.
+    auto t = made<Tremolo>(EffectType::Tremolo, {{1, stepByte(3, 12)}, {2, 0xFF}});
+    t->setBeatFrames(24000.0);
+    std::vector<float> x = constant(48000);
+    t->process(x.data(), 48000);
+    CHECK(x[2 * 100] > 0.45f);                       // starts at the top
+    CHECK(x[2 * 12000] < 0.02f);                     // the bottom half a beat on
+    CHECK(x[2 * 24000] == doctest::Approx(0.5f).epsilon(0.02)); // the top again a beat on
+    CHECK(x[2 * 36000] < 0.02f);
+
+    // PAN: at the bottom of the cycle the sound is all on one side.
+    auto p = made<Tremolo>(EffectType::Tremolo, {{0, 0xFF}, {1, stepByte(3, 12)}, {2, 0xFF}});
+    p->setBeatFrames(24000.0);
+    std::vector<float> y = constant(24000);
+    p->process(y.data(), 24000);
+    CHECK(y[2 * 100] < 0.02f);        // the top of the cycle: all right...
+    CHECK(y[2 * 100 + 1] > 0.48f);
+    CHECK(y[2 * 12000] > 0.48f);      // ...half a beat on, all left
+    CHECK(y[2 * 12000 + 1] < 0.02f);
+
+    auto still = made<Tremolo>(EffectType::Tremolo, {{2, 0x00}});
+    std::vector<float> z = constant(4800);
+    const std::vector<float> before = z;
+    still->process(z.data(), 4800);
+    CHECK(z == before);
+}
+
+TEST_CASE("gate: a wire at its defaults; ATTACK lifts a sound's start; THRESHOLD closes on quiet sound")
+{
+    std::vector<float> hit(2 * 9600, 0.0f);
+    for (int i = 4800; i < 9600; ++i) {
+        hit[static_cast<std::size_t>(2 * i)] = hit[static_cast<std::size_t>(2 * i + 1)] = 0.25f;
+    }
+    auto wire = made<Gate>(EffectType::Gate);
+    std::vector<float> a = hit;
+    wire->process(a.data(), 9600);
+    CHECK(a == hit);
+
+    auto punch = made<Gate>(EffectType::Gate, {{1, 0xFF}}); // ATTACK +12 dB
+    std::vector<float> b = hit;
+    punch->process(b.data(), 9600);
+    CHECK(b[2 * 4810] > 0.25f * 2.5f);                        // the onset, lifted
+    CHECK(b[2 * 9500] == doctest::Approx(0.25f).epsilon(0.05)); // the body, about as it was
+
+    // THRESHOLD -24 dB: a -40 dB tone is gated away once RELEASE has passed.
+    auto gate = made<Gate>(EffectType::Gate, {{0, 0xAA}, {3, 0x00}});
+    std::vector<float> quiet = constant(9600, 0.01f);
+    gate->process(quiet.data(), 9600);
+    CHECK(std::fabs(quiet[2 * 9599]) < 1e-4f);
+}
+
+TEST_CASE("resonator: an impulse rings at NOTE, or at the track's note with FOLLOW; MIX 0 is the dry sound")
+{
+    // The ring's period: the lag (20-400 frames) where the left channel best matches itself.
+    // (A comb rings as a train of pulses, not a sine: zero crossings would not find it.)
+    auto measuredHz = [](const std::vector<float>& x) {
+        int best = 0;
+        double bestScore = -1.0;
+        for (int lag = 20; lag <= 400; ++lag) {
+            double score = 0.0;
+            for (int i = 2000; i < 20000; ++i) {
+                score += static_cast<double>(x[static_cast<std::size_t>(2 * i)]) * x[static_cast<std::size_t>(2 * (i + lag))];
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                best = lag;
+            }
+        }
+        return static_cast<double>(kRate) / best;
+    };
+    // A-4 (57: 440 Hz), long decay, bright, all wet.
+    const std::uint8_t a4 = static_cast<std::uint8_t>(std::lround(57.0 * 255.0 / 119.0));
+    auto r = made<Resonator>(EffectType::Resonator, {{0, a4}, {2, 0xFF}, {3, 0xFF}, {4, 0xFF}});
+    std::vector<float> x(2 * 24000, 0.0f);
+    x[0] = x[1] = 1.0f;
+    r->process(x.data(), 24000);
+    CHECK(measuredHz(x) == doctest::Approx(440.0).epsilon(0.01)); // 109 frames, to the nearest
+
+    // FOLLOW: the track's note (A-5, 880 Hz) instead.
+    auto f = made<Resonator>(EffectType::Resonator, {{1, 0xFF}, {2, 0xFF}, {3, 0xFF}, {4, 0xFF}});
+    CHECK(f->follows());
+    f->setTrackNote(69);
+    std::vector<float> y(2 * 24000, 0.0f);
+    y[0] = y[1] = 1.0f;
+    f->process(y.data(), 24000);
+    CHECK(measuredHz(y) == doctest::Approx(880.0).epsilon(0.015)); // 54.5 frames: whole lags are 1 % apart
+
+    auto dry = made<Resonator>(EffectType::Resonator, {{4, 0x00}});
+    std::vector<float> z = constant(4800, 0.3f);
+    const std::vector<float> before = z;
+    dry->process(z.data(), 4800);
+    CHECK(z == before);
+}
+
+TEST_CASE("phaser: PHASER and FLANGER change the sound, each its own way, finite; MIX 0 is the dry sound")
+{
+    std::vector<float> noise(2 * 9600);
+    std::uint32_t rng = 1;
+    for (float& v : noise) {
+        rng = rng * 1664525u + 1013904223u;
+        v = static_cast<float>(rng >> 8) / 16777216.0f - 0.5f;
+    }
+    auto ph = made<Phaser>(EffectType::Phaser, {{2, 0xFF}, {3, 0x80}});
+    auto fl = made<Phaser>(EffectType::Phaser, {{0, 0xFF}, {2, 0xFF}, {3, 0x80}});
+    std::vector<float> a = noise, b = noise;
+    ph->process(a.data(), 9600);
+    fl->process(b.data(), 9600);
+    CHECK(a != noise);
+    CHECK(b != noise);
+    CHECK(a != b);
+    for (float v : a) {
+        REQUIRE(std::isfinite(v));
+    }
+    for (float v : b) {
+        REQUIRE(std::isfinite(v));
+    }
+    auto dry = made<Phaser>(EffectType::Phaser, {{4, 0x00}});
+    std::vector<float> c = noise;
+    dry->process(c.data(), 9600);
+    CHECK(c == noise);
+}
+
+namespace {
+
+struct Stems : ExportSink {
+    std::vector<std::vector<float>> streams = std::vector<std::vector<float>>(1 + StemTaps::kCount);
+    bool write(int stream, std::span<const float> stereo) override
+    {
+        auto& s = streams[static_cast<std::size_t>(stream)];
+        s.insert(s.end(), stereo.begin(), stereo.end());
+        return true;
+    }
+};
+
+} // namespace
+
+TEST_CASE("0B: the slice from the step is heard again in place of the track, then the track carries on")
+{
+    // Track 1: a noise note that keeps changing, with 0B 33 on step 0 (1/16, heard 3 times).
+    auto s = std::make_unique<Song>();
+    auto put = [&](const EditOp& op) { REQUIRE(apply(*s, op)); };
+    put(setTempo(*s, 125)); // a tick is 960 frames, a step (1/16) 5760
+    Instrument noise = makeChipInstrument(InstrumentType::Noise, "NOISE");
+    writeEnvelope(noise, EnvelopeParams{0, 0, 0xFF, 0});
+    for (const EditOp& op : setInstrument(*s, 0, noise)) {
+        put(op);
+    }
+    PhraseStep step;
+    step.note = 48;
+    step.instrument = 0;
+    step.cmd = kCmdBeatRepeat;
+    step.cmdValue = 0x33;
+    put(setPhraseStep(*s, 0, 0, step));
+    put(setChainStep(*s, 0, 0, ChainStep{0, 0}));
+    put(setSongCell(*s, 0, 0, 0));
+
+    Stems sink;
+    ExportOptions o;
+    o.stems = true;
+    o.maxTailSeconds = 0.2;
+    exportSong(*s, SampleBank{}, kRate, o, sink);
+    const std::vector<float>& t = sink.streams[1];
+    constexpr std::size_t L = 5760;
+    REQUIRE(t.size() >= 2 * 4 * L);
+    auto same = [&](std::size_t a, std::size_t b) { // frames a.. and b.., away from the faded edges
+        for (std::size_t f = 100; f < L - 100; ++f) {
+            if (t[2 * (a + f)] != t[2 * (b + f)]) {
+                return false;
+            }
+        }
+        return true;
+    };
+    CHECK(same(0, L));     // the second time: the first slice again
+    CHECK(same(0, 2 * L)); // the third
+    CHECK_FALSE(same(0, 3 * L)); // then the noise itself, which never repeats
+    float peak = 0.0f;
+    for (std::size_t f = 3 * L + 100; f < 4 * L; ++f) {
+        peak = std::max(peak, std::fabs(t[2 * f]));
+    }
+    CHECK(peak > 0.05f);
+}
+
+TEST_CASE("0B's value: slice x, heard y times, and how the screen spells it")
+{
+    CHECK(repeatSlice(0x00) == 0);
+    CHECK(kRepeatSliceNames[static_cast<std::size_t>(repeatSlice(0x00))] == "1/16");
+    CHECK(kRepeatSliceTicks[static_cast<std::size_t>(repeatSlice(0x10))] == 24.0f);
+    CHECK(repeatSlice(0xF0) == kRepeatSliceCount - 1);
+    CHECK(repeatTimes(0x00) == 2);
+    CHECK(repeatTimes(0x01) == 2);
+    CHECK(repeatTimes(0x0F) == 15);
+    const CommandInfo* info = commandInfo(kCmdBeatRepeat);
+    REQUIRE(info != nullptr);
+    CHECK(std::string_view(info->code, 2) == "0B");
+}

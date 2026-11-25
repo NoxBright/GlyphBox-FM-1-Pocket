@@ -70,3 +70,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0064](0064-duck-effect.md) | DUCK: a rack effect that ducks its track while another track sounds | accepted |
 | [0065](0065-wav-audition.md) | START auditions a WAV on the File screen, in a slot no song can name | accepted |
 | [0066](0066-linux-build.md) | Linux and Steam Deck build: ALSA MIDI, a Linux package, Linux CI | accepted |
+| [0067](0067-rack-effects-and-beat-repeat.md) | TREM, GATE, RESO and PHASER in the rack; 0B beat repeat; the command list runs bottom to top | accepted |
