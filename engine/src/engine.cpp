@@ -571,8 +571,9 @@ void Engine::applyCommands() noexcept
             sequencer_.play(*mirror_, static_cast<int>(c.value), true);
             break;
         case Command::Type::PlayPhrase:
+        case Command::Type::PlayPhraseOnce:
             resetForPlay();
-            sequencer_.playPhrase(*mirror_, c.track, static_cast<int>(c.value));
+            sequencer_.playPhrase(*mirror_, c.track, static_cast<int>(c.value), c.type == Command::Type::PlayPhraseOnce);
             break;
         case Command::Type::PlayChain:
             resetForPlay();

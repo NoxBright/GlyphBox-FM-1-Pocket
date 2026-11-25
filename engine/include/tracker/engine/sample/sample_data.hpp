@@ -20,6 +20,7 @@ struct SampleData {
     float peak = 0.0f;           // largest absolute value (NORMALISE, decision 0032)
     std::vector<float> pcm;      // interleaved, frames * channels, -1..1
     std::string name;
+    std::vector<std::uint32_t> cues; // the file's markers (cue points), frames in order, each < frames (decision 0063)
 
     float at(std::uint32_t frame, int channel) const noexcept
     {
@@ -34,7 +35,7 @@ struct DecodeResult {
 };
 
 // Decodes a WAV file held in memory (any PCM bit depth or float; files with
-// more than two channels keep the first two). Pure: no file access, so the
+// more than two channels keep the first two), with its cue points. Pure: no file access, so the
 // engine stays free of OS calls; the caller reads the file. Not real-time safe.
 DecodeResult decodeWav(std::span<const std::uint8_t> bytes, std::string_view name);
 

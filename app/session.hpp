@@ -89,6 +89,14 @@ public:
     void setExportRoot(std::filesystem::path folder) { exportRoot_ = std::move(folder); }
     std::filesystem::path exportRoot() const { return exportRoot_.empty() ? root_ / "exports" : exportRoot_; }
 
+    // BOUNCE (decision 0063): the phrase to a WAV with markers in bounceRoot(), synchronously
+    // (a phrase and its tail are seconds of audio, rendered in a fraction of that).
+    ui::Bounced bouncePhrase(int track, int phrase) override;
+    // Where bounces go: bounces/ beside exports/ in the data folder (set by the app);
+    // empty: <root>/bounces.
+    void setBounceRoot(std::filesystem::path folder) { bounceRoot_ = std::move(folder); }
+    std::filesystem::path bounceRoot() const { return bounceRoot_.empty() ? root_ / "bounces" : bounceRoot_; }
+
     // Gives every sample slot the audio its current name calls for. Call once
     // per UI frame (after edits): cheap when nothing changed.
     void sync();
@@ -140,6 +148,7 @@ private:
     engine::SampleLibrary& library_;
     std::filesystem::path root_;
     std::filesystem::path exportRoot_; // empty: root_/exports
+    std::filesystem::path bounceRoot_; // empty: root_/bounces
     int sampleRate_;
     int slot_ = -1;
     std::uint64_t cleanEdits_ = 0;              // editsMade() when the song was last clean

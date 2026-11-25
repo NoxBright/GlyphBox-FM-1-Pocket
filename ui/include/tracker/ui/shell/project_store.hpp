@@ -30,6 +30,14 @@ struct ExportStatus {
     bool ok = true;
 };
 
+// A phrase bounced to a WAV file (decision 0063), ready to import.
+struct Bounced {
+    StoreResult result;
+    std::string folder; // UTF-8, as importSample() takes it
+    std::string file;
+    int hits = 0;       // markers written: one per step that starts a note
+};
+
 // Unsaved work from an earlier run that ended without saving it (M4.5).
 struct Recovery {
     bool available = false;
@@ -67,6 +75,11 @@ public:
     {
         return {false, "NO STORAGE"};
     }
+
+    // BOUNCE (decision 0063): renders phrase `phrase` once on `track` (its rack, the shared
+    // delay and reverb, the master) and its tail into a new WAV file in the bounces folder,
+    // with a marker at each step that starts a note. The song is not changed.
+    virtual Bounced bouncePhrase(int /*track*/, int /*phrase*/) { return {{false, "NO STORAGE"}, {}, {}, 0}; }
 
     // Export (M4.1): the song once from row 00, as a mix and stems, in the
     // background. startExport() returns at once; exportStatus() reports.

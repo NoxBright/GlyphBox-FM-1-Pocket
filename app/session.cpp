@@ -3,6 +3,8 @@
 #include "export_files.hpp"
 
 #include "tracker/engine/io/project_format.hpp"
+#include "tracker/engine/io/wav_writer.hpp"
+#include "tracker/engine/render/offline.hpp"
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/sample/starter_kit.hpp"
 #include "tracker/platform/files.hpp"
@@ -295,6 +297,55 @@ ui::StoreResult ProjectSession::startExport()
         running_.store(false);
     });
     return {true, "EXPORTING TO " + label};
+}
+
+ui::Bounced ProjectSession::bouncePhrase(int track, int phrase)
+{
+    ui::Bounced out;
+    engine::SampleBank bank{};
+    for (int i = 0; i < engine::model::kSampleSlots; ++i) {
+        bank[static_cast<std::size_t>(i)] = library_.share(i);
+    }
+    const engine::BounceResult r = engine::bouncePhrase(doc_.song(), bank, sampleRate_, track, phrase);
+    if (r.hits.empty() || r.stereo.empty()) {
+        out.result = {false, "NOTHING SOUNDED: NOTHING TO BOUNCE"};
+        return out;
+    }
+    std::vector<std::uint8_t> wav = engine::io::encodeWavFloat(r.stereo, 2, sampleRate_);
+    engine::io::appendCueChunk(wav, r.hits);
+
+    // <PROJECT>-P05.wav (BOUNCE-P05.wav without a name), -2, -3... if taken.
+    std::string base;
+    const auto& raw = doc_.song().project.name;
+    constexpr char kEnd = 0;
+    for (char c : std::string(raw.begin(), std::find(raw.begin(), raw.end(), kEnd))) {
+        const auto u = static_cast<unsigned char>(c);
+        base += std::isalnum(u) != 0 ? static_cast<char>(std::toupper(u)) : '_';
+    }
+    if (base.empty()) {
+        base = "BOUNCE";
+    }
+    base += "-P" + hexLabel(phrase);
+    const fs::path where = bounceRoot();
+    std::error_code ec;
+    fs::create_directories(where, ec);
+    fs::path file = where / (base + ".wav");
+    for (int n = 2; fs::exists(file, ec) && n < 1000; ++n) {
+        file = where / (base + "-" + std::to_string(n) + ".wav");
+    }
+    std::string error;
+    if (!platform::writeFileAtomic(file, wav, error)) {
+        std::fprintf(stderr, "bounce %s: %s\n", toUtf8(file).c_str(), error.c_str());
+        out.result = {false, screenText("BOUNCE FAILED: " + error)};
+        return out;
+    }
+    std::printf("bounce: %s (%zu hits, %zu frames, peak %.3f)\n", toUtf8(file).c_str(), r.hits.size(), r.stereo.size() / 2,
+                static_cast<double>(r.peak));
+    out.result = {true, "BOUNCED"};
+    out.folder = toUtf8(where);
+    out.file = toUtf8(file.filename());
+    out.hits = static_cast<int>(r.hits.size());
+    return out;
 }
 
 fs::path ProjectSession::folder(int slot) const { return root_ / ("slot-" + slotLabel(slot)); }

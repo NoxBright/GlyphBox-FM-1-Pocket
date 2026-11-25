@@ -10,6 +10,9 @@
 //              A inserts the last used, A+Left/Right picks, B+A clears; then its value.
 //   TRANSPOSE  moves every note of the phrase: A+Left/Right a semitone, A+Up/Down an
 //              octave. Refused if a note would leave C-0..B-9.
+//   BOUNCE     A renders the phrase once on its track, with its tail, to a WAV in the
+//              bounces folder with a marker at each note, and loads it as a new Sample
+//              instrument sliced at the notes: a kit (decision 0063).
 // L/R previous/next phrase; START plays the phrase. Every change is an edit op.
 
 #include "tracker/ui/shell/screen.hpp"
@@ -21,7 +24,7 @@ namespace tracker::ui {
 
 class PhraseFunctionsScreen : public Screen {
 public:
-    enum Field : int { Length = 0, Beat, CmdId, CmdValue, Transpose, FieldCount };
+    enum Field : int { Length = 0, Beat, CmdId, CmdValue, Transpose, Bounce, FieldCount };
 
     void open(int phrase, int track) noexcept;
 
@@ -37,6 +40,7 @@ public:
 private:
     void change(ScreenContext& ctx, Direction d);
     void transpose(ScreenContext& ctx, int semitones);
+    void bounce(ScreenContext& ctx);
 
     int phrase_ = 0;
     int track_ = 0;
@@ -44,6 +48,7 @@ private:
     std::uint8_t lastCmd_ = 0;      // 0: the first command in the table
     std::uint8_t lastCmdValue_ = 0;
     std::string message_;
+    bool messageOk_ = false; // a report (BOUNCE), not a warning
 };
 
 } // namespace tracker::ui

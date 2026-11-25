@@ -4,7 +4,9 @@
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/model/note.hpp"
 #include "tracker/ui/command_text.hpp"
+#include "tracker/engine/sample/sample_params.hpp"
 #include "tracker/ui/layout.hpp"
+#include "tracker/ui/sample_kit.hpp"
 #include "tracker/ui/text.hpp"
 
 #include <algorithm>
@@ -20,8 +22,9 @@ using namespace engine::model;
 constexpr int kLabelCol = 0;
 constexpr int kValueCol = 11;
 constexpr int kDecodeRow = kRows - 1;
-constexpr int kRowOf[PhraseFunctionsScreen::FieldCount] = {2, 3, 5, 5, 7};
-constexpr int kColOf[PhraseFunctionsScreen::FieldCount] = {kValueCol, kValueCol, kValueCol, kValueCol + 3, kValueCol};
+constexpr int kRowOf[PhraseFunctionsScreen::FieldCount] = {2, 3, 5, 5, 7, 8};
+constexpr int kColOf[PhraseFunctionsScreen::FieldCount] = {kValueCol, kValueCol, kValueCol, kValueCol + 3, kValueCol, kValueCol};
+constexpr std::string_view kBounceText = "TO A KIT";
 
 std::string twoDigits(int n)
 {
@@ -72,6 +75,54 @@ void PhraseFunctionsScreen::transpose(ScreenContext& ctx, int semitones)
     }
 }
 
+// BOUNCE (decision 0063): the phrase to a WAV, then a new Sample instrument playing it,
+// sliced at its notes. One undo step (the shell groups the action) takes the instrument
+// and the sample slot back; the file stays.
+void PhraseFunctionsScreen::bounce(ScreenContext& ctx)
+{
+    const Song& song = ctx.doc.song();
+    if (noteRange(song.phrases[static_cast<std::size_t>(phrase_)]).first < 0) {
+        message_ = "NO NOTES TO BOUNCE";
+        return;
+    }
+    int instrument = -1;
+    for (int i = 0; i < kInstrumentCount && instrument < 0; ++i) {
+        const Instrument& in = song.instruments[static_cast<std::size_t>(i)];
+        if (in.type == InstrumentType::None && in.name[0] == '\0') {
+            instrument = i;
+        }
+    }
+    int slot = -1;
+    for (int i = 0; i < kSampleSlots && slot < 0; ++i) {
+        slot = song.samples[static_cast<std::size_t>(i)].file[0] == '\0' ? i : -1;
+    }
+    if (instrument < 0 || slot < 0) {
+        message_ = instrument < 0 ? "NO FREE INSTRUMENT" : "NO FREE SAMPLE SLOT";
+        return;
+    }
+    if (ctx.store == nullptr) {
+        message_ = "NO STORAGE";
+        return;
+    }
+    const Bounced b = ctx.store->bouncePhrase(track_, phrase_);
+    if (!b.result.ok) {
+        message_ = b.result.message;
+        return;
+    }
+    const StoreResult imported = ctx.store->importSample(b.folder, b.file, slot);
+    if (!imported.ok) {
+        message_ = imported.message;
+        return;
+    }
+    const std::string name = "P" + std::string(hex2(static_cast<std::uint8_t>(phrase_)).view()) + " KIT";
+    ctx.doc.edit(setInstrument(ctx.doc.song(), instrument, engine::makeSampleInstrument(static_cast<std::uint8_t>(slot), name)));
+    const int slices = sliceAtMarkers(ctx, instrument, slot);
+    const int hits = slices > 0 ? slices : 1;
+    message_ = std::to_string(hits) + (hits == 1 ? " HIT" : " HITS") + " TO INSTRUMENT " +
+               std::string(hex2(static_cast<std::uint8_t>(instrument)).view());
+    messageOk_ = true;
+}
+
 void PhraseFunctionsScreen::change(ScreenContext& ctx, Direction d)
 {
     const PhraseSettings set = ctx.doc.song().phraseSettings[static_cast<std::size_t>(phrase_)];
@@ -111,14 +162,15 @@ void PhraseFunctionsScreen::change(ScreenContext& ctx, Direction d)
 void PhraseFunctionsScreen::handle(const Action& a, ScreenContext& ctx)
 {
     message_.clear();
+    messageOk_ = false;
     const PhraseSettings set = ctx.doc.song().phraseSettings[static_cast<std::size_t>(phrase_)];
     switch (a.type) {
     case ActionType::Move:
         if (a.dir == Direction::Up || a.dir == Direction::Down) {
-            // Rows: LENGTH, BEATS, CMD (two fields), TRANSPOSE.
-            constexpr int kRowField[] = {Length, Beat, CmdId, Transpose};
-            int row = field_ <= Beat ? field_ : field_ <= CmdValue ? 2 : 3;
-            row = std::clamp(row + (a.dir == Direction::Down ? 1 : -1), 0, 3);
+            // Rows: LENGTH, BEATS, CMD (two fields), TRANSPOSE, BOUNCE.
+            constexpr int kRowField[] = {Length, Beat, CmdId, Transpose, Bounce};
+            int row = field_ <= Beat ? field_ : field_ <= CmdValue ? 2 : field_ - 1;
+            row = std::clamp(row + (a.dir == Direction::Down ? 1 : -1), 0, 4);
             field_ = kRowField[row];
         } else if (field_ == CmdId && a.dir == Direction::Right) {
             field_ = CmdValue;
@@ -127,12 +179,14 @@ void PhraseFunctionsScreen::handle(const Action& a, ScreenContext& ctx)
         }
         break;
     case ActionType::PageJump:
-        field_ = a.dir == Direction::Up ? Length : a.dir == Direction::Down ? Transpose : field_;
+        field_ = a.dir == Direction::Up ? Length : a.dir == Direction::Down ? Bounce : field_;
         break;
     case ActionType::PrevItem: phrase_ = std::max(0, phrase_ - 1); break;
     case ActionType::NextItem: phrase_ = std::min(kPhraseCount - 1, phrase_ + 1); break;
     case ActionType::Confirm:
-        if ((field_ == CmdId || field_ == CmdValue) && set.cmd == kCmdNone) {
+        if (field_ == Bounce) {
+            bounce(ctx);
+        } else if ((field_ == CmdId || field_ == CmdValue) && set.cmd == kCmdNone) {
             const std::uint8_t cmd = lastCmd_ != kCmdNone ? lastCmd_ : kCommands[0].id;
             ctx.doc.edit(setPhraseCommand(ctx.doc.song(), phrase_, cmd, lastCmdValue_));
         }
@@ -173,6 +227,8 @@ void PhraseFunctionsScreen::draw(Framebuffer& fb, const ScreenContext& ctx) cons
     label(Beat, "BEATS");
     label(CmdId, "CMD");
     label(Transpose, "TRANSPOSE");
+    label(Bounce, "BOUNCE");
+    drawTextAt(fb, kValueCol, kRowOf[Bounce], kBounceText, Colour::Value);
 
     // Values, and the cursor on the current one.
     const std::string length = twoDigits(set.steps());
@@ -207,6 +263,7 @@ void PhraseFunctionsScreen::draw(Framebuffer& fb, const ScreenContext& ctx) cons
     case CmdId: cursor = cmdCode; break;
     case CmdValue: cursor = cmdValue; break;
     case Transpose: cursor = lo < 0 ? "NO NOTES" : std::string(noteText(static_cast<std::uint8_t>(lo)).view()); break;
+    case Bounce: cursor = kBounceText; break;
     default: break;
     }
     drawCursor(fb, kColOf[field_], kRowOf[field_], cursor);
@@ -233,10 +290,11 @@ void PhraseFunctionsScreen::draw(Framebuffer& fb, const ScreenContext& ctx) cons
     case CmdId: help = hasCmd ? commandHelp(set.cmd) : std::string_view("EVERY NOTE WITHOUT A CMD PLAYS IT"); break;
     case CmdValue: help = hasCmd ? std::string_view("ITS VALUE") : std::string_view("A: INSERT A CMD FIRST"); break;
     case Transpose: help = "A+L/R A SEMITONE, A+U/D AN OCTAVE"; break;
+    case Bounce: help = "A: RENDER IT, SLICED AT EACH NOTE"; break;
     default: break;
     }
     if (!message_.empty()) {
-        drawTextAt(fb, 0, kDecodeRow, message_, Colour::Warn);
+        drawTextAt(fb, 0, kDecodeRow, message_, messageOk_ ? Colour::Text : Colour::Warn);
     } else {
         drawTextAt(fb, 0, kDecodeRow, help, Colour::Label);
     }

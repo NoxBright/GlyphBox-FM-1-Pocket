@@ -52,7 +52,7 @@ void Sequencer::resetTracks(const Song& song) noexcept
     releasePending_ = anySounding;
 }
 
-void Sequencer::playPhrase(const Song& song, int track, int phrase) noexcept
+void Sequencer::playPhrase(const Song& song, int track, int phrase, bool once) noexcept
 {
     resetTracks(song);
     if (track < 0 || track >= kTrackCount || phrase < 0 || phrase >= kPhraseCount) {
@@ -62,7 +62,9 @@ void Sequencer::playPhrase(const Song& song, int track, int phrase) noexcept
     Track& t = tracks_[static_cast<std::size_t>(track)];
     t.previewPhrase = phrase;
     t.active = true;
+    t.inSong = once; // play once: this track must finish a pass
     playing_ = true;
+    once_ = once;
     mode_ = PlayMode::Phrase;
 }
 
@@ -293,7 +295,8 @@ void Sequencer::advanceStepInner(const Song& song, Track& t) noexcept
     t.phraseStep = 0;
     t.grooveStep = 0; // the groove restarts with each phrase
     if (t.previewPhrase >= 0) {
-        return; // phrase preview: loop the same phrase
+        t.wrapped = true; // phrase preview: loop the same phrase (played once, the pass ends here)
+        return;
     }
     if (mode_ == PlayMode::Live && t.queuedAtPhrase && t.queued != kLiveNone) {
         takeLiveQueue(song, t); // asked to change at the next phrase (decision 0043)
@@ -491,6 +494,7 @@ bool Sequencer::tickCommands(Track& t, StepEvent& e) noexcept
     if (t.retrigEvery > 0 && t.tickInStep > 0 && t.tickInStep % t.retrigEvery == 0 && t.noteOn &&
         e.action == StepEvent::NoteAction::None) {
         e.action = StepEvent::NoteAction::NoteOn;
+        e.retrigger = true;
         e.note = t.baseNote;
         e.instrument = t.instrument;
         if (!e.hasVolume && t.noteVolume >= 0) {
@@ -671,7 +675,7 @@ void Sequencer::tick(const Song& song, std::uint32_t frame) noexcept
     if (mode_ == PlayMode::Live) {
         liveStarts(song);
     }
-    if (once_ && mode_ == PlayMode::Song) {
+    if (once_ && (mode_ == PlayMode::Song || mode_ == PlayMode::Phrase)) {
         bool done = true;
         for (const Track& t : tracks_) {
             done = done && (!t.inSong || !t.active || t.wrapped);

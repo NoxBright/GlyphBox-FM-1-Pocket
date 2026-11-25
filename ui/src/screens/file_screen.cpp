@@ -4,6 +4,7 @@
 #include "tracker/engine/sample/sample_params.hpp"
 #include "tracker/ui/font.hpp"
 #include "tracker/ui/layout.hpp"
+#include "tracker/ui/sample_kit.hpp"
 #include "tracker/ui/screens/screen_util.hpp"
 #include "tracker/ui/text.hpp"
 
@@ -143,6 +144,8 @@ void FileScreen::handle(const Action& a, ScreenContext& ctx)
         }
         // Import: the instrument plays the slot (an empty instrument becomes a Sample instrument).
         const int slot = targetSlot(ctx.doc.song());
+        const Instrument& was = ctx.doc.song().instruments[static_cast<std::size_t>(instrument_)];
+        const bool unsliced = was.type != InstrumentType::Sample || engine::readSampleParams(was).slices < 2;
         const StoreResult r = ctx.store->importSample(folder_, e.name, slot);
         message_ = r.message;
         messageOk_ = r.ok;
@@ -172,6 +175,13 @@ void FileScreen::handle(const Action& a, ScreenContext& ctx)
                     std::copy_n(name.begin(), std::min(name.size(), made.name.size()), made.name.begin());
                 }
                 ctx.doc.edit(setInstrument(ctx.doc.song(), instrument_, made));
+            }
+        }
+        // A file with markers (cue points) is sliced at them, unless the instrument was already sliced (decision 0063).
+        if (r.ok && unsliced) {
+            const int slices = sliceAtMarkers(ctx, instrument_, slot);
+            if (slices > 0) {
+                message_ = "IMPORTED, " + std::to_string(slices) + " SLICES AT ITS MARKERS";
             }
         }
         break;

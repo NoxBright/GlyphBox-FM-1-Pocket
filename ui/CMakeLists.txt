@@ -4,6 +4,7 @@ add_library(tracker_ui STATIC
     src/command_text.cpp
     src/font.cpp
     src/fx_text.cpp
+    src/sample_kit.cpp
     src/framebuffer.cpp
     src/input/input_log.cpp
     src/name_editor.cpp

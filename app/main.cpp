@@ -485,6 +485,8 @@ int main(int argc, char** argv)
     }
     const std::filesystem::path samplesDir = opts.samplesDir.empty() ? platform::homeDir() : std::filesystem::path(opts.samplesDir);
     app::ProjectSession session(doc, library, projectsDir, kSampleRate, samplesDir);
+    // BOUNCE (decision 0063): bounces/ beside projects/ in the data folder (with --projects DIR: DIR/bounces).
+    session.setBounceRoot(opts.projectsDir.empty() ? projectsDir.parent_path() / "bounces" : projectsDir / "bounces");
     session.newProject();
     session.setAutosaveInterval(sessionSettings.autosaveSeconds);
     session.setDemoFolder(platform::appDir() / "demos"); // M5.3: copied beside the app by the build

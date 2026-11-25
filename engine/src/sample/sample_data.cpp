@@ -21,7 +21,7 @@ DecodeResult decodeWav(std::span<const std::uint8_t> bytes, std::string_view nam
 {
     DecodeResult result;
     drwav wav;
-    if (bytes.empty() || !drwav_init_memory(&wav, bytes.data(), bytes.size(), nullptr)) {
+    if (bytes.empty() || !drwav_init_memory_with_metadata(&wav, bytes.data(), bytes.size(), 0, nullptr)) {
         result.error = "not a readable WAV file";
         return result;
     }
@@ -66,12 +66,30 @@ DecodeResult decodeWav(std::span<const std::uint8_t> bytes, std::string_view nam
         read += got;
     }
     const unsigned rate = wav.sampleRate;
+    // Markers (decision 0063): every cue point inside the audio, in order, once each.
+    std::vector<std::uint32_t> cues;
+    for (drwav_uint32 m = 0; m < wav.metadataCount; ++m) {
+        const drwav_metadata& meta = wav.pMetadata[m];
+        if (meta.type != drwav_metadata_type_cue) {
+            continue;
+        }
+        for (drwav_uint32 c = 0; c < meta.data.cue.cuePointCount; ++c) {
+            const drwav_uint32 at = meta.data.cue.pCuePoints[c].sampleOffset;
+            if (at < read) {
+                cues.push_back(static_cast<std::uint32_t>(at));
+            }
+        }
+    }
     drwav_uninit(&wav);
     if (read == 0) {
         result.error = "could not read audio data";
         return result;
     }
-    result.sample = makeSample(std::move(pcm), outChannels, static_cast<int>(rate), name);
+    std::sort(cues.begin(), cues.end());
+    cues.erase(std::unique(cues.begin(), cues.end()), cues.end());
+    auto sample = makeSample(std::move(pcm), outChannels, static_cast<int>(rate), name);
+    std::const_pointer_cast<SampleData>(sample)->cues = std::move(cues);
+    result.sample = std::move(sample);
     return result;
 }
 

@@ -33,4 +33,9 @@ inline constexpr std::size_t kPcmHeaderBytes = 44;
 std::vector<std::uint8_t> wavPcmHeader(std::uint64_t frames, int channels, int sampleRate, int bits);
 void appendPcm(std::span<const float> interleaved, int bits, std::uint32_t& rng, std::vector<std::uint8_t>& out);
 
+// Appends a `cue ` chunk to a whole WAV file in `wav` (its data chunk last, as every
+// encoder here writes it), one marker per frame in `frames`, and corrects the RIFF size.
+// Audio editors show them as markers; the importer slices at them (decision 0063).
+void appendCueChunk(std::vector<std::uint8_t>& wav, std::span<const std::uint32_t> frames);
+
 } // namespace tracker::engine::io

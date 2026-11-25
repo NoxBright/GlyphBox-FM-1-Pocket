@@ -210,6 +210,7 @@ Up to 16 step lengths in ticks (24 ticks = one beat; 6 = a sixteenth note).
 Browse folders and WAV files. **SELECT+Up** from a Sample instrument opens it, loading into that instrument; **SELECT+Down** goes back to it. Other instrument types have nothing above them (A on TYPE `NONE` makes a Sample instrument), and the mini‑map shows `F` above `I` only for a Sample.
 - A opens a folder or `../`, or **imports** the WAV under the cursor. B goes up one folder.
 - The import goes into the instrument's sample slot; L/R picks another instrument (and SELECT+Down then opens that one).
+- A WAV with **markers** (cue points, as BOUNCE writes and many audio editors do) is sliced at them: START at the first, a slice at each, SLICES their count (up to 64). An instrument that is already sliced keeps its slices.
 - An empty instrument becomes a Sample instrument named after the file. A PULSE, WAVE, NOISE or MIDI instrument becomes a Sample one as a TYPE change would: its own settings wait for a switch back, and it keeps its name.
 
 ### Phrase Functions (above Phrase)
@@ -218,6 +219,10 @@ Settings and actions for the whole phrase. **SELECT+Up** from the Phrase screen 
 - **BEATS:** how many rows make a beat, 1–16 (B+A back to 4). Only the look changes: the Phrase screen brightens the first row of each beat. With LENGTH it gives the time signature you see, for example 12 steps in 3s or 6 in 3s; timing stays the groove's job.
 - **CMD:** a command every note of the phrase plays with when its own step has none, for example `0V 24` for vibrato throughout. A inserts one, A±1 / ±4 picks another, Right moves to its value (A±1 / ±16), B+A clears it. A step's own command always wins, and steps without a note are not affected.
 - **TRANSPOSE:** moves every note of the phrase, A+Left/Right by a semitone, A+Up/Down by an octave; it shows the lowest and highest note. If a note would go below C‑0 or above B‑9 nothing moves and the bottom line says so. Each press is one undo step.
+- **BOUNCE:** **A** turns the phrase into a kit. It plays the phrase once on its track, alone, as you would hear it (the instruments and their commands, the track's rack, the shared delay and reverb, the master), lets the last sound ring out, and saves that as a WAV in the `bounces` folder beside `exports` (named after the project and phrase: `MYSONG-P05.wav`). The WAV is then loaded into the first empty instrument as a Sample instrument called `P05 KIT`, **sliced at each note**: the root note plays the first, the next semitone the second, and so on. The bottom line says how many, for example `8 HITS TO INSTRUMENT 0A`.
+  - A slice starts exactly where its step's note starts, whatever the groove or a `0D` delay does. A `0R` retrigger or a `0G` glide inside a step is part of that note, not a new slice. Notes from other tracks are not in it: the phrase plays alone.
+  - Each slice runs until the next note starts, the last one to the end of its tail. Leave space after a long sound, or it rings into the next slice; turn the delay and reverb sends down first if you don't want them in the kit.
+  - The WAV has a marker at each note, so it arrives sliced in any project you import it into (see File). One undo takes the instrument back; the file stays.
 - The **STEPS** strip shows the phrase as it plays: beat starts lit, the steps past LENGTH dim.
 
 All of it is saved with the phrase, copied when the phrase is cloned, and undone like any edit.

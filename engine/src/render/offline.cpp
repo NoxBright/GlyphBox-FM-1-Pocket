@@ -179,4 +179,70 @@ ExportReport exportSong(const model::Song& song, const SampleBank& samples, int 
     return r;
 }
 
+BounceResult bouncePhrase(const model::Song& song, const SampleBank& samples, int sampleRate, int track, int phrase,
+                          const BounceOptions& options)
+{
+    BounceResult r;
+    if (sampleRate <= 0 || track < 0 || track >= model::kTrackCount || phrase < 0 || phrase >= model::kPhraseCount) {
+        return r;
+    }
+    const auto seconds = [](double s) { return std::isfinite(s) ? std::clamp(s, 0.0, 3600.0) : 0.0; };
+    OfflineRig rig(song, samples, sampleRate);
+    Engine* engine = rig.engine.get();
+    Command play{Command::Type::PlayPhraseOnce, static_cast<float>(phrase)};
+    play.track = static_cast<std::uint8_t>(track);
+    engine->post(play);
+
+    constexpr int kChunk = Engine::kSubBlock; // one sequencer advance per call: lastEvents() is all of it
+    std::vector<float> mix(kChunk * 2);
+    const auto maxPhrase = static_cast<std::uint64_t>(seconds(options.maxPhraseSeconds) * sampleRate);
+    const auto maxTail = static_cast<std::uint64_t>(seconds(options.maxTailSeconds) * sampleRate);
+    const auto silentNeeded = static_cast<std::uint64_t>(ExportOptions::kSilentSeconds * sampleRate);
+    std::uint64_t frames = 0, tail = 0, silentRun = 0;
+    bool inTail = false;
+    while (true) {
+        engine->process(mix.data(), kChunk);
+        for (const StepEvent& e : engine->lastEvents()) {
+            if (e.action == StepEvent::NoteAction::NoteOn && !e.retrigger && !e.legato && e.track == track) {
+                const auto at = static_cast<std::uint32_t>(frames + e.frame);
+                if (r.hits.empty() || r.hits.back() != at) {
+                    r.hits.push_back(at);
+                }
+            }
+        }
+        float loudest = 0.0f;
+        for (float v : mix) {
+            loudest = std::max(loudest, std::fabs(v));
+        }
+        r.peak = std::max(r.peak, loudest);
+        r.stereo.insert(r.stereo.end(), mix.begin(), mix.end());
+        frames += kChunk;
+        if (!inTail) {
+            if (engine->songEnded()) {
+                r.ended = true;
+                r.phraseFrames = engine->songLengthFrames();
+                inTail = true;
+            } else if (frames >= maxPhrase) {
+                r.phraseFrames = frames;
+                engine->post({Command::Type::Stop});
+                inTail = true;
+            }
+            continue;
+        }
+        tail += kChunk;
+        silentRun = loudest < ExportOptions::kSilence ? silentRun + kChunk : 0;
+        if (silentRun >= silentNeeded || tail >= maxTail) {
+            break;
+        }
+    }
+    // The silence that ended the tail is not worth keeping: trim it to the last sound.
+    std::size_t keep = r.stereo.size() / 2;
+    while (keep > r.phraseFrames && std::fabs(r.stereo[2 * keep - 1]) < ExportOptions::kSilence &&
+           std::fabs(r.stereo[2 * keep - 2]) < ExportOptions::kSilence) {
+        --keep;
+    }
+    r.stereo.resize(keep * 2);
+    return r;
+}
+
 } // namespace tracker::engine

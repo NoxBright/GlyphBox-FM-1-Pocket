@@ -60,6 +60,7 @@ struct StepEvent {
     bool legato = false;              // NoteOn without restarting the voice (0G): change pitch only
     std::int16_t midiCc = -1;         // 0M: a MIDI instrument sets its CC to this (0-127); -1 = none
     std::int16_t midiProgram = -1;    // ZP: this track's MIDI program from here (0-127); -1 = none (decision 0047)
+    bool retrigger = false;           // NoteOn: a 0R retrigger within the step, not the step's own note
 };
 
 // What the sequencer is playing (M2.6, decision 0024).
@@ -100,7 +101,9 @@ public:
 
     // Phrase preview: only `track` plays, looping phrase `phrase` (no chain or
     // song walk, no chain transpose). Used by START on the Phrase screen.
-    void playPhrase(const model::Song& song, int track, int phrase) noexcept;
+    // With `once` (BOUNCE, decision 0063) it plays one pass and ends like a
+    // play-once song: notes released, songEnded() true.
+    void playPhrase(const model::Song& song, int track, int phrase, bool once = false) noexcept;
 
     // Chain preview: only `track` plays, looping chain `chain` (with its
     // transposes; no song walk). Used by START on the Chain screen.

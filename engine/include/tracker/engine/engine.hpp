@@ -31,6 +31,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <span>
 
 namespace tracker::engine {
 
@@ -48,6 +49,7 @@ struct Command {
         PlaySongOnce,     // value = song row: one pass of the song, then stop (export, M4.1)
         LiveQueue,        // track, value = song row (or kLiveStop / kLiveNone), atPhrase: live mode (M4.4)
         LiveQueueRow,     // value = song row: queue the row on every track, live
+        PlayPhraseOnce,   // value = phrase id, track: one pass of the phrase, then stop (BOUNCE, decision 0063)
     };
     Type type = Type::ToneOff;
     float value = 0.0f;
@@ -228,6 +230,13 @@ public:
 
     // Sequencer events produced so far (telemetry and tests).
     std::uint64_t eventsTotal() const noexcept { return eventsTotal_.load(std::memory_order_relaxed); }
+    // The events of the last sub-block rendered, frames counted from its start. Read on
+    // the thread that calls process(), after a call of at most kSubBlock frames (offline
+    // renders, BOUNCE).
+    std::span<const StepEvent> lastEvents() const noexcept
+    {
+        return {events_.data(), static_cast<std::size_t>(lastEventCount_)};
+    }
 
     // --- Audio thread --------------------------------------------------------
     void process(float* interleavedStereo, int frames) noexcept;

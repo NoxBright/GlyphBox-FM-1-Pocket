@@ -66,3 +66,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0060](0060-phrase-functions-and-icon.md) | Phrase Functions above Phrase (length, beats, a phrase CMD, transpose); the app icon | accepted |
 | [0061](0061-song-sub-rows.md) | Song's rows as sub-menus: the Rack beside the Mixer, straight back to Song, Song remembers; sends named DELAY and REVERB | accepted |
 | [0062](0062-groove-below-phrase.md) | Groove moves below Phrase | accepted |
+| [0063](0063-bounce-phrase-to-kit.md) | BOUNCE on Phrase Functions: a phrase to a sliced kit; WAV markers slice on import | accepted |

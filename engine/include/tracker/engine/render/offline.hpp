@@ -77,4 +77,25 @@ ExportReport exportSong(const model::Song& song, const SampleBank& samples, int 
                         ExportSink& sink, std::atomic<std::uint64_t>* framesDone = nullptr,
                         const std::atomic<bool>* cancel = nullptr);
 
+// --- Bounce (decision 0063) -------------------------------------------------------------
+
+struct BounceOptions {
+    double maxTailSeconds = 10.0;   // after the phrase: until silent, at most this long
+    double maxPhraseSeconds = 120.0; // a phrase longer than this (a very slow groove) is cut
+};
+
+struct BounceResult {
+    std::vector<float> stereo;          // interleaved L R: the phrase once and its tail
+    std::vector<std::uint32_t> hits;    // frames where a step's note starts, in order, no repeats
+    std::uint64_t phraseFrames = 0;     // to the frame the pass ended
+    bool ended = false;                 // the pass reached its end (false: cut)
+    float peak = 0.0f;
+};
+
+// Plays phrase `phrase` once on `track`, alone, from a stop, through the same engine as
+// live playback (the track's rack, the shared delay and reverb, the master), then lets it
+// ring until silent. Retriggers (0R) and legato notes (0G) are not hits.
+BounceResult bouncePhrase(const model::Song& song, const SampleBank& samples, int sampleRate, int track, int phrase,
+                          const BounceOptions& options = {});
+
 } // namespace tracker::engine

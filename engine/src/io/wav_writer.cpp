@@ -140,6 +140,32 @@ void appendPcm(std::span<const float> interleaved, int bits, std::uint32_t& rng,
     }
 }
 
+void appendCueChunk(std::vector<std::uint8_t>& wav, std::span<const std::uint32_t> frames)
+{
+    if (wav.size() < 12 || frames.empty()) {
+        return;
+    }
+    if (wav.size() % 2 != 0) {
+        wav.push_back(0); // RIFF chunks start on even bytes
+    }
+    const auto count = static_cast<std::uint32_t>(frames.size());
+    wav.insert(wav.end(), {'c', 'u', 'e', ' '});
+    put32(wav, 4 + 24 * count);
+    put32(wav, count);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        put32(wav, i + 1);     // id
+        put32(wav, frames[i]); // position (play order)
+        wav.insert(wav.end(), {'d', 'a', 't', 'a'});
+        put32(wav, 0);         // chunk start
+        put32(wav, 0);         // block start
+        put32(wav, frames[i]); // sample offset: the frame
+    }
+    const auto riff = static_cast<std::uint32_t>(std::min<std::size_t>(wav.size() - 8, 0xFFFFFFFFu));
+    for (int b = 0; b < 4; ++b) {
+        wav[static_cast<std::size_t>(4 + b)] = static_cast<std::uint8_t>(riff >> (8 * b));
+    }
+}
+
 std::vector<std::uint8_t> encodeWavFloat(std::span<const float> interleaved, int channels, int sampleRate)
 {
     const std::size_t perFrame = static_cast<std::size_t>(std::max(1, channels));
