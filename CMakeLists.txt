@@ -40,6 +40,8 @@ if(APPLE)
     set(CPACK_SYSTEM_NAME macOS)
 elseif(WIN32)
     set(CPACK_SYSTEM_NAME Windows)
+else()
+    set(CPACK_SYSTEM_NAME Linux) # decision 0066: x86-64, which the Steam Deck runs too
 endif()
 set(CPACK_PACKAGE_FILE_NAME "Glyph-Box-${PROJECT_VERSION}-${CPACK_SYSTEM_NAME}")
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)

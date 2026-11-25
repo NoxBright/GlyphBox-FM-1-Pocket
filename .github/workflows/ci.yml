@@ -1,6 +1,7 @@
 # Build and test on every push and pull request (PLAN.md §5.1).
-# Both platforms use the Ninja Multi-Config preset; on Windows the MSVC
-# developer environment is loaded first so Ninja finds cl.exe.
+# Every platform uses the Ninja Multi-Config preset; on Windows the MSVC
+# developer environment is loaded first so Ninja finds cl.exe. Linux (decision
+# 0066) builds with Clang, as macOS does, against the headers SDL3 and RtMidi need.
 name: CI
 
 on:
@@ -24,6 +25,8 @@ jobs:
             os: windows-latest
           - name: macOS (Clang)
             os: macos-latest
+          - name: Linux (Clang)
+            os: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v7
@@ -39,6 +42,20 @@ jobs:
       - name: Install Ninja (macOS)
         if: runner.os == 'macOS'
         run: brew install ninja
+
+      # SDL3 finds what it can drive when it is configured: audio (ALSA, PulseAudio, PipeWire),
+      # X11 and Wayland, OpenGL/EGL, and udev for gamepads (the Steam Deck's own controls too).
+      - name: Install build dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build clang \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
+            libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev \
+            libdbus-1-dev libudev-dev
+          echo "CC=clang" >> "$GITHUB_ENV"
+          echo "CXX=clang++" >> "$GITHUB_ENV"
 
       - name: Configure
         run: cmake --preset ninja
@@ -66,6 +83,9 @@ jobs:
           if [ "$RUNNER_OS" = "macOS" ]; then
             unzip -l build/package/*.zip | grep -q "Glyph-Box.app/Contents/Resources/demos/1-kit-groove.trk"
             unzip -l build/package/*.zip | grep -q "Glyph-Box.app/Contents/MacOS/Glyph-Box"
+          elif [ "$RUNNER_OS" = "Linux" ]; then
+            unzip -l build/package/*.zip | grep -q "demos/1-kit-groove.trk"
+            unzip -l build/package/*.zip | grep -qE "Glyph-Box-[^/]+-Linux/Glyph-Box$"
           else
             unzip -l build/package/*.zip | grep -q "demos/1-kit-groove.trk"
             unzip -l build/package/*.zip | grep -q "Glyph-Box.exe"

@@ -36,6 +36,6 @@ Format: **Idea** — why it's parked · *earliest sensible point*
 
 ## Platforms
 - **Local Clang build** on the Windows machine, standing in for macOS CI now that tasks are not pushed one by one · *when wanted*
-- **Linux build** — architecture allows it; not tested in v1 · *after M5*
+- ~~**Linux build**~~ — done: ALSA MIDI, a Linux package and Linux CI (decision 0066). Not yet run by hand on a Linux desktop or a Steam Deck.
 - **Handheld / Steam Deck tuning** · *after M5*
 - **Mobile** · *post‑v1*

@@ -58,7 +58,8 @@ target_include_directories(tracker_stb_image SYSTEM INTERFACE "${stb_image_SOURC
 
 # RtMidi 6.0.0 (MIT-style licence): MIDI ports for clock in/out (M4.2, decision 0034).
 # Only RtMidi.cpp is built, into tracker_rtmidi, with the one OS backend we use:
-# WinMM on Windows, CoreMIDI on macOS (no JACK, ALSA or the library's own CMake).
+# WinMM on Windows, CoreMIDI on macOS, ALSA sequencer on Linux and the Steam Deck
+# (decision 0066; no JACK, and not the library's own CMake).
 FetchContent_Declare(rtmidi
     URL      https://github.com/thestk/rtmidi/archive/refs/tags/6.0.0.tar.gz
     URL_HASH SHA256=ef7bcda27fee6936b651c29ebe9544c74959d0b1583b716ce80a1c6fea7617f0
@@ -87,7 +88,12 @@ elseif(APPLE)
     target_compile_definitions(tracker_rtmidi PRIVATE __MACOSX_CORE__)
     target_link_libraries(tracker_rtmidi PRIVATE "-framework CoreMIDI" "-framework CoreAudio" "-framework CoreFoundation")
 else()
-    target_compile_definitions(tracker_rtmidi PRIVATE __RTMIDI_DUMMY__) # Linux is untested in v1 (BACKLOG)
+    # Linux (decision 0066): the ALSA sequencer, as every desktop and the Steam Deck have it.
+    # Needs the ALSA headers to build (Debian/Ubuntu: libasound2-dev) and libasound to run.
+    find_package(ALSA REQUIRED)
+    find_package(Threads REQUIRED)
+    target_compile_definitions(tracker_rtmidi PRIVATE __LINUX_ALSA__)
+    target_link_libraries(tracker_rtmidi PRIVATE ALSA::ALSA Threads::Threads)
 endif()
 if(MSVC)
     target_compile_options(tracker_rtmidi PRIVATE /W0)

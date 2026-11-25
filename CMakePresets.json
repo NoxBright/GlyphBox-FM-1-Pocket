@@ -17,7 +17,7 @@
     },
     {
       "name": "ninja",
-      "displayName": "Ninja Multi-Config (macOS Clang, or a Windows developer shell)",
+      "displayName": "Ninja Multi-Config (macOS or Linux Clang, or a Windows developer shell)",
       "inherits": "base",
       "generator": "Ninja Multi-Config"
     }
