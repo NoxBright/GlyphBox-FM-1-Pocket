@@ -26,6 +26,7 @@
 #include <array>
 #include <cstddef>
 #include <memory>
+#include <string>
 #include <string_view>
 
 namespace tracker::ui {
@@ -45,6 +46,29 @@ public:
 
     void update(const ActionList& actions, PadBits held, ScreenContext& ctx);
     void draw(Framebuffer& fb, const ScreenContext& ctx) const;
+
+    // Screenshots (decision 0058). SELECT+B+A asks for one; the app (which also takes the
+    // gamepad's Share button and F12) captures the frame just drawn, then opens the menu,
+    // SAVE or COPY. While it is open the shell takes every action: Up/Down choose, A picks,
+    // B cancels. The app carries out the choice and reports it back for the panel.
+    enum class ShotChoice { None, Save, Copy };
+    bool takeShotRequest() noexcept
+    {
+        const bool r = shotRequest_;
+        shotRequest_ = false;
+        return r;
+    }
+    void openShotMenu() noexcept;
+    bool shotMenuOpen() const noexcept { return shotMenu_; }
+    int shotCursor() const noexcept { return shotCursor_; }
+    ShotChoice takeShotChoice() noexcept
+    {
+        const ShotChoice c = shotChoice_;
+        shotChoice_ = ShotChoice::None;
+        return c;
+    }
+    // What happened, for the panel's LAST: `result` a fixed word (SAVED, COPIED, FAILED), `detail` a second line.
+    void shotDone(std::string_view result, std::string detail = {});
 
     int screen() const noexcept { return current_; }
     void setScreen(int id) noexcept;
@@ -102,6 +126,13 @@ private:
     bool valueRun_ = false; // the last step was an A + D-pad change and A is still held
     bool lastUndoFailed_ = false;
     std::string undoWhat_; // what the last undo / redo changed, e.g. "PHR 05" (M5.C3)
+    bool shotRequest_ = false;
+    bool shotMenu_ = false;
+    int shotCursor_ = 0; // 0 SAVE, 1 COPY
+    ShotChoice shotChoice_ = ShotChoice::None;
+    std::string_view shotResult_; // shown as LAST after a screenshot
+    std::string shotDetail_;
+    bool updateShotMenu(const ActionList& actions);
 
 public:
     // What the HUD shows under UNDO / REDO, or empty (tests).

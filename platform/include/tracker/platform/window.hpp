@@ -8,6 +8,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace tracker::platform {
 
@@ -41,6 +42,10 @@ public:
     // `indices` is logicalWidth * logicalHeight palette indices, row-major.
     // `paletteArgb` maps each index to 0xAARRGGBB.
     void present(std::span<const std::uint8_t> indices, std::span<const std::uint32_t, 256> paletteArgb);
+
+    // Puts a picture on the system clipboard (decision 0058). `bmp` is a whole BMP file,
+    // which goes on as a DIB, the image format every Windows program pastes.
+    bool copyImageToClipboard(std::vector<std::uint8_t> bmp);
 
     void setFullscreen(bool on);
     // Resizes the window to a whole-number scale (M4.6); 0 = the largest that fits the display.

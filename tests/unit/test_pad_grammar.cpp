@@ -222,3 +222,25 @@ TEST_CASE("SELECT + START plays the song (M2.6)")
     g.update(0);
     CHECK(toVector(g.update(bits({PadButton::Start}))) == std::vector<Action>{{ActionType::PlayStop}});
 }
+
+TEST_CASE("SELECT + B + A is the screenshot chord, never a cut (decision 0058)")
+{
+    // SELECT held, then B (a selection starts), then A: the shot, not a cut.
+    PadGrammar g;
+    g.update(bits({PadButton::Select}));
+    CHECK(toVector(g.update(bits({PadButton::Select, PadButton::B}))) == std::vector<Action>{{ActionType::SelectionStart}});
+    CHECK(toVector(g.update(bits({PadButton::Select, PadButton::B, PadButton::A}))) ==
+          std::vector<Action>{{ActionType::Screenshot}});
+    g.update(bits({PadButton::Select}));
+    CHECK(g.update(0).empty()); // no Back from letting go of B
+    // B and A together while SELECT is held: the shot as well.
+    PadGrammar h;
+    h.update(bits({PadButton::Select}));
+    CHECK(toVector(h.update(bits({PadButton::Select, PadButton::B, PadButton::A}))) ==
+          std::vector<Action>{{ActionType::Screenshot}});
+    // Without SELECT, B + A still cuts.
+    PadGrammar k;
+    k.update(bits({PadButton::B}));
+    CHECK(toVector(k.update(bits({PadButton::B, PadButton::A}))) == std::vector<Action>{{ActionType::Cut}});
+    CHECK(actionShortName(ActionType::Screenshot) == "SHOT");
+}

@@ -90,6 +90,10 @@ public:
     // on the Settings screen (M5.D3).
     std::string takeKeyPress();
 
+    // True once after a gamepad's Share (or Capture) button was pressed (decision 0058).
+    // Pads that present themselves as an Xbox 360 controller have none to send.
+    bool takeSharePress();
+
     // Names of the connected gamepads (for status display / logs).
     std::vector<std::string> gamepadNames() const;
 

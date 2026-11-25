@@ -1,0 +1,14 @@
+# tracker input log v1
+# Phrase 00: A puts C-4 on step 0; SELECT, +B, +A: the screenshot chord (decision 0058), its menu over the
+# screen with no selection left behind; Down to COPY.
+0 0000
+4 0010
+6 0000
+8 0040
+10 0060
+12 0070
+14 0040
+16 0000
+20 0002
+22 0000
+end 30

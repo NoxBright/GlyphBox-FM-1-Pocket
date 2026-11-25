@@ -75,7 +75,7 @@ The right panel shows which pad buttons are held and the last action. Keys can b
 
 Options: `--screen phrase|song|layout`, `--scale N` (start at N×), `--fullscreen`, `--no-vsync`, `--frames N` (quit after N frames), `--screenshot FILE` / `--final-shot FILE` with `--shot-scale N` (save the first / last frame as PNG), `--record FILE` / `--replay FILE` (input logs; `--realtime` paces a replay at 60 fps), `--tone` (M0 test tone), `--no-audio`, `--projects DIR` (where project slots are saved; default: `projects/` beside the app, printed at start), `--samples DIR` (where the File screen opens; default: the home folder).
 
-Headless render: `glyph-box-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]` plays a saved project through the engine and writes a 16-bit WAV; `glyph-box-render PROJECT.trk --export DIR [--mix-only] [--bits 32|24|16]` exports it as the app does (project slots are `slot-NN/project.trk` in the projects folder). Keys: **F11** or **Alt+Enter** toggles fullscreen, **F12** saves `screenshot-NNN.png` at 4×.
+Headless render: `glyph-box-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]` plays a saved project through the engine and writes a 16-bit WAV; `glyph-box-render PROJECT.trk --export DIR [--mix-only] [--bits 32|24|16]` exports it as the app does (project slots are `slot-NN/project.trk` in the projects folder). Keys: **F11** or **Alt+Enter** toggles fullscreen, **F12** takes a screenshot (as do SELECT+B+A and a pad's Share button), then SAVE writes `screenshot-NNN.png` at 4× or COPY puts it on the clipboard.
 
 ## Tests
 

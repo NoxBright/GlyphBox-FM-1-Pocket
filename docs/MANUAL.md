@@ -27,7 +27,7 @@ To hear what it can do first, open a demo song: from the Chain screen press **SE
 | SELECT | Left or Right Shift | also the **X** face button |
 | START | Return or Space | also the **Y** face button |
 
-On a gamepad, A and B are found by the labels printed on the buttons, so Xbox and Nintendo layouts both feel right. **F11** or **Alt+Enter** toggles fullscreen. **F12** saves a screenshot, `screenshot-001.png` and on, in a `screenshots` folder beside the app.
+On a gamepad, A and B are found by the labels printed on the buttons, so Xbox and Nintendo layouts both feel right. **F11** or **Alt+Enter** toggles fullscreen. **SELECT + B + A**, a gamepad's **Share** button or **F12** takes a screenshot; see *Screenshots* below.
 
 ---
 
@@ -53,8 +53,20 @@ Every screen uses the same combinations.
 | SELECT + A | Paste |
 | SELECT + L / R | Clone (shallow / deep) |
 | B + L / B + R | Undo / redo |
+| SELECT + B + A | Screenshot: SAVE or COPY |
 
 A held **A + D‑pad** run counts as one change for undo.
+
+### Screenshots
+
+Hold **SELECT**, then press **B** and **A** (B first: SELECT + A on its own pastes). A gamepad's **Share** button and **F12** on the keyboard do the same. The screen is captured as it is, and a menu asks what to do with it:
+
+- **SAVE** writes it at 4×, `screenshot-001.png` and on, into a `screenshots` folder beside the app. LAST shows `SAVED` and its number.
+- **COPY** puts it on the clipboard, at 4×, ready to paste into a chat, an image editor or a document. LAST shows `COPIED`.
+
+Up/Down choose, **A** picks, **B** closes the menu without a shot. Nothing else reacts while it is open, and a screenshot never changes the song.
+
+Some pads have no Share button that Windows can see: one that presents itself as an Xbox 360 controller (as many third‑party and adapter pads do) never sends it. Use the SELECT + B + A chord there.
 
 ---
 
@@ -131,7 +143,7 @@ App settings, not the project's: they are kept in `settings.txt` in the app's fo
   - On very high notes, FOLD and FM2 soften by themselves rather than turn into harsh noise.
 - **CRUSH** `1`–`F` makes a chip or CEPH sound rougher on purpose; `C` is the classic 4‑bit sound. `F` keeps only the sign: any wave becomes a square at half level.
 - **Envelope (every type, right column):** ATT (attack), DEC (decay), SUS (sustain level) and REL (release). Times go from `00` (instant) to `FF` (10 s); the decode line shows each one in seconds. REL is the time the fade takes from whatever level the note has reached, so a note at a low sustain fades out over the same time as a loud one. **RPT** (repeat, under REL) makes the attack and decay cycle while the note is held: after decaying to SUS the level climbs back to full at the attack's speed (5 ms if ATT is `00`) and decays again, a pulsing note; it needs a DEC and a SUS below `FF`. Release ends it as usual.
-- **TABLE (every type, right column):** a table that every note of this instrument starts, so a sound-designed drum or lead doesn't need a `0Z` on each note. `--` is none. A `0Z` on the note starts its own table instead, and `0Z` with a number that is not a table (`80`–`FF`) plays that note without one. **SELECT+Right** opens the table.
+- **TBL (every type, right column):** a table that every note of this instrument starts, so a sound-designed drum or lead doesn't need a `0Z` on each note. `--` is none. A `0Z` on the note starts its own table instead, and `0Z` with a number that is not a table (`80`–`FF`) plays that note without one. **SELECT+Right** opens the table.
 - **START** plays the instrument: a sample at its root note, a chip or CEPH at C‑4.
 - Chip types draw two cycles of their wave; CEPH draws a sketch of its model's wave.
 - **SELECT+Down** opens the instrument's own page: the Sample screen for a Sample, the Wave screen for a WAVE. Other types have nothing below. The mini‑map shows `S` or `W` under `I`, and `F` above a Sample (its File screen).
@@ -160,7 +172,7 @@ The WAVE instrument's own page: what it plays, and drawing your own. The title n
 ### Table
 16 rows, played **one per tick** while a table runs: `VL TSP FX CMD`.
 - **TSP** shifts the playing note by semitones for that tick; it does not add up over rows. So rows 0 / +4 / +7 with `ZB00` on the last one make an arpeggio.
-- A table starts with `0Zxx` on a phrase step (or with every note of an instrument whose TABLE names it) and stops at the next note that doesn't start it again.
+- A table starts with `0Zxx` on a phrase step (or with every note of an instrument whose TBL names it) and stops at the next note that doesn't start it again.
 - After row F it loops to row 0, and `ZB x` jumps to row x.
 - **RATE** (Up from row 0, on the title row) slows the table down: each row lasts `01`–`10` ticks. `01`, the default, is one row per tick. A row's volume, FX and command act once when the row starts; its transpose holds until the next row.
 - **START** plays one note of the current instrument with the table running.

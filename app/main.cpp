@@ -539,6 +539,7 @@ int main(int argc, char** argv)
     // its callback; the settings keep the latency up to date.
     app::MidiSync midi(*engine, audioUser.clock, kSampleRate, 0);
     ui::Framebuffer fb;
+    ui::Framebuffer shot; // the frame a screenshot captured, until SAVE or COPY
     ui::Palette palette = ui::builtInPalette(sessionSettings.palette);
 
     app::AppSettings::Hooks hooks;
@@ -626,10 +627,12 @@ int main(int argc, char** argv)
         }
 
         PadBits held = 0;
+        bool sharePressed = false;
         if (replaying) {
             held = replay.at(static_cast<std::uint32_t>(frames));
         } else {
             held = input->poll();
+            sharePressed = input->takeSharePress();
             const auto pads = input->gamepadNames();
             if (pads.size() != knownPads) {
                 knownPads = pads.size();
@@ -702,6 +705,34 @@ int main(int argc, char** argv)
             ui::drawLayoutTestScreen(fb);
         } else {
             shell.update(grammar.update(held), held, ctx);
+            // The screenshot menu's choice (decision 0058), for the panel to show this frame.
+            switch (shell.takeShotChoice()) {
+            case ui::AppShell::ShotChoice::Save: {
+                // Into screenshots/ in the app's data folder, never over an old one.
+                const std::filesystem::path& data = dataFolder();
+                const std::filesystem::path folder = (data.empty() ? std::filesystem::path(".") : data) / "screenshots";
+                std::error_code ec;
+                std::filesystem::create_directories(folder, ec);
+                const std::filesystem::path path = app::nextScreenshotPath(folder);
+                if (path.empty()) {
+                    std::printf("  screenshot: all 999 names in %s are used\n", folder.string().c_str());
+                    shell.shotDone("FULL");
+                } else if (saveScreenshot(path, shot, palette, 4)) {
+                    const std::string stem = path.stem().string(); // screenshot-004
+                    shell.shotDone("SAVED", "#" + stem.substr(stem.size() - 3));
+                } else {
+                    shell.shotDone("FAILED");
+                }
+                break;
+            }
+            case ui::AppShell::ShotChoice::Copy: {
+                const bool ok = window->copyImageToClipboard(ui::encodeBmp(shot, palette, 4));
+                std::printf("  screenshot %s\n", ok ? "copied to the clipboard" : "NOT copied to the clipboard");
+                shell.shotDone(ok ? "COPIED" : "FAILED");
+                break;
+            }
+            case ui::AppShell::ShotChoice::None: break;
+            }
             session.sync();    // sample audio follows the slot names (imports, undo)
             racks.sync(doc.song()); // rack effects follow the slot types
             racks.collect();
@@ -717,18 +748,12 @@ int main(int argc, char** argv)
             !saveScreenshot(opts.screenshotPath, fb, palette, opts.screenshotScale)) {
             exitCode = 1;
         }
-        if (events.screenshotRequested) {
-            // Into screenshots/ in the app's data folder, never over an old one.
-            const std::filesystem::path& data = dataFolder();
-            const std::filesystem::path folder = (data.empty() ? std::filesystem::path(".") : data) / "screenshots";
-            std::error_code ec;
-            std::filesystem::create_directories(folder, ec);
-            const std::filesystem::path shot = app::nextScreenshotPath(folder);
-            if (shot.empty()) {
-                std::printf("  screenshot: all 999 names in %s are used\n", folder.string().c_str());
-            } else {
-                saveScreenshot(shot, fb, palette, 4);
-            }
+        // Screenshots (decision 0058): SELECT+B+A, a gamepad's Share button or F12 capture the
+        // frame just shown, before the SAVE / COPY menu is drawn over it.
+        const bool shotAsked = shell.takeShotRequest() || events.screenshotRequested || sharePressed;
+        if (shotAsked && !shell.shotMenuOpen() && opts.screen != StartScreen::Layout) {
+            shot = fb;
+            shell.openShotMenu();
         }
 
         // Autosave (M4.5): fast replays keep time in frames, so tests do not depend on the machine.

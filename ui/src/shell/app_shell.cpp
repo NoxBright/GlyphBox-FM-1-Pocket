@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <string_view>
+#include <utility>
 
 namespace tracker::ui {
 
@@ -144,10 +145,50 @@ void AppShell::openInstrumentEditor(const ScreenContext& ctx)
     // Other types have nothing below them.
 }
 
+void AppShell::openShotMenu() noexcept
+{
+    shotMenu_ = true;
+    shotCursor_ = 0;
+    shotChoice_ = ShotChoice::None;
+}
+
+void AppShell::shotDone(std::string_view result, std::string detail)
+{
+    hasLast_ = true;
+    last_ = ActionType::Screenshot;
+    shotResult_ = result;
+    shotDetail_ = std::move(detail);
+}
+
+// The screenshot menu takes every action while it is open: Up/Down choose, A picks, B cancels.
+bool AppShell::updateShotMenu(const ActionList& actions)
+{
+    if (!shotMenu_) {
+        return false;
+    }
+    for (const Action& a : actions) {
+        if (a.type == ActionType::Move && (a.dir == Direction::Up || a.dir == Direction::Down)) {
+            shotCursor_ = a.dir == Direction::Up ? 0 : 1;
+        } else if (a.type == ActionType::Confirm) {
+            shotChoice_ = shotCursor_ == 0 ? ShotChoice::Save : ShotChoice::Copy;
+            shotMenu_ = false;
+            break;
+        } else if (a.type == ActionType::Back) {
+            shotMenu_ = false;
+            shotDone("NO SHOT");
+            break;
+        }
+    }
+    return true;
+}
+
 void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ctx)
 {
     held_ = held;
     ctx.held = held;
+    if (updateShotMenu(actions)) {
+        return;
+    }
     // Rebinding keys: the keys pressed are captured, not acted on. That includes the
     // frame whose key ends the capture (a pad button cancelling, or the last key),
     // or the same press would also act: A would start KEYS again, START would play.
@@ -160,10 +201,21 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
         valueRun_ = false; // releasing A closes a run of value changes
     }
     for (const Action& a : actions) {
+        const ActionType previous = hasLast_ ? last_ : ActionType::Move;
         hasLast_ = true;
         last_ = a.type;
         lastUndoFailed_ = false;
         switch (a.type) {
+        case ActionType::Screenshot:
+            // SELECT+B began a selection on the way to the chord: drop it, so the shot shows the screen as it was.
+            if (previous == ActionType::SelectionStart &&
+                (current_ == Song || current_ == Chain || current_ == Phrase || current_ == Table)) {
+                active().leave();
+            }
+            shotRequest_ = true;
+            shotResult_ = {};
+            shotDetail_.clear();
+            break;
         case ActionType::Undo:
         case ActionType::Redo:
             active().leave(); // a selection would describe rows that just changed
@@ -303,8 +355,29 @@ void AppShell::draw(Framebuffer& fb, const ScreenContext& ctx) const
     if (hasLast_ && !lastUndoFailed_ && (last_ == ActionType::Undo || last_ == ActionType::Redo)) {
         panels.lastDetail = undoWhat();
     }
+    if (hasLast_ && last_ == ActionType::Screenshot && !shotResult_.empty()) {
+        panels.lastAction = shotResult_;
+        panels.lastDetail = shotDetail_;
+    }
     drawFrame(fb, panels);
     active().draw(fb, ctx);
+
+    if (shotMenu_) {
+        // A box on the centre grid, columns 12-26, rows 9-14.
+        using namespace layout;
+        const Rect box{cellX(12), cellY(9), 15 * kCellW, 6 * kCellH};
+        fb.fillRect(box, Colour::Panel);
+        fb.rectOutline(box, Colour::Label);
+        drawTextAt(fb, 14, 10, "SCREENSHOT", Colour::Title);
+        constexpr std::string_view kItems[2] = {"SAVE", "COPY"};
+        for (int i = 0; i < 2; ++i) {
+            if (i == shotCursor_) {
+                drawCursor(fb, 17, 12 + i, kItems[i]);
+            } else {
+                drawTextAt(fb, 17, 12 + i, kItems[i], Colour::Text);
+            }
+        }
+    }
 }
 
 } // namespace tracker::ui

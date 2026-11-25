@@ -51,7 +51,7 @@ constexpr int kFieldRow[InstrumentScreen::FieldCount] = {2, 5, 6, 7, 8, 10, 11, 
 constexpr std::string_view kFieldLabel[InstrumentScreen::FieldCount] = {
     "TYPE",  "SAMPLE", "VOLUME", "ROOT", "FINE",  "START", "END", "LOOP",
     "LOOP ST", "SHAPE", "SWEEP", "CRUSH", "ATT", "DEC", "SUS", "REL", "INTERP", "MORPH",
-    "CHANNEL", "VEL", "PROGRAM", "BEND", "CC", "VOL CC", "TABLE", "RPT", "NAME",
+    "CHANNEL", "VEL", "PROGRAM", "BEND", "CC", "VOL CC", "TBL", "RPT", "NAME",
     "MODEL", "TIMBRE", "COLOR", "MOD", "MOD DEC"};
 
 constexpr int kNoneFields[] = {F::Type, F::Name};

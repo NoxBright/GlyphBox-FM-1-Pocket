@@ -60,6 +60,7 @@ constexpr Case kCases[] = {
     {"phrase_commands", Start::Phrase, "phrase_commands.log"},
     {"phrase_select", Start::Phrase, "phrase_select.log"},
     {"undo_empty", Start::Phrase, "undo_empty.log"},
+    {"screenshot_menu", Start::Phrase, "screenshot_menu.log"},
     {"file_browse", Start::Phrase, "file_browse.log"},
     {"rack_filter", Start::Phrase, "rack_filter.log"},
     {"mixer_send", Start::Phrase, "mixer_send.log"},
@@ -240,6 +241,9 @@ Framebuffer render(const Case& c)
     for (std::uint32_t f = 0; f < frames; ++f) {
         const PadBits held = log.at(f);
         shell.update(grammar.update(held), held, ctx);
+        if (shell.takeShotRequest() && !shell.shotMenuOpen()) {
+            shell.openShotMenu(); // as the app does, once it has captured the frame (decision 0058)
+        }
     }
     shell.draw(fb, ctx);
     return fb;

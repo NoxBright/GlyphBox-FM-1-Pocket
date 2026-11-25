@@ -362,3 +362,53 @@ TEST_CASE("the command chooser stays inside the centre panel")
     }
     CHECK(outside == 0);
 }
+
+TEST_CASE("screenshot: the chord asks once, drops the selection it began, and the menu takes every action (decision 0058)")
+{
+    Rig r(AppShell::Phrase);
+    r.put(0, 0, 0x30);
+    const Song before = r.doc.song();
+
+    // SELECT+B began a selection on the way to the chord; the shot drops it.
+    r.act(ActionType::SelectionStart);
+    REQUIRE(r.shell.phraseScreen().selection().active);
+    r.act(ActionType::Screenshot);
+    CHECK_FALSE(r.shell.phraseScreen().selection().active);
+    CHECK(r.shell.takeShotRequest());
+    CHECK_FALSE(r.shell.takeShotRequest()); // once
+    CHECK_FALSE(r.shell.shotMenuOpen());    // the app opens it, after capturing the frame
+
+    // The menu: Down to COPY, Up back to SAVE; nothing reaches the screen underneath.
+    r.shell.openShotMenu();
+    REQUIRE(r.shell.shotMenuOpen());
+    CHECK(r.shell.shotCursor() == 0);
+    const int row = r.shell.phraseScreen().row();
+    r.move(Direction::Down);
+    CHECK(r.shell.shotCursor() == 1);
+    CHECK(r.shell.phraseScreen().row() == row);
+    r.act(ActionType::Cut); // B+A under the menu: no edit
+    r.act(ActionType::PlayStop);
+    r.move(Direction::Up);
+    CHECK(r.shell.shotCursor() == 0);
+    CHECK(r.shell.takeShotChoice() == AppShell::ShotChoice::None);
+    r.move(Direction::Down);
+    r.act(ActionType::Confirm); // A: COPY, and the menu closes
+    CHECK_FALSE(r.shell.shotMenuOpen());
+    CHECK(r.shell.takeShotChoice() == AppShell::ShotChoice::Copy);
+    CHECK(r.shell.takeShotChoice() == AppShell::ShotChoice::None);
+    r.shell.shotDone("COPIED");
+
+    // B cancels: no choice.
+    r.shell.openShotMenu();
+    r.act(ActionType::Back);
+    CHECK_FALSE(r.shell.shotMenuOpen());
+    CHECK(r.shell.takeShotChoice() == AppShell::ShotChoice::None);
+    // A on SAVE.
+    r.shell.openShotMenu();
+    r.act(ActionType::Confirm);
+    CHECK(r.shell.takeShotChoice() == AppShell::ShotChoice::Save);
+
+    CHECK(r.doc.song() == before); // a screenshot never edits the song
+    r.move(Direction::Down);       // and with the menu closed the screen moves again
+    CHECK(r.shell.phraseScreen().row() == row + 1);
+}

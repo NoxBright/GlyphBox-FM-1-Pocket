@@ -61,3 +61,36 @@ TEST_CASE("PNG rejects silly scales")
     CHECK(encodePng(fb, defaultPalette(), 0).empty());
     CHECK(encodePng(fb, defaultPalette(), 17).empty());
 }
+
+TEST_CASE("BMP for the clipboard: a 24-bit bottom-up picture of the framebuffer (decision 0058)")
+{
+    Framebuffer fb;
+    drawLayoutTestScreen(fb);
+    const Palette pal = defaultPalette();
+    const auto bmp = encodeBmp(fb, pal, 2);
+    auto le32 = [&](std::size_t at) {
+        return std::uint32_t{bmp[at]} | (std::uint32_t{bmp[at + 1]} << 8) | (std::uint32_t{bmp[at + 2]} << 16) |
+               (std::uint32_t{bmp[at + 3]} << 24);
+    };
+    REQUIRE(bmp.size() == 54u + 640u * 3u * 360u); // 640 * 3 is already a multiple of 4
+    CHECK(bmp[0] == 'B');
+    CHECK(bmp[1] == 'M');
+    CHECK(le32(2) == bmp.size());
+    CHECK(le32(10) == 54u);
+    CHECK(le32(14) == 40u);
+    CHECK(le32(18) == 640u);
+    CHECK(le32(22) == 360u);
+    CHECK((bmp[28] | (bmp[29] << 8)) == 24);
+    // Every pixel, bottom row first, blue-green-red.
+    for (int y : {0, 1, 100, 359}) {
+        for (int x : {0, 1, 300, 639}) {
+            const std::uint32_t argb = pal.argb[fb.pixels()[static_cast<std::size_t>((y / 2) * Framebuffer::kWidth + x / 2)]];
+            const std::size_t at = 54u + static_cast<std::size_t>(359 - y) * 640u * 3u + static_cast<std::size_t>(x) * 3u;
+            CHECK(bmp[at] == static_cast<std::uint8_t>(argb));
+            CHECK(bmp[at + 1] == static_cast<std::uint8_t>(argb >> 8));
+            CHECK(bmp[at + 2] == static_cast<std::uint8_t>(argb >> 16));
+        }
+    }
+    CHECK(encodeBmp(fb, pal, 0).empty());
+    CHECK(encodeBmp(fb, pal, 1).size() == 54u + 960u * 180u);
+}

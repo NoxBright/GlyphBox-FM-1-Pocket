@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <utility>
+#include <vector>
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -49,6 +51,7 @@ struct Window::Impl {
     int logicalH = 0;
     bool vsync = false;
     bool videoInitialised = false;
+    std::vector<std::uint8_t> clipboardImage; // what the clipboard hands out, kept until the next copy
 
     ~Impl()
     {
@@ -212,6 +215,21 @@ void Window::present(std::span<const std::uint8_t> indices, std::span<const std:
 }
 
 void Window::setFullscreen(bool on) { SDL_SetWindowFullscreen(impl_->window, on); }
+
+bool Window::copyImageToClipboard(std::vector<std::uint8_t> bmp)
+{
+    if (bmp.empty()) {
+        return false;
+    }
+    impl_->clipboardImage = std::move(bmp);
+    static const char* kMime[] = {"image/bmp"};
+    auto provide = [](void* userdata, const char* /*mime*/, size_t* size) -> const void* {
+        const auto* data = static_cast<const std::vector<std::uint8_t>*>(userdata);
+        *size = data->size();
+        return data->data();
+    };
+    return SDL_SetClipboardData(provide, nullptr, &impl_->clipboardImage, kMime, 1);
+}
 
 void Window::setScale(int scale)
 {

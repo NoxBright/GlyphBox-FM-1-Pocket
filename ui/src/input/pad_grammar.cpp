@@ -64,7 +64,7 @@ ActionList PadGrammar::update(PadBits held) noexcept
 
     // Face-button chords and presses.
     if ((aPressed && b) || (bPressed && a)) {
-        out.push({ActionType::Cut});
+        out.push({sel ? ActionType::Screenshot : ActionType::Cut}); // with SELECT held: the screenshot chord
         bChorded_ = true;
     } else if (bPressed && sel) {
         out.push({ActionType::SelectionStart});
@@ -170,6 +170,7 @@ std::string_view actionShortName(ActionType type) noexcept
     case ActionType::Redo: return "REDO";
     case ActionType::PlaySong: return "SONG";
     case ActionType::PlayRow: return "ROW";
+    case ActionType::Screenshot: return "SHOT";
     }
     return "?";
 }

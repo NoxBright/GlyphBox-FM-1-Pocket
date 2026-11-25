@@ -123,6 +123,7 @@ struct Input::Impl {
     // or kPadPress for a gamepad button.
     static constexpr int kPadPress = -1;
     std::atomic<int> lastKey{SDL_SCANCODE_UNKNOWN};
+    std::atomic<bool> share{false}; // the gamepad's Share / Capture button (SDL's MISC1)
     ShortcutKey shortcut; // Return after Alt+Enter, until let go
 
     static bool SDLCALL onEvent(void* userdata, SDL_Event* e)
@@ -142,6 +143,9 @@ struct Input::Impl {
             }
         } else if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
             self->lastKey.store(kPadPress, std::memory_order_relaxed);
+            if (e->gbutton.button == SDL_GAMEPAD_BUTTON_MISC1) {
+                self->share.store(true, std::memory_order_relaxed);
+            }
             if (SDL_Gamepad* g = SDL_GetGamepadFromID(e->gbutton.which)) {
                 bit = gamepadButtonBit(g, static_cast<SDL_GamepadButton>(e->gbutton.button), self->config.faceLayout);
             }
@@ -275,6 +279,11 @@ std::string Input::takeKeyPress()
     }
     const char* name = SDL_GetScancodeName(static_cast<SDL_Scancode>(key));
     return name != nullptr ? std::string(name) : std::string();
+}
+
+bool Input::takeSharePress()
+{
+    return impl_->share.exchange(false, std::memory_order_relaxed);
 }
 
 std::vector<std::string> Input::gamepadNames() const

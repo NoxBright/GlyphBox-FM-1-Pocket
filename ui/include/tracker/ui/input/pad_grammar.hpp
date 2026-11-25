@@ -11,6 +11,7 @@
 //   SELECT + D-pad     NavScreen       (once per press)
 //   A press            Confirm         (not while B or SELECT is held)
 //   B + A, A + B       Cut             (either order)
+//   SELECT + B + A     Screenshot      (SELECT held, B and A together; decision 0058)
 //   SELECT + B         SelectionStart
 //   SELECT + A         Paste
 //   SELECT + L / R     Clone (dir Left = shallow, Right = deep), once per press
@@ -18,6 +19,7 @@
 //   B tap              Back            (on release, only if B was not part of a chord)
 //   START press        PlayStop
 //   SELECT + START     PlaySong (the whole song, from any screen)
+//   B + START          PlayRow  (live mode: queue the cursor's song row)
 //   L / R              PrevItem / NextItem (repeat)
 
 #include "tracker/common/pad.hpp"
@@ -48,6 +50,7 @@ enum class ActionType : std::uint8_t {
     Redo,
     PlaySong,
     PlayRow, // B + START: live mode, queue the cursor's song row on every track (M4.4)
+    Screenshot, // SELECT + B + A: capture the screen, then SAVE or COPY (decision 0058)
 };
 
 struct Action {

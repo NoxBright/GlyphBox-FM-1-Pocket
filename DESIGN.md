@@ -156,13 +156,14 @@ Physical sources (gamepad via SDL3 Gamepad API, keyboard, later MIDI controller)
 | B + L / R | Undo / redo (one user action per step; a held A + D‑pad run is one step) |
 | START | Play / stop what this screen shows: song from the cursor row, loop this chain, preview this phrase, audition instrument/table |
 | SELECT + START | Play the whole song, from any screen |
+| SELECT + B + A | Screenshot, then SAVE or COPY (decision 0058); also a pad's Share button and F12 |
 | L / R | Reserved modifiers (DEFAULT: L = previous item in pool, R = next item in pool). Must never be *required* for a core action, so an SNES/GB‑style pad still works fully |
 
 Exact rules (implemented in `ui/input/pad_grammar.*`, one test per rule):
 
 - **Modifier priority** for the D‑pad: SELECT > A > B > none. So SELECT+A+Right is screen navigation, A+B+Down is a value change.
 - **Repeat** for Move, ValueChange, PageJump and L/R: on the press, then after **15 frames** (250 ms), then every **3 frames** (50 ms). Screen navigation never repeats.
-- **A** sends Confirm on press (not while SELECT or B is held). **B** sends Back on *release*, and only if it was not part of a chord (B+A, B+D‑pad, SELECT+B) since it was pressed. **B+A and A+B** both mean Cut.
+- **A** sends Confirm on press (not while SELECT or B is held). **B** sends Back on *release*, and only if it was not part of a chord (B+A, B+D‑pad, SELECT+B) since it was pressed. **B+A and A+B** both mean Cut, except with SELECT held: then they are the screenshot chord (decision 0058).
 - **SELECT alone** does nothing; **START** sends PlayStop on press.
 
 Constraints:
