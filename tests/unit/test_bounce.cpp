@@ -18,6 +18,7 @@
 
 #include <doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <memory>
@@ -229,4 +230,56 @@ TEST_CASE("importing a WAV with markers slices the instrument at them")
     CHECK(sp.slices == 3);
     CHECK(pointToFrame(sp.start, 4000) <= 100);
     CHECK(pointToFrame(sp.start, 4000) >= 99);
+}
+
+TEST_CASE("BOUNCE of one note that starts late: START at it, no slices")
+{
+    TempDir dir;
+    Document doc;
+    SampleLibrary library;
+    app::ProjectSession session{doc, library, dir.path};
+    session.newProject();
+    REQUIRE(doc.edit(setTempo(doc.song(), 125)));
+    REQUIRE(doc.edit(setPhraseStep(doc.song(), 0, 4, note(48, 0))));
+    NoTransport transport;
+    ui::Telemetry telemetry;
+    ui::ScreenContext ctx{doc, transport, telemetry, &library, &session};
+    ui::PhraseFunctionsScreen screen;
+    screen.open(0, 0);
+    screen.handle({ui::ActionType::PageJump, ui::Direction::Down}, ctx); // BOUNCE
+    REQUIRE(screen.field() == ui::PhraseFunctionsScreen::Bounce);
+    screen.handle({ui::ActionType::Confirm, ui::Direction::Up}, ctx);
+    CHECK(screen.message() == "1 HIT TO INSTRUMENT 05");
+    const SampleParams sp = readSampleParams(doc.song().instruments[5]);
+    const SampleData* data = library.get(5);
+    REQUIRE(data != nullptr);
+    CHECK(sp.slices < 2);
+    const std::uint32_t start = pointToFrame(sp.start, data->frames);
+    CHECK(start <= 4 * kStep); // the four silent steps before the note are skipped
+    CHECK(4 * kStep - start <= data->frames / 0x10000u + 1);
+}
+
+TEST_CASE("bounce: how long it takes, a usual phrase and the longest one (reported, for the UI thread)")
+{
+    auto s = kitSong();
+    for (int step = 0; step < 16; step += 2) {
+        REQUIRE(apply(*s, setPhraseStep(*s, 0, step, note(48, step % 5))));
+    }
+    const SampleBank bank = kitSamplesFor(*s, kRate);
+    auto timed = [&](const Song& song) {
+        const auto t0 = std::chrono::steady_clock::now();
+        const BounceResult r = bouncePhrase(song, bank, kRate, 0, 0);
+        const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        return std::pair<double, double>{ms, static_cast<double>(r.stereo.size() / 2) / kRate};
+    };
+    const auto usual = timed(*s);
+    // The longest a phrase can last: 16 steps of 32 ticks at 20 BPM, a minute, and a note at its end.
+    REQUIRE(apply(*s, setTempo(*s, kMinTempo)));
+    for (int i = 0; i < 16; ++i) {
+        REQUIRE(apply(*s, setGrooveTicks(*s, 0, i, 32)));
+    }
+    const auto longest = timed(*s);
+    MESSAGE("bounce: usual " << usual.second << " s of audio in " << usual.first << " ms; longest " << longest.second
+                             << " s in " << longest.first << " ms");
+    CHECK(longest.second > 60.0);
 }

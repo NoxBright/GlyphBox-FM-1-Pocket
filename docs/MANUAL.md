@@ -210,7 +210,7 @@ Up to 16 step lengths in ticks (24 ticks = one beat; 6 = a sixteenth note).
 Browse folders and WAV files. **SELECT+Up** from a Sample instrument opens it, loading into that instrument; **SELECT+Down** goes back to it. Other instrument types have nothing above them (A on TYPE `NONE` makes a Sample instrument), and the mini‑map shows `F` above `I` only for a Sample.
 - A opens a folder or `../`, or **imports** the WAV under the cursor. B goes up one folder.
 - The import goes into the instrument's sample slot; L/R picks another instrument (and SELECT+Down then opens that one).
-- A WAV with **markers** (cue points, as BOUNCE writes and many audio editors do) is sliced at them: START at the first, a slice at each, SLICES their count (up to 64). An instrument that is already sliced keeps its slices.
+- A WAV with **markers** (cue points, as BOUNCE writes and many audio editors do) is sliced at them: START at the first, a slice at each, SLICES their count (up to 64). With one marker, START moves to it and there are no slices. An instrument that is already sliced keeps its slices.
 - An empty instrument becomes a Sample instrument named after the file. A PULSE, WAVE, NOISE or MIDI instrument becomes a Sample one as a TYPE change would: its own settings wait for a switch back, and it keeps its name.
 
 ### Phrase Functions (above Phrase)

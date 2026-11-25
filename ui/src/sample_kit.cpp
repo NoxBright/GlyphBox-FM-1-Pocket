@@ -24,7 +24,7 @@ int sliceAtMarkers(ScreenContext& ctx, int instrument, int slot)
         return 0;
     }
     const engine::SampleData* m = ctx.samples->get(slot);
-    if (m == nullptr || m->frames == 0 || m->cues.size() < 2) {
+    if (m == nullptr || m->frames == 0 || m->cues.empty()) {
         return 0;
     }
     const int n = std::min(static_cast<int>(m->cues.size()), engine::sample_param::kMaxSlices);
@@ -35,9 +35,12 @@ int sliceAtMarkers(ScreenContext& ctx, int instrument, int slot)
     engine::SampleParams sp = engine::readSampleParams(inst);
     sp.start = pointAtOrBefore(m->cues[0], m->frames);
     sp.end = 0xFFFF;
-    sp.slices = static_cast<std::uint8_t>(n);
+    sp.slices = static_cast<std::uint8_t>(n >= 2 ? n : 0);
     engine::writeSampleParams(inst, sp);
     ctx.doc.edit(setInstrument(ctx.doc.song(), instrument, inst));
+    if (n < 2) {
+        return n; // one marker: no slices, so no slice starts to move
+    }
     for (int k = 1; k < kSliceCount; ++k) {
         // 0000 means "even", so a marker on the very first point still counts as moved.
         const std::uint16_t at = k < n ? std::max<std::uint16_t>(1, pointAtOrBefore(m->cues[static_cast<std::size_t>(k)], m->frames))

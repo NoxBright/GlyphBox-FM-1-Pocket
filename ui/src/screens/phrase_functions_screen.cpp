@@ -116,8 +116,7 @@ void PhraseFunctionsScreen::bounce(ScreenContext& ctx)
     }
     const std::string name = "P" + std::string(hex2(static_cast<std::uint8_t>(phrase_)).view()) + " KIT";
     ctx.doc.edit(setInstrument(ctx.doc.song(), instrument, engine::makeSampleInstrument(static_cast<std::uint8_t>(slot), name)));
-    const int slices = sliceAtMarkers(ctx, instrument, slot);
-    const int hits = slices > 0 ? slices : 1;
+    const int hits = std::max(1, sliceAtMarkers(ctx, instrument, slot));
     message_ = std::to_string(hits) + (hits == 1 ? " HIT" : " HITS") + " TO INSTRUMENT " +
                std::string(hex2(static_cast<std::uint8_t>(instrument)).view());
     messageOk_ = true;

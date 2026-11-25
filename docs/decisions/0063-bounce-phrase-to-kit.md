@@ -26,7 +26,12 @@ for a built-in way, they put it on Phrase Functions: bounce a phrase to a kit.
   count and each slice moved onto its hit (at or one point before it, never after). One undo step.
 - **Markers on import:** the importer reads cue points. Importing a WAV with two or more into an
   instrument that is not already sliced slices it at them (up to 64), so a bounced kit (or a file marked
-  in another editor) arrives sliced in any project.
+  in another editor) arrives sliced in any project. With one marker, START moves to it and SLICES stays
+  off, so a one-note bounce whose note starts late loses its leading silence.
+- **On the UI thread:** the bounce renders synchronously. Measured in Release (2026-11-25): a usual
+  phrase, about 2 s of audio, in 13 ms; the longest a phrase can last (16 steps of 32 ticks at 20 BPM,
+  64 s with its tail) in about 260 ms, a visible pause but a rare one. A heavy rack or long reverb tail
+  adds to both; if it ever matters, the render can move to a worker like the export's.
 
 ## Consequences
 

@@ -15,6 +15,27 @@ constexpr std::uint64_t kMaxFrames = 1u << 28; // about 93 minutes at 48 kHz: a 
 constexpr unsigned kMaxChannels = 64;          // more is not a sound file anyone records (and only 2 are kept)
 constexpr drwav_uint64 kChunkFrames = 4096;
 
+// The sample, still writable: decodeWav() adds the file's markers before sharing it as const.
+std::shared_ptr<SampleData> buildSample(std::vector<float> interleaved, int channels, int sampleRate, std::string_view name)
+{
+    auto s = std::make_shared<SampleData>();
+    s->channels = std::clamp(channels, 1, 2);
+    s->sampleRate = sampleRate > 0 ? sampleRate : 48000;
+    s->frames = static_cast<std::uint32_t>(interleaved.size() / static_cast<std::size_t>(s->channels));
+    interleaved.resize(static_cast<std::size_t>(s->frames) * static_cast<std::size_t>(s->channels));
+    s->pcm = std::move(interleaved);
+    for (float& v : s->pcm) {
+        // A float WAV can hold NaN or infinity. Played, one would latch into every
+        // filter, delay and reverb after it; as the peak, it would break NORMALISE.
+        if (!std::isfinite(v)) {
+            v = 0.0f;
+        }
+        s->peak = std::max(s->peak, std::fabs(v));
+    }
+    s->name = std::string(name);
+    return s;
+}
+
 } // namespace
 
 DecodeResult decodeWav(std::span<const std::uint8_t> bytes, std::string_view name)
@@ -87,8 +108,8 @@ DecodeResult decodeWav(std::span<const std::uint8_t> bytes, std::string_view nam
     }
     std::sort(cues.begin(), cues.end());
     cues.erase(std::unique(cues.begin(), cues.end()), cues.end());
-    auto sample = makeSample(std::move(pcm), outChannels, static_cast<int>(rate), name);
-    std::const_pointer_cast<SampleData>(sample)->cues = std::move(cues);
+    auto sample = buildSample(std::move(pcm), outChannels, static_cast<int>(rate), name);
+    sample->cues = std::move(cues);
     result.sample = std::move(sample);
     return result;
 }
@@ -96,22 +117,7 @@ DecodeResult decodeWav(std::span<const std::uint8_t> bytes, std::string_view nam
 std::shared_ptr<const SampleData> makeSample(std::vector<float> interleaved, int channels, int sampleRate,
                                              std::string_view name)
 {
-    auto s = std::make_shared<SampleData>();
-    s->channels = std::clamp(channels, 1, 2);
-    s->sampleRate = sampleRate > 0 ? sampleRate : 48000;
-    s->frames = static_cast<std::uint32_t>(interleaved.size() / static_cast<std::size_t>(s->channels));
-    interleaved.resize(static_cast<std::size_t>(s->frames) * static_cast<std::size_t>(s->channels));
-    s->pcm = std::move(interleaved);
-    for (float& v : s->pcm) {
-        // A float WAV can hold NaN or infinity. Played, one would latch into every
-        // filter, delay and reverb after it; as the peak, it would break NORMALISE.
-        if (!std::isfinite(v)) {
-            v = 0.0f;
-        }
-        s->peak = std::max(s->peak, std::fabs(v));
-    }
-    s->name = std::string(name);
-    return s;
+    return buildSample(std::move(interleaved), channels, sampleRate, name);
 }
 
 } // namespace tracker::engine

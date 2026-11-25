@@ -180,8 +180,10 @@ void FileScreen::handle(const Action& a, ScreenContext& ctx)
         // A file with markers (cue points) is sliced at them, unless the instrument was already sliced (decision 0063).
         if (r.ok && unsliced) {
             const int slices = sliceAtMarkers(ctx, instrument_, slot);
-            if (slices > 0) {
+            if (slices >= 2) {
                 message_ = "IMPORTED, " + std::to_string(slices) + " SLICES AT ITS MARKERS";
+            } else if (slices == 1) {
+                message_ = "IMPORTED, START AT ITS MARKER";
             }
         }
         break;
