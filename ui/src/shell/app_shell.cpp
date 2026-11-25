@@ -121,8 +121,8 @@ void AppShell::navigateRight(const ScreenContext& ctx) noexcept
     setScreen(std::min(current_ + 1, ScreenCount - 1)); // the main row ends at Table: never step into Project
 }
 
-// SELECT+Down from Instrument: the Sample screen for a Sample instrument, else
-// the Wave screen (on the drawn wave the instrument plays, if it plays one).
+// SELECT+Down from Instrument: the Sample screen for a Sample instrument, the Wave
+// screen (its own page) for a WAVE instrument, nothing for other types.
 bool AppShell::instrumentIsSample(const ScreenContext& ctx) const noexcept
 {
     return ctx.doc.song().instruments[static_cast<std::size_t>(instrument_->instrument())].type == engine::model::InstrumentType::Sample;
@@ -137,10 +137,11 @@ void AppShell::openInstrumentEditor(const ScreenContext& ctx)
         setScreen(SampleEdit);
         return;
     }
-    const engine::ChipParams p = engine::readChipParams(inst);
-    const bool drawn = inst.type == engine::model::InstrumentType::Wave && engine::isDrawnWave(p.shape);
-    wave_->open(drawn ? p.shape - engine::kWaveDrawnFirst : -1, id, instrument_->currentTrack());
-    setScreen(WaveEdit);
+    if (inst.type == engine::model::InstrumentType::Wave) {
+        wave_->open(id, instrument_->currentTrack()); // the WAVE instrument's own page (decision 0055)
+        setScreen(WaveEdit);
+    }
+    // Other types have nothing below them.
 }
 
 void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ctx)
@@ -281,10 +282,10 @@ void AppShell::draw(Framebuffer& fb, const ScreenContext& ctx) const
     panels.map = MiniMap{kMainRow, column, kAbove[column], kBelow[column], (current_ == Project || current_ == File || current_ == Settings) ? -1 : below ? 1 : 0};
     if (column == Instrument) {
         // S or W: the editor SELECT+Down opens for this instrument.
-        const bool sample = current_ == SampleEdit ||
-                            (current_ != WaveEdit && ctx.doc.song().instruments[static_cast<std::size_t>(instrument_->instrument())].type ==
-                                                         engine::model::InstrumentType::Sample);
-        panels.map.below = sample ? 'S' : 'W';
+        const auto type = ctx.doc.song().instruments[static_cast<std::size_t>(instrument_->instrument())].type;
+        const bool sample = current_ == SampleEdit || (current_ != WaveEdit && type == engine::model::InstrumentType::Sample);
+        const bool wave = current_ == WaveEdit || (current_ != SampleEdit && type == engine::model::InstrumentType::Wave);
+        panels.map.below = sample ? 'S' : wave ? 'W' : 0; // a Sample's or a WAVE's own page; nothing for other types
         if (sample || current_ == File) {
             panels.map.above = 'F'; // the File screen, above a Sample instrument
         }

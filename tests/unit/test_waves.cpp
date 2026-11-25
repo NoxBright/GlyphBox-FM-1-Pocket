@@ -403,25 +403,45 @@ struct ScreenRig {
 
 } // namespace
 
-TEST_CASE("wave screen: below a non-sample instrument; tools, frames, tween and points edit the wave")
+TEST_CASE("wave screen: the WAVE instrument's own page; nothing below other types (decision 0055)")
 {
     using ui::ActionType;
     using ui::Direction;
     using W = ui::WaveScreen;
     ScreenRig r;
+    // Instrument 05: a WAVE playing the basic SINE. Instrument 06: NONE.
+    for (const EditOp& op : setInstrument(r.doc.song(), 5, makeChipInstrument(InstrumentType::Wave, "SINEY"))) {
+        REQUIRE(r.doc.edit(op));
+    }
+    auto shape = [&] { return readChipParams(r.doc.song().instruments[5]).shape; };
+    REQUIRE(shape() == 0); // SINE
     r.shell.setScreen(ui::AppShell::Instrument);
-    r.act(ActionType::NextItem, Direction::Up, 5); // instrument 05: NONE
+    r.act(ActionType::NextItem, Direction::Up, 6); // 06: NONE
+    r.act(ActionType::NavScreen, Direction::Down);
+    CHECK(r.shell.screen() == ui::AppShell::Instrument); // nothing below a NONE
+    r.act(ActionType::PrevItem); // 05
     r.act(ActionType::NavScreen, Direction::Down);
     REQUIRE(r.shell.screen() == ui::AppShell::WaveEdit);
     W& w = r.shell.waveScreen();
+    CHECK(w.instrument() == 5);
     CHECK(w.field() == W::Graph);
 
+    // The first edit of a basic shape copies it into a free drawn wave (0) and switches the
+    // instrument to it, in one undo step.
+    const std::size_t steps = r.doc.undoSteps();
     r.act(ActionType::Move, Direction::Up); // TOOL: SINE
     REQUIRE(w.field() == W::Tool);
     r.act(ActionType::Confirm);
     const auto& wave = r.doc.song().waves[0];
+    CHECK(shape() == kWaveDrawnFirst + 0);
     CHECK(wave.frames[0][16] == 127); // a quarter cycle in: the top
     CHECK(wave.frames[0][48] == -127);
+    CHECK(r.doc.undoSteps() == steps + 1);
+    r.act(ActionType::Undo);
+    CHECK(shape() == 0); // back on the basic SINE ...
+    CHECK(wave.frames[0][16] == 0); // ... and drawn wave 0 blank again
+    r.act(ActionType::Redo);
+    CHECK(shape() == kWaveDrawnFirst + 0);
 
     // Four frames; the last one inverted; tween fills the middle.
     r.act(ActionType::Move, Direction::Up);
@@ -435,13 +455,10 @@ TEST_CASE("wave screen: below a non-sample instrument; tools, frames, tween and 
     r.act(ActionType::Move, Direction::Left); // TOOL
     r.act(ActionType::ValueChange, Direction::Right, 15); // clamps at the last tool: COPY PREV
     CHECK(w.tool() == W::kToolCount - 1);
-    r.act(ActionType::ValueChange, Direction::Left, 4); // INVERT
-    REQUIRE(W::kToolNames[static_cast<std::size_t>(w.tool())] == "INVERT");
-    r.act(ActionType::Confirm); // inverts the empty frame 3: still flat
-    r.act(ActionType::ValueChange, Direction::Right, 4); // COPY PREV: frame 2 is flat too
     r.act(ActionType::ValueChange, Direction::Left, 14); // SINE
     r.act(ActionType::Confirm);
     r.act(ActionType::ValueChange, Direction::Right, 10); // INVERT
+    REQUIRE(W::kToolNames[static_cast<std::size_t>(w.tool())] == "INVERT");
     r.act(ActionType::Confirm);
     CHECK(wave.frames[3][16] == -127);
     r.act(ActionType::Move, Direction::Right); // TWEEN
@@ -461,10 +478,54 @@ TEST_CASE("wave screen: below a non-sample instrument; tools, frames, tween and 
     r.act(ActionType::Undo);
     CHECK(wave.frames[3][16] == -127);
 
+    // WAVE is what the instrument plays: one list, basic shapes then DRAWN 0-F.
+    r.act(ActionType::PageJump, Direction::Up); // B+Up: to the WAVE row
+    REQUIRE(w.field() == W::Wave);
+    r.act(ActionType::ValueChange, Direction::Right);
+    CHECK(shape() == kWaveDrawnFirst + 1); // DRAWN 1
+    r.act(ActionType::ValueChange, Direction::Left, 3);
+    CHECK(shape() == 6); // ORGAN, a basic shape
+
+    // START plays this instrument, so what is heard is what is shown.
     r.act(ActionType::PlayStop);
     CHECK(r.transport.previews == 1);
     r.act(ActionType::NavScreen, Direction::Up);
     CHECK(r.shell.screen() == ui::AppShell::Instrument);
+}
+
+TEST_CASE("wave screen: a drawn wave in use, or with a drawing, is never taken for a copy")
+{
+    using ui::ActionType;
+    using ui::Direction;
+    ScreenRig r;
+    // Drawn wave 0 has a drawing no instrument plays; wave 1 is played by instrument 07.
+    REQUIRE(r.doc.edit(setWavePoint(r.doc.song(), 0, 0, 5, 40)));
+    Instrument other = makeChipInstrument(InstrumentType::Wave, "OTHER");
+    other.params[static_cast<std::size_t>(chipParamOffset(InstrumentType::Wave, 1))] = static_cast<std::uint8_t>(kWaveDrawnFirst + 1);
+    for (const EditOp& op : setInstrument(r.doc.song(), 7, other)) {
+        REQUIRE(r.doc.edit(op));
+    }
+    for (const EditOp& op : setInstrument(r.doc.song(), 5, makeChipInstrument(InstrumentType::Wave, "BASIC"))) {
+        REQUIRE(r.doc.edit(op));
+    }
+    r.shell.setScreen(ui::AppShell::Instrument);
+    r.act(ActionType::NextItem, Direction::Up, 5);
+    r.act(ActionType::NavScreen, Direction::Down);
+    REQUIRE(r.shell.screen() == ui::AppShell::WaveEdit);
+    r.act(ActionType::ValueChange, Direction::Up); // a point of the basic SINE: copies it first
+    CHECK(readChipParams(r.doc.song().instruments[5]).shape == kWaveDrawnFirst + 2); // the first free one
+    CHECK(r.doc.song().waves[0].frames[0][5] == 40); // the drawing kept
+
+    // With every drawn wave taken, an edit of a basic shape says so and changes nothing.
+    for (int wv = 3; wv < kWaveCount; ++wv) {
+        REQUIRE(r.doc.edit(setWavePoint(r.doc.song(), wv, 0, 0, 1)));
+    }
+    REQUIRE(r.doc.edit(setInstrumentParam(r.doc.song(), 5, chipParamOffset(InstrumentType::Wave, 1), 1))); // TRIANGLE
+    const auto before = r.doc.song().waves;
+    r.act(ActionType::ValueChange, Direction::Up);
+    CHECK(r.shell.waveScreen().message() == "NO FREE DRAWN WAVE: CLEAR ONE");
+    CHECK(readChipParams(r.doc.song().instruments[5]).shape == 1);
+    CHECK(r.doc.song().waves == before);
 }
 
 TEST_CASE("wave screen opens on the drawn wave the instrument plays")
@@ -479,7 +540,8 @@ TEST_CASE("wave screen opens on the drawn wave the instrument plays")
     r.act(ui::ActionType::NextItem, ui::Direction::Up, 6);
     r.act(ui::ActionType::NavScreen, ui::Direction::Down);
     REQUIRE(r.shell.screen() == ui::AppShell::WaveEdit);
-    CHECK(r.shell.waveScreen().wave() == 0xA);
+    r.act(ui::ActionType::ValueChange, ui::Direction::Up); // point 0 +16: on drawn wave A
+    CHECK(r.doc.song().waves[0xA].frames[0][0] == 16);
 }
 
 TEST_CASE("sample screen: below a sample instrument; points step by the zoom; toggles, slices and resets")

@@ -134,7 +134,7 @@ App settings, not the project's: they are kept in `settings.txt` in the app's fo
 - **TABLE (every type, right column):** a table that every note of this instrument starts, so a sound-designed drum or lead doesn't need a `0Z` on each note. `--` is none. A `0Z` on the note starts its own table instead, and `0Z` with a number that is not a table (`80`–`FF`) plays that note without one. **SELECT+Right** opens the table.
 - **START** plays the instrument: a sample at its root note, a chip or CEPH at C‑4.
 - Chip types draw two cycles of their wave; CEPH draws a sketch of its model's wave.
-- **SELECT+Down** opens the Sample screen for a Sample instrument, or the Wave screen for any other. The mini‑map shows `S` or `W` under `I`.
+- **SELECT+Down** opens the instrument's own page: the Sample screen for a Sample, the Wave screen for a WAVE. Other types have nothing below. The mini‑map shows `S` or `W` under `I`, and `F` above a Sample (its File screen).
 
 ### Sample (below Instrument, for Sample instruments)
 A close‑up of the instrument's sample. The waveform zooms in around the point you are editing; green marks the start, red the end, amber dots the loop start, and dotted lines the slices. The bar under it shows which part of the sample is in view.
@@ -145,13 +145,16 @@ A close‑up of the instrument's sample. The waveform zooms in around the point 
 - **ZOOM:** 1X to 256X.
 - Nothing here changes the sample file; every setting can be undone. B+A resets a setting, L/R steps to another instrument, and START plays the instrument at its root note.
 
-### Wave (below Instrument, for other instruments)
-Draws the 16 waves a Wave instrument can play as DRAWN 0–F. A wave has up to 16 frames of 64 points; MORPH on the instrument blends through them.
-- **WAVE** picks the wave to edit, **FRAME** the frame, **FRAMES** how many frames it has (1–16).
+### Wave (below a WAVE instrument)
+The WAVE instrument's own page: what it plays, and drawing your own. The title names the instrument.
+- **WAVE** is what the instrument plays, from one list: the 8 basic shapes (SINE … HOLLOW), then **DRAWN 0–F**, the song's 16 drawn waves. A+Left/Right here changes the instrument, exactly like WAVE on the Instrument screen.
+- **A basic shape** shows on the graph. The first time you change it (a tool, a point, FRAMES), it is copied into a free drawn wave (one no instrument plays and nothing is drawn in) and the instrument switches to that DRAWN number, all as one undo step. The basic shapes themselves never change.
+- **Drawn waves are shared:** every WAVE instrument on the same DRAWN number plays it, so an edit changes all of them; the title shows `+N MORE` when others play it.
+- A drawn wave has up to 16 frames of 64 points; MORPH on the instrument blends through them. **FRAME** is the frame being edited, **FRAMES** how many there are (1–16).
 - **TOOL** chooses a tool; A applies it to the frame: SINE, TRIANGLE, SAW, SQUARE, PULSE 25, PULSE 12, ORGAN, HOLLOW, FLAT, NOISE, INVERT, MIRROR (back to front), SMOOTH, DOUBLE (two cycles: an octave up) or COPY PREV (the previous frame).
 - **TWEEN:** A fills every frame between the first and the last with a smooth blend from one to the other.
 - **The graph:** Left/Right move along the 64 points (B+Left/Right jump 8); A+Left/Right changes a point by 1, A+Up/Down by 16; B+A sets it to 0.
-- **L/R** go to the previous or next frame. START plays the instrument you came from. Changes are heard at once, even on a note that is already playing.
+- **L/R** go to the previous or next frame. START plays the instrument, so you hear what is on screen. Changes are heard at once, even on a note that is already playing.
 
 ### Table
 16 rows, played **one per tick** while a table runs: `VL TSP FX CMD`.

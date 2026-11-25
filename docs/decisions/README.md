@@ -58,3 +58,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0052](0052-ceph-macro-synth.md) | CEPH, a multi-model macro synth instrument | accepted |
 | [0053](0053-crush-f-two-levels.md) | CRUSH F is two levels, for chip and CEPH instruments | accepted |
 | [0054](0054-file-above-sample-instrument.md) | The File screen sits above a Sample instrument | accepted |
+| [0055](0055-wave-screen-is-the-wave-instruments-page.md) | The Wave screen is the WAVE instrument's own page | accepted |
