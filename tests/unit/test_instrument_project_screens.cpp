@@ -291,12 +291,15 @@ TEST_CASE("the instrument screen draws the waveform and its markers")
 
 // --- Project ----------------------------------------------------------------------------
 
-TEST_CASE("project: SELECT+Up from Chain, tempo and transpose, SELECT+Down back")
+TEST_CASE("project: SELECT+Up from Song, tempo and transpose, SELECT+Down back (decision 0059)")
 {
     Rig r(AppShell::Chain);
+    r.act(ActionType::NavScreen, Direction::Up); // nothing above Chain any more
+    CHECK(r.shell.screen() == AppShell::Chain);
+    r.shell.setScreen(AppShell::Song);
     r.act(ActionType::NavScreen, Direction::Up);
     CHECK(r.shell.screen() == AppShell::Project);
-    r.act(ActionType::NavScreen, Direction::Left); // no side neighbours: stays
+    r.act(ActionType::NavScreen, Direction::Left); // the top row starts here: stays
     CHECK(r.shell.screen() == AppShell::Project);
 
     r.value(Direction::Up);
@@ -313,7 +316,7 @@ TEST_CASE("project: SELECT+Up from Chain, tempo and transpose, SELECT+Down back"
     CHECK(r.doc.song().project.transpose == -12);
 
     r.act(ActionType::NavScreen, Direction::Down);
-    CHECK(r.shell.screen() == AppShell::Chain);
+    CHECK(r.shell.screen() == AppShell::Song);
 }
 
 TEST_CASE("the mini-map lights the Project letter above the main row")

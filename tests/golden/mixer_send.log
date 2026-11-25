@@ -1,10 +1,10 @@
 # tracker input log v1
-# Phrase -> Rack -> Mixer (SELECT+Down twice), right 2 and down 2 to track 3 SEND A, A+Up x4 (40).
+# Phrase -> Chain -> Song -> Mixer (SELECT+Left twice, SELECT+Down; decision 0059), right 2 and down 2 to track 3 SEND A, A+Up x4 (40).
 0 0000
 4 0040
-6 0042
+6 0044
 8 0040
-10 0000
+10 0044
 12 0040
 14 0042
 16 0040

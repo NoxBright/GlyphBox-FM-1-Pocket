@@ -513,7 +513,9 @@ TEST_CASE("side panels: tempo, tracks and play mode on the left, the pad, last a
     t.audio.live = true;
     t.mode = engine::PlayMode::Song;
     PanelState st;
-    st.map = MiniMap{"SCPIT", 2, 0, 0, 0};
+    for (int c = 0; c < MiniMap::kCols; ++c) {
+        st.map.cells[1][static_cast<std::size_t>(c)] = {"SCPIT"[c], c == 2 ? Colour::Title : Colour::Label};
+    }
     st.lastAction = "MOVE";
     const Framebuffer fb = sidePanels(t, st);
     const int L0 = kLeftPanel.x, L1 = kLeftPanel.right(), R0 = kRightPanel.x, R1 = kRightPanel.right();

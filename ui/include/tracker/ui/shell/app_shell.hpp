@@ -22,6 +22,7 @@
 #include "tracker/ui/screens/table_screen.hpp"
 #include "tracker/ui/screens/wave_screen.hpp"
 #include "tracker/ui/shell/screen.hpp"
+#include "tracker/ui/widgets.hpp"
 
 #include <array>
 #include <cstddef>
@@ -33,10 +34,11 @@ namespace tracker::ui {
 
 class AppShell {
 public:
-    // Main row of the screen map, then the screens above/below it.
-    // Project and Groove sit above and below Chain, File above Phrase, Rack and
-    // Mixer below Phrase; below Instrument the Sample or Wave screen (by the instrument's type);
-    // Settings above Song (M4.6), History below it (M5.D7).
+    // Main row of the screen map, then the screens off it (decision 0059):
+    //   top row, from Song only:  PROJECT - SETTINGS - HISTORY (Up from Song, then Right)
+    //   below Song MIXER, below Chain GROOVE, below Phrase RACK, below Instrument the
+    //   Sample or Wave screen (by the instrument's type), above a Sample instrument FILE.
+    // Off the main row you go back the way you came: Down from Project, Up from below.
     enum ScreenId : int {
         Song = 0, Chain, Phrase, Instrument, Table, ScreenCount,
         Project = ScreenCount, Groove, File, Rack, Mixer, SampleEdit, WaveEdit, Settings, History, LastScreen = History
@@ -72,6 +74,8 @@ public:
 
     int screen() const noexcept { return current_; }
     void setScreen(int id) noexcept;
+    // The mini-map for where you are: the path from the main row lit, the rest dim (decision 0059).
+    MiniMap miniMap(const ScreenContext& ctx) const;
 
     SongScreen& songScreen() noexcept { return *song_; }
     ChainScreen& chainScreen() noexcept { return *chain_; }
@@ -97,11 +101,11 @@ private:
     bool instrumentIsSample(const ScreenContext& ctx) const noexcept;
     int mapColumn() const noexcept
     {
-        return (current_ == Rack || current_ == Mixer)                           ? Phrase
+        return current_ == Rack                                                       ? Phrase
                : (current_ == File || current_ == SampleEdit || current_ == WaveEdit) ? Instrument
-               : current_ == Settings || current_ == History               ? Song
-               : offRow()                                                  ? Chain
-                                                                           : current_;
+               : current_ == Groove                                                   ? Chain
+               : offRow()                                                             ? Song // the top row and Mixer
+                                                                                      : current_;
     }
 
     SongScreen* song_ = nullptr;

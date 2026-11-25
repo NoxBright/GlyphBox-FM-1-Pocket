@@ -208,8 +208,8 @@ TEST_CASE("project screen: while the grid is open the D-pad moves in it, and lea
     CHECK(p.field() == ProjectScreen::Name);
     CHECK(p.names().text() == "A");
 
-    r.act(ActionType::NavScreen, Direction::Down); // to Chain: the name is not kept
-    CHECK(r.shell.screen() == AppShell::Chain);
+    r.act(ActionType::NavScreen, Direction::Down); // to Song: the name is not kept
+    CHECK(r.shell.screen() == AppShell::Song);
     r.act(ActionType::NavScreen, Direction::Up);
     CHECK_FALSE(p.names().isOpen());
     CHECK(projectName(r).empty());

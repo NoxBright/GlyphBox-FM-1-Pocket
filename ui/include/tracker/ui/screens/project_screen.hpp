@@ -1,7 +1,7 @@
 #pragma once
 
-// The Project screen (DESIGN.md §3.3), above the Chain screen: SELECT+Up from
-// Chain, SELECT+Down back.
+// The Project screen (DESIGN.md §3.3), above the Song screen, the top row's first
+// (decision 0059): SELECT+Up from Song, SELECT+Down back.
 //   TEMPO      20-999 BPM   A + Left/Right: 1, A + Up/Down: 10
 //   TRANSPOSE  semitones, every track   A + Left/Right: 1, A + Up/Down: an octave
 //   NAME       the project's name: A opens the letter grid (decision 0050), B + A clears it

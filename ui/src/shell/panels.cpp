@@ -127,8 +127,7 @@ void drawRightPanel(Framebuffer& fb, const PanelState& st)
     }
 
     // Rows 22-24: the mini-map (above, main row, below), centred on whole cells.
-    const int mapCols = static_cast<int>(st.map.mainRow.size());
-    drawMiniMap(fb, gridX(c + (kPanelCols - mapCols) / 2), gridY(22), st.map);
+    drawMiniMap(fb, gridX(c + (kPanelCols - MiniMap::kCols) / 2), gridY(22), st.map);
 }
 
 } // namespace

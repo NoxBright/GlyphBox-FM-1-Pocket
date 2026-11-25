@@ -274,11 +274,14 @@ struct ScreenRig {
 
 } // namespace
 
-TEST_CASE("mixer screen: below Rack; edits strips, busses and master; resets to defaults")
+TEST_CASE("mixer screen: below Song; edits strips, busses and master; resets to defaults")
 {
     ScreenRig r;
     r.shell.setScreen(ui::AppShell::Phrase);
     r.act(ui::ActionType::NavScreen, ui::Direction::Down);
+    r.act(ui::ActionType::NavScreen, ui::Direction::Down); // nothing below Rack any more (decision 0059)
+    REQUIRE(r.shell.screen() == ui::AppShell::Rack);
+    r.shell.setScreen(ui::AppShell::Song);
     r.act(ui::ActionType::NavScreen, ui::Direction::Down);
     REQUIRE(r.shell.screen() == ui::AppShell::Mixer);
     ui::MixerScreen& m = r.shell.mixerScreen();
@@ -307,5 +310,5 @@ TEST_CASE("mixer screen: below Rack; edits strips, busses and master; resets to 
     r.act(ui::ActionType::PlayStop);
     CHECK(r.transport.songs == 1);
     r.act(ui::ActionType::NavScreen, ui::Direction::Up);
-    CHECK(r.shell.screen() == ui::AppShell::Rack);
+    CHECK(r.shell.screen() == ui::AppShell::Song);
 }

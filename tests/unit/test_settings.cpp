@@ -358,7 +358,7 @@ TEST_CASE("settings screen: devices wait for A; moving away forgets; reaching th
     CHECK(r.screen.drafting() == -1);
 }
 
-TEST_CASE("settings screen: SELECT + Up from Song opens it, SELECT + Down goes back")
+TEST_CASE("settings screen: Song, Up to Project, Right to Settings; back the same way (decision 0059)")
 {
     engine::Document doc;
     FakeHost host;
@@ -367,13 +367,20 @@ TEST_CASE("settings screen: SELECT + Up from Song opens it, SELECT + Down goes b
     ScreenContext ctx{doc, transport, telemetry, nullptr, nullptr, &host};
     AppShell shell;
     shell.setScreen(AppShell::Song);
-    ActionList up;
-    up.push({ActionType::NavScreen, Direction::Up});
-    shell.update(up, 0, ctx);
+    auto nav = [&](Direction d) {
+        ActionList l;
+        l.push({ActionType::NavScreen, d});
+        shell.update(l, 0, ctx);
+    };
+    nav(Direction::Up); // Project, the top row's first screen (decision 0059)
+    CHECK(shell.screen() == AppShell::Project);
+    nav(Direction::Right);
     CHECK(shell.screen() == AppShell::Settings);
-    ActionList down;
-    down.push({ActionType::NavScreen, Direction::Down});
-    shell.update(down, 0, ctx);
+    nav(Direction::Down); // no short cut down: back the way you came
+    CHECK(shell.screen() == AppShell::Settings);
+    nav(Direction::Left);
+    CHECK(shell.screen() == AppShell::Project);
+    nav(Direction::Down);
     CHECK(shell.screen() == AppShell::Song);
 }
 
@@ -527,9 +534,11 @@ TEST_CASE("settings screen: arriving on OUTPUT lists the devices; its decode lin
     ScreenContext ctx{doc, transport, telemetry, nullptr, nullptr, &host};
     AppShell shell;
     shell.setScreen(AppShell::Song);
-    ActionList up;
-    up.push({ActionType::NavScreen, Direction::Up});
-    shell.update(up, 0, ctx);
+    for (Direction d : {Direction::Up, Direction::Right}) { // Project, then Settings
+        ActionList l;
+        l.push({ActionType::NavScreen, d});
+        shell.update(l, 0, ctx);
+    }
     REQUIRE(shell.screen() == AppShell::Settings);
     REQUIRE(shell.settingsScreen().field() == SettingsScreen::Output);
     shell.update({}, 0, ctx); // the first frame on the screen

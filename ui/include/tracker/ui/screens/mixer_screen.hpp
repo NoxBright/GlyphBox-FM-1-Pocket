@@ -1,7 +1,7 @@
 #pragma once
 
-// The Mixer screen (DESIGN.md §3.3, decision 0030), below the Rack screen:
-// SELECT+Down from Rack, SELECT+Up back.
+// The Mixer screen (DESIGN.md §3.3, decision 0030), below the Song screen:
+// SELECT+Down from Song, SELECT+Up back (decision 0059).
 //   top:    every track's VOLUME, PAN, SEND A, SEND B and WIDTH (its channel
 //           strip) with a level meter
 //   bottom: send A (delay), send B (reverb) and the master (EQ, limiter, volume)

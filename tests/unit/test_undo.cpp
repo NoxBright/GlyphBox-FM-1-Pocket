@@ -233,7 +233,7 @@ TEST_CASE("the HUD names what an undo or redo changed (M5.C3)")
     r.shell.draw(r.fb, r.ctx);
 }
 
-TEST_CASE("the History screen lists undo and redo steps, below Song (M5.D7)")
+TEST_CASE("the History screen lists undo and redo steps, at the end of the top row (M5.D7, decision 0059)")
 {
     ShellRig r;
     r.act(ActionType::Confirm); // a note on phrase 00
@@ -248,12 +248,20 @@ TEST_CASE("the History screen lists undo and redo steps, below Song (M5.D7)")
     CHECK(editTargetText(r.doc.redoStep(0).target) == "PROJ");
 
     r.shell.setScreen(AppShell::Song);
+    r.act(ActionType::NavScreen, Direction::Up);    // Project
+    r.act(ActionType::NavScreen, Direction::Right); // Settings
+    r.act(ActionType::NavScreen, Direction::Right); // History, the top row's last (decision 0059)
+    CHECK(r.shell.screen() == AppShell::History);
+    r.act(ActionType::NavScreen, Direction::Right); // the end of the row
+    r.act(ActionType::NavScreen, Direction::Up);
     r.act(ActionType::NavScreen, Direction::Down);
     CHECK(r.shell.screen() == AppShell::History);
     r.act(ActionType::Redo); // works here as everywhere
     CHECK(r.doc.redoSteps() == 0);
     r.shell.draw(r.fb, r.ctx);
-    r.act(ActionType::NavScreen, Direction::Up);
+    r.act(ActionType::NavScreen, Direction::Left);
+    r.act(ActionType::NavScreen, Direction::Left);
+    r.act(ActionType::NavScreen, Direction::Down);
     CHECK(r.shell.screen() == AppShell::Song);
 }
 

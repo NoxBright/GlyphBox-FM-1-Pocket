@@ -73,13 +73,14 @@ Some pads have no Share button that Windows can see: one that presents itself as
 ## 3. Screens
 
 ```
- SETTINGS   PROJECT              FILE (Sample)
+ PROJECT → SETTINGS → HISTORY          FILE (Sample)
    SONG  →  CHAIN  →  PHRASE  →  INSTRUMENT  →  TABLE
- HISTORY    GROOVE    RACK      SAMPLE / WAVE
-                      MIXER
+  MIXER     GROOVE    RACK        SAMPLE / WAVE
 ```
 
-**SELECT + Left/Right** moves along the middle row. Moving right *follows the cursor*: a song cell opens its chain, a chain step opens its phrase, and a phrase step opens its instrument. From the Instrument screen you reach the table the phrase step starts. **SELECT + Up/Down** reaches the screens above and below. The mini‑map at the bottom of the right panel shows where you are.
+**SELECT + Left/Right** moves along the middle row. Moving right *follows the cursor*: a song cell opens its chain, a chain step opens its phrase, and a phrase step opens its instrument. From the Instrument screen you reach the table the phrase step starts. **SELECT + Up/Down** reaches the screens above and below. The top row is reached from Song: **SELECT + Up** opens PROJECT, then **SELECT + Right** SETTINGS and HISTORY. Off the middle row you go back the way you came: SELECT + Left along the top row and SELECT + Down from PROJECT, SELECT + Up from a screen below.
+
+The mini‑map at the bottom of the right panel shows where you are. On the middle row it shows every main screen, the current one lit, with the screens above and below it. Off it, it shows the way back: the middle‑row screen you started from in grey, the screens you passed through in colour, the screen you are on in white, and what you cannot reach from there dimmed.
 
 Every screen has a **decode line** at the bottom that explains the field under the cursor in words.
 
@@ -98,8 +99,8 @@ Every screen has a **decode line** at the bottom that explains the field under t
 - The ▶ marks what each track plays. A ▶ in the FX‑value colour marks the row queued next. A ▶ in the warning colour means the track stops at the end of its chain. **NEXT** under the grid says what the cursor's track does next: ROW `xx`, STOP, LOOP or `--` (idle).
 - Live play starts like any play (racks, effects and voices reset) and sends MIDI clock like the song. The mode is not saved with the project.
 
-### Settings (above Song)
-App settings, not the project's: they are kept in `settings.txt` in the app's folder (see *Where your files live*) and take effect at once. The mini‑map shows a three‑bar menu mark above `S`.
+### Settings (top row, after Project)
+App settings, not the project's: they are kept in `settings.txt` in the app's folder (see *Where your files live*) and take effect at once. On the mini‑map it is the three‑bar menu mark in the top row.
 - **AUDIO:** OUTPUT is the sound device (SYSTEM DEFAULT, or one by name); BUFFER is 64–2048 frames (smaller reacts faster, larger is safer against dropouts). The line below says what the device really uses. Changing either restarts the audio, so it waits for **A**.
 - **MIDI:** OUT is the port the MIDI instruments' notes go to (and the clock, if CLOCK is ON); IN is the port whose clock the tracker follows; OFFSET sends MIDI up to 100 ms earlier or later than the audio, if other gear sounds ahead of or behind the tracker. Choosing a port waits for **A**.
 - **PAD:** FACE says which face button is A (BY LABEL, XBOX: bottom, NINTENDO: right). A new FACE shows in amber and waits for **A**, like OUTPUT, so the buttons never swap while you're holding one; STICK makes the left stick move like the D‑pad. KEYS shows whether the keyboard keeps its default keys. **A** on KEYS asks for the key of each button in turn (UP, DOWN, LEFT, RIGHT, A, B, SELECT, START, L, R): press one key for each; a key already given is refused; **Escape** or any pad button cancels and keeps the old keys. While it asks, nothing else reacts. `settings.txt` can also give a button several keys, separated by commas (`key.start = Return, Space`; the Comma key itself is written `,`). B+A puts every key back.
@@ -177,7 +178,7 @@ The WAVE instrument's own page: what it plays, and drawing your own. The title n
 - **RATE** (Up from row 0, on the title row) slows the table down: each row lasts `01`–`10` ticks. `01`, the default, is one row per tick. A row's volume, FX and command act once when the row starts; its transpose holds until the next row.
 - **START** plays one note of the current instrument with the table running.
 
-### Project (above Chain)
+### Project (above Song)
 - **TEMPO:** 20–999 BPM. **TRANSPOSE:** semitones, for every track.
 - **NAME:** the project's name, up to 16 characters. A opens the letter grid (see *Typing a name* below); B+A clears it. The name is saved with the project.
 - **SLOT 00–99** with **SAVE**, **LOAD** and **NEW**. Beside the slot number: `OPEN` (the slot you are working in), `SAVED` or `EMPTY`, then the name of the project saved there, so you can tell your slots apart without loading them. A second press of A is asked for when work would be lost: saving over another project, or loading or starting new with unsaved changes. `UNSAVED` shows in the title row.
@@ -208,7 +209,7 @@ One track's rack: the **channel strip** (slot 0: volume, pan, sends, width) and 
 - **Right column (parameters):** each parameter's value, what it means, and ▶ the live value when the FX column has changed it during playback. A±1 / ±16 edits it; B+A resets it to its default.
 - Left/Right moves between the columns, and L/R changes track. **START** previews the phrase you came from on this track.
 
-### Mixer (below Rack)
+### Mixer (below Song)
 Every track's **VOLUME, PAN, SEND A, SEND B** and **WIDTH**, with a level meter, and below them the **delay** (send A), the **reverb** (send B) and the **master**.
 - The D‑pad moves to the nearest value in that direction. A±1 / ±16 edits it; B+A resets it to its default.
 - **Sends** feed each track's sound, after its volume, into the shared delay and reverb. **RET** sets how loud they come back.
@@ -311,7 +312,7 @@ Clones use the first chain or phrase that is empty and not used anywhere.
 
 **B + L** undoes and **B + R** redoes. One button action is one step, so a paste or a clone undoes in one press. The right panel shows `UNDO` (or `REDO`) and, below it, what changed: `PHR 05` (a phrase), `CHN`, `ROW` (a song row), `INS`, `TBL`, `GRV`, `SMP`, `WAVE`, `RACK` and its track, `MIXER` or `PROJ`. It shows `NO UNDO` when there is nothing left to undo. Loading a project or starting a new one clears the history.
 
-The **History** screen (SELECT+Down from Song; the mini‑map shows `H` under `S`) lists the steps: above the `NOW` line the ones B+R would redo, below it the ones B+L would undo, the next one marked `U`. Each line says what the step changed and how many changes it holds. It only shows; B+L and B+R work there as everywhere.
+The **History** screen (the end of the top row: from Song SELECT+Up, then SELECT+Right twice; the mini‑map shows `H`) lists the steps: above the `NOW` line the ones B+R would redo, below it the ones B+L would undo, the next one marked `U`. Each line says what the step changed and how many changes it holds. It only shows; B+L and B+R work there as everywhere.
 
 ---
 

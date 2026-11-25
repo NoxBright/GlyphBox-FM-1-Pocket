@@ -1,11 +1,11 @@
 # tracker input log v1
-# From Phrase: SELECT+Left to Chain, SELECT+Up to Project, tempo +2 (130), down to SAVE, A twice
+# From Phrase: SELECT+Left twice to Song, SELECT+Up to Project (decision 0059), tempo +2 (130), down to SAVE, A twice
 # (the second press confirms if slot 00 already holds a project from an earlier run).
 0 0000
 4 0040
 6 0044
 8 0040
-10 0000
+10 0044
 12 0040
 14 0041
 16 0040

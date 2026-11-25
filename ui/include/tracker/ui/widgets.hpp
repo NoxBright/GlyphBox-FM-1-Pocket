@@ -4,6 +4,7 @@
 
 #include "tracker/ui/framebuffer.hpp"
 
+#include <array>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -43,15 +44,18 @@ void drawScope(Framebuffer& fb, int x, int midY, int width, int halfHeight, std:
                Colour c) noexcept;
 
 // --- Mini-map ----------------------------------------------------------------
-// The compact screen map: one row of letters for the main screens, with the
-// current one in Title colour, and the screens directly above/below the
-// current one as single letters in its column. 0 = nothing there.
+// The compact screen map (decision 0059): three rows of five cells, the screens above
+// the main row, the main row (SCPIT) and the screens below it. Each cell is one glyph
+// (0: nothing drawn) in a colour that says how it relates to where you are; the shell
+// decides both.
 struct MiniMap {
-    std::string_view mainRow;  // e.g. "SCPIT"
-    int current = 0;           // index into mainRow
-    char above = 0;
-    char below = 0;
-    int level = 0;             // -1: on the screen above, 0: main row, 1: below
+    struct Cell {
+        char glyph = 0;
+        Colour colour = Colour::Empty;
+    };
+    static constexpr int kRows = 3;
+    static constexpr int kCols = 5;
+    std::array<std::array<Cell, kCols>, kRows> cells{};
 };
 void drawMiniMap(Framebuffer& fb, int x, int y, const MiniMap& map) noexcept;
 

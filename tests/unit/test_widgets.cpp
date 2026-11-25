@@ -87,17 +87,29 @@ TEST_CASE("scope trace is continuous: every column has at least one pixel")
     }
 }
 
-TEST_CASE("mini-map highlights the current screen and shows its neighbours")
+TEST_CASE("mini-map draws each cell's glyph in its own colour, on 6x7 cells, and nothing for an empty cell")
 {
     Framebuffer fb;
     fb.clear(Colour::Void);
-    drawMiniMap(fb, 0, 0, MiniMap{"SCPIT", 2, 'F', 'R'});
-    CHECK(countColour(fb, Colour::Title) > 0);
-    CHECK(countColour(fb, Colour::Label) > 0);
-
-    // Nothing drawn above or below columns other than the current one.
-    for (int y = 0; y < 7; ++y) {
-        for (int x = 0; x < 12; ++x) {
+    MiniMap map;
+    map.cells[1][2] = {'P', Colour::Title};
+    map.cells[2][2] = {'R', Colour::Value};
+    drawMiniMap(fb, 0, 0, map);
+    auto colourIn = [&](int col, int row, Colour c) {
+        int n = 0;
+        for (int y = row * 7; y < row * 7 + 7; ++y) {
+            for (int x = col * 6; x < col * 6 + 6; ++x) {
+                n += fb.at(x, y) == c ? 1 : 0;
+            }
+        }
+        return n;
+    };
+    CHECK(colourIn(2, 1, Colour::Title) > 0);
+    CHECK(colourIn(2, 2, Colour::Value) > 0);
+    CHECK(countColour(fb, Colour::Title) == colourIn(2, 1, Colour::Title));
+    CHECK(countColour(fb, Colour::Value) == colourIn(2, 2, Colour::Value));
+    for (int y = 0; y < 7; ++y) { // the top row is empty
+        for (int x = 0; x < 30; ++x) {
             CHECK(fb.at(x, y) == Colour::Void);
         }
     }

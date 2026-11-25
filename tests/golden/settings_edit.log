@@ -1,10 +1,10 @@
 # tracker input log v1
-# Settings screen (M4.6): SELECT+Up from Song; down to BUFFER; A+Right asks for 512 frames (waits for A).
+# Settings screen (M4.6): SELECT+Up from Song to Project, SELECT+Right to Settings (decision 0059); down to BUFFER; A+Right asks for 512 frames (waits for A).
 0 0000
 4 0040
 6 0041
 8 0040
-10 0000
+10 0048
 12 0002
 14 0000
 16 0010

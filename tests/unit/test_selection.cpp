@@ -412,3 +412,61 @@ TEST_CASE("screenshot: the chord asks once, drops the selection it began, and th
     r.move(Direction::Down);       // and with the menu closed the screen moves again
     CHECK(r.shell.phraseScreen().row() == row + 1);
 }
+
+TEST_CASE("mini-map: off the main row it lights the path back and dims what is out of reach (decision 0059)")
+{
+    Rig r(AppShell::Song);
+    auto at = [&](int row, int col) { return r.shell.miniMap(r.ctx).cells[static_cast<std::size_t>(row)][static_cast<std::size_t>(col)]; };
+
+    // On Song: the main row reachable, Song lit, PROJECT above and MIXER below it.
+    CHECK(at(1, 0).glyph == 'S');
+    CHECK(at(1, 0).colour == Colour::Title);
+    CHECK(at(1, 3).colour == Colour::Label);
+    CHECK(at(0, 0).glyph == 'P');
+    CHECK(at(2, 0).glyph == 'M');
+    CHECK(at(0, 1).glyph == 0);
+
+    // On History: S where the path began (grey), PROJECT and SETTINGS passed through (colour),
+    // HISTORY here (white); the rest of the main row out of reach.
+    r.act(ActionType::NavScreen, Direction::Up);
+    r.act(ActionType::NavScreen, Direction::Right);
+    r.act(ActionType::NavScreen, Direction::Right);
+    REQUIRE(r.shell.screen() == AppShell::History);
+    CHECK(at(1, 0).colour == Colour::Text);
+    for (int c = 1; c < 5; ++c) {
+        CHECK(at(1, c).colour == Colour::Empty);
+    }
+    CHECK(at(0, 0).colour == Colour::Title);
+    CHECK(at(0, 1).colour == Colour::Title);
+    CHECK(at(0, 2).glyph == 'H');
+    CHECK(at(0, 2).colour == Colour::Value);
+    CHECK(at(2, 0).glyph == 0); // Mixer is not on the way
+
+    // On Project: the rest of the top row ahead, reachable.
+    r.act(ActionType::NavScreen, Direction::Left);
+    r.act(ActionType::NavScreen, Direction::Left);
+    REQUIRE(r.shell.screen() == AppShell::Project);
+    CHECK(at(0, 0).colour == Colour::Value);
+    CHECK(at(0, 1).colour == Colour::Label);
+    CHECK(at(0, 2).colour == Colour::Label);
+
+    // Below: Phrase -> Rack lights P (grey) and R (white), nothing else.
+    r.shell.setScreen(AppShell::Phrase);
+    r.act(ActionType::NavScreen, Direction::Down);
+    REQUIRE(r.shell.screen() == AppShell::Rack);
+    CHECK(at(1, 2).colour == Colour::Text);
+    CHECK(at(1, 0).colour == Colour::Empty);
+    CHECK(at(2, 2).glyph == 'R');
+    CHECK(at(2, 2).colour == Colour::Value);
+    CHECK(at(0, 0).glyph == 0);
+    // And Song -> Mixer.
+    r.act(ActionType::NavScreen, Direction::Up);
+    r.shell.setScreen(AppShell::Song);
+    r.act(ActionType::NavScreen, Direction::Down);
+    REQUIRE(r.shell.screen() == AppShell::Mixer);
+    CHECK(at(1, 0).colour == Colour::Text);
+    CHECK(at(2, 0).glyph == 'M');
+    CHECK(at(2, 0).colour == Colour::Value);
+    r.act(ActionType::NavScreen, Direction::Up);
+    CHECK(r.shell.screen() == AppShell::Song);
+}

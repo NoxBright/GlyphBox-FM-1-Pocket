@@ -1,7 +1,7 @@
 #pragma once
 
-// The Settings screen (M4.6, decision 0038), above the Song screen: SELECT+Up
-// from Song, SELECT+Down back. App settings, not the project's: they are kept
+// The Settings screen (M4.6, decision 0038), in the top row (decision 0059): from
+// Project SELECT+Right, SELECT+Left back. App settings, not the project's: they are kept
 // in the settings file and apply at once.
 //   AUDIO  OUTPUT   the output device (SYSTEM DEFAULT or one by name)
 //          BUFFER   64-2048 frames; the line below says what the device uses
