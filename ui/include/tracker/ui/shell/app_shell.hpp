@@ -47,6 +47,7 @@ public:
         Project = ScreenCount, Groove, File, Rack, Mixer, SampleEdit, WaveEdit, Settings, History, PhraseFx,
         LastScreen = PhraseFx
     };
+    static constexpr int kScreenTotal = LastScreen + 1; // every screen, main row and off it
 
     AppShell();
 
@@ -81,24 +82,36 @@ public:
     // The mini-map for where you are: the path from the main row lit, the rest dim (decision 0059).
     MiniMap miniMap(const ScreenContext& ctx) const;
 
-    SongScreen& songScreen() noexcept { return *song_; }
-    ChainScreen& chainScreen() noexcept { return *chain_; }
-    PhraseScreen& phraseScreen() noexcept { return *phrase_; }
-    InstrumentScreen& instrumentScreen() noexcept { return *instrument_; }
-    ProjectScreen& projectScreen() noexcept { return *project_; }
-    GrooveScreen& grooveScreen() noexcept { return *groove_; }
-    FileScreen& fileScreen() noexcept { return *file_; }
-    RackScreen& rackScreen() noexcept { return *rack_; }
-    MixerScreen& mixerScreen() noexcept { return *mixer_; }
-    SampleScreen& sampleScreen() noexcept { return *sample_; }
-    WaveScreen& waveScreen() noexcept { return *wave_; }
-    TableScreen& tableScreen() noexcept { return *table_; }
-    SettingsScreen& settingsScreen() noexcept { return *settings_; }
-    HistoryScreen& historyScreen() noexcept { return *history_; }
-    PhraseFunctionsScreen& phraseFunctionsScreen() noexcept { return *phraseFx_; }
+    SongScreen& songScreen() noexcept { return as<SongScreen>(Song); }
+    ChainScreen& chainScreen() noexcept { return as<ChainScreen>(Chain); }
+    PhraseScreen& phraseScreen() noexcept { return as<PhraseScreen>(Phrase); }
+    InstrumentScreen& instrumentScreen() noexcept { return as<InstrumentScreen>(Instrument); }
+    ProjectScreen& projectScreen() noexcept { return as<ProjectScreen>(Project); }
+    GrooveScreen& grooveScreen() noexcept { return as<GrooveScreen>(Groove); }
+    FileScreen& fileScreen() noexcept { return as<FileScreen>(File); }
+    RackScreen& rackScreen() noexcept { return as<RackScreen>(Rack); }
+    MixerScreen& mixerScreen() noexcept { return as<MixerScreen>(Mixer); }
+    SampleScreen& sampleScreen() noexcept { return as<SampleScreen>(SampleEdit); }
+    WaveScreen& waveScreen() noexcept { return as<WaveScreen>(WaveEdit); }
+    TableScreen& tableScreen() noexcept { return as<TableScreen>(Table); }
+    SettingsScreen& settingsScreen() noexcept { return as<SettingsScreen>(Settings); }
+    HistoryScreen& historyScreen() noexcept { return as<HistoryScreen>(History); }
+    PhraseFunctionsScreen& phraseFunctionsScreen() noexcept { return as<PhraseFunctionsScreen>(PhraseFx); }
 
 private:
-    std::array<std::unique_ptr<Screen>, ScreenCount> screens_;
+    // Every screen, by its ScreenId; each is made once, in the constructor, as its own type.
+    std::array<std::unique_ptr<Screen>, kScreenTotal> screens_;
+    template <class T>
+    T& as(int id) noexcept
+    {
+        return static_cast<T&>(*screens_[static_cast<std::size_t>(id)]);
+    }
+    template <class T>
+    const T& as(int id) const noexcept
+    {
+        return static_cast<const T&>(*screens_[static_cast<std::size_t>(id)]);
+    }
+    void navigate(Direction d, ScreenContext& ctx);
     void navigateRight(const ScreenContext& ctx) noexcept;
     Screen& active() noexcept;
     const Screen& active() const noexcept;
@@ -112,21 +125,6 @@ private:
                                                                                       : current_;
     }
 
-    SongScreen* song_ = nullptr;
-    ChainScreen* chain_ = nullptr;
-    PhraseScreen* phrase_ = nullptr;
-    InstrumentScreen* instrument_ = nullptr;
-    TableScreen* table_ = nullptr;
-    std::unique_ptr<ProjectScreen> project_;
-    std::unique_ptr<GrooveScreen> groove_;
-    std::unique_ptr<FileScreen> file_;
-    std::unique_ptr<RackScreen> rack_;
-    std::unique_ptr<MixerScreen> mixer_;
-    std::unique_ptr<SampleScreen> sample_;
-    std::unique_ptr<WaveScreen> wave_;
-    std::unique_ptr<SettingsScreen> settings_;
-    std::unique_ptr<HistoryScreen> history_;
-    std::unique_ptr<PhraseFunctionsScreen> phraseFx_;
     void openInstrumentEditor(const ScreenContext& ctx);
     void openRack() noexcept;
     int lastTop_ = Project;   // the top-row screen Song's SELECT+Up returns to

@@ -6,6 +6,7 @@
 #include "tracker/ui/text.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <string_view>
 #include <utility>
@@ -14,7 +15,7 @@ namespace tracker::ui {
 
 namespace {
 
-// Screen map letters (DESIGN.md §3.3, decisions 0059, 0061).
+// Screen map letters (DESIGN.md Â§3.3, decisions 0059, 0061).
 constexpr std::string_view kMainRow = "SCPIT";
 // The top row, reached from Song: PROJECT, SETTINGS (the glyph set's MENU mark, three bars), HISTORY.
 constexpr char kTopRow[3] = {'P', glyph::Menu, 'H'};
@@ -39,35 +40,87 @@ constexpr Colour kMapDark = Colour::Empty;   // not reachable from here
 constexpr Colour kMapOrigin = Colour::Text;  // the main-row screen the path started from
 constexpr Colour kMapHere = Colour::Value;   // where you are, off the main row
 
+// Where SELECT + a direction goes from each screen (decisions 0059-0062): a screen, or a step
+// that opens one with what it needs from where you are.
+enum class Go : std::uint8_t {
+    Stay,             // nothing that way
+    To,               // the screen `to`, as it was
+    MainLeft,         // the main row, one to the left
+    MainRight,        // the main row, one to the right, following the cursor
+    LastTop,          // Song's top row: the screen of it you were on last
+    LastBottom,       // Song's bottom row: the same
+    Rack,             // the Rack of the track under the Mixer's cursor
+    File,             // a Sample instrument's files
+    Functions,        // the phrase's functions
+    Editor,           // the instrument's own page: Sample or Wave screen
+    BackToInstrument, // from File or the Sample screen, to the instrument L/R chose there
+    BackToPhrase,     // from Functions, to the phrase L/R chose there
+};
+struct Route {
+    Go go = Go::Stay;
+    int to = 0;
+};
+using Routes = std::array<Route, 4>; // by Direction: Up, Down, Left, Right
+
+constexpr std::array<Routes, AppShell::kScreenTotal> kRoutes = [] {
+    using S = AppShell;
+    std::array<Routes, S::kScreenTotal> r{};
+    auto set = [&r](int from, Direction d, Go go, int to = 0) {
+        r[static_cast<std::size_t>(from)][static_cast<std::size_t>(d)] = Route{go, to};
+    };
+    for (int c = S::Song; c < S::ScreenCount; ++c) {
+        set(c, Direction::Right, Go::MainRight);
+        if (c > S::Song) {
+            set(c, Direction::Left, Go::MainLeft);
+        }
+    }
+    set(S::Song, Direction::Up, Go::LastTop);
+    set(S::Song, Direction::Down, Go::LastBottom);
+    set(S::Phrase, Direction::Up, Go::Functions);
+    set(S::Phrase, Direction::Down, Go::To, S::Groove);
+    set(S::Instrument, Direction::Up, Go::File);
+    set(S::Instrument, Direction::Down, Go::Editor);
+    // Song's top row: along it, and Down straight back to Song.
+    set(S::Project, Direction::Right, Go::To, S::Settings);
+    set(S::Settings, Direction::Left, Go::To, S::Project);
+    set(S::Settings, Direction::Right, Go::To, S::History);
+    set(S::History, Direction::Left, Go::To, S::Settings);
+    for (int top : {S::Project, S::Settings, S::History}) {
+        set(top, Direction::Down, Go::To, S::Song);
+    }
+    // Song's bottom row: along it, and Up straight back to Song.
+    set(S::Mixer, Direction::Right, Go::Rack);
+    set(S::Rack, Direction::Left, Go::To, S::Mixer);
+    set(S::Mixer, Direction::Up, Go::To, S::Song);
+    set(S::Rack, Direction::Up, Go::To, S::Song);
+    // The rest go back to the screen they hang from.
+    set(S::Groove, Direction::Up, Go::To, S::Phrase);
+    set(S::PhraseFx, Direction::Down, Go::BackToPhrase);
+    set(S::File, Direction::Down, Go::BackToInstrument);
+    set(S::SampleEdit, Direction::Up, Go::BackToInstrument);
+    set(S::WaveEdit, Direction::Up, Go::To, S::Instrument);
+    return r;
+}();
+
 } // namespace
 
 AppShell::AppShell()
 {
-    auto song = std::make_unique<SongScreen>();
-    song_ = song.get();
-    screens_[Song] = std::move(song);
-    auto chain = std::make_unique<ChainScreen>();
-    chain_ = chain.get();
-    screens_[Chain] = std::move(chain);
-    auto phrase = std::make_unique<PhraseScreen>();
-    phrase_ = phrase.get();
-    screens_[Phrase] = std::move(phrase);
-    auto instrument = std::make_unique<InstrumentScreen>();
-    instrument_ = instrument.get();
-    screens_[Instrument] = std::move(instrument);
-    project_ = std::make_unique<ProjectScreen>();
-    groove_ = std::make_unique<GrooveScreen>();
-    file_ = std::make_unique<FileScreen>();
-    rack_ = std::make_unique<RackScreen>();
-    mixer_ = std::make_unique<MixerScreen>();
-    sample_ = std::make_unique<SampleScreen>();
-    wave_ = std::make_unique<WaveScreen>();
-    settings_ = std::make_unique<SettingsScreen>();
-    history_ = std::make_unique<HistoryScreen>();
-    phraseFx_ = std::make_unique<PhraseFunctionsScreen>();
-    auto table = std::make_unique<TableScreen>();
-    table_ = table.get();
-    screens_[Table] = std::move(table);
+    screens_[Song] = std::make_unique<SongScreen>();
+    screens_[Chain] = std::make_unique<ChainScreen>();
+    screens_[Phrase] = std::make_unique<PhraseScreen>();
+    screens_[Instrument] = std::make_unique<InstrumentScreen>();
+    screens_[Table] = std::make_unique<TableScreen>();
+    screens_[Project] = std::make_unique<ProjectScreen>();
+    screens_[Groove] = std::make_unique<GrooveScreen>();
+    screens_[File] = std::make_unique<FileScreen>();
+    screens_[Rack] = std::make_unique<RackScreen>();
+    screens_[Mixer] = std::make_unique<MixerScreen>();
+    screens_[SampleEdit] = std::make_unique<SampleScreen>();
+    screens_[WaveEdit] = std::make_unique<WaveScreen>();
+    screens_[Settings] = std::make_unique<SettingsScreen>();
+    screens_[History] = std::make_unique<HistoryScreen>();
+    screens_[PhraseFx] = std::make_unique<PhraseFunctionsScreen>();
 }
 
 void AppShell::setScreen(int id) noexcept
@@ -88,48 +141,62 @@ void AppShell::setScreen(int id) noexcept
 // The Rack for the track under the Mixer's cursor; on a bus or the master, the track it showed last.
 void AppShell::openRack() noexcept
 {
-    rack_->open(mixer_->cell().track >= 0 ? mixer_->cell().track : rack_->track());
+    rackScreen().open(mixerScreen().cell().track >= 0 ? mixerScreen().cell().track : rackScreen().track());
     setScreen(Rack);
 }
 
 Screen& AppShell::active() noexcept
 {
-    if (current_ == Project) {
-        return *project_;
-    }
-    if (current_ == Groove) {
-        return *groove_;
-    }
-    if (current_ == File) {
-        return *file_;
-    }
-    if (current_ == Rack) {
-        return *rack_;
-    }
-    if (current_ == Mixer) {
-        return *mixer_;
-    }
-    if (current_ == SampleEdit) {
-        return *sample_;
-    }
-    if (current_ == WaveEdit) {
-        return *wave_;
-    }
-    if (current_ == Settings) {
-        return *settings_;
-    }
-    if (current_ == History) {
-        return *history_;
-    }
-    if (current_ == PhraseFx) {
-        return *phraseFx_;
-    }
     return *screens_[static_cast<std::size_t>(current_)];
 }
 
 const Screen& AppShell::active() const noexcept
 {
     return const_cast<AppShell*>(this)->active();
+}
+
+void AppShell::navigate(Direction d, ScreenContext& ctx)
+{
+    const Route r = kRoutes[static_cast<std::size_t>(current_)][static_cast<std::size_t>(d)];
+    switch (r.go) {
+    case Go::Stay: break;
+    case Go::To: setScreen(r.to); break;
+    case Go::MainLeft: setScreen(current_ - 1); break;
+    case Go::MainRight: navigateRight(ctx); break;
+    case Go::LastTop: setScreen(lastTop_); break; // Project at first
+    case Go::LastBottom:
+        if (lastBottom_ == Rack) {
+            openRack();
+        } else {
+            setScreen(Mixer);
+        }
+        break;
+    case Go::Rack: openRack(); break;
+    case Go::File:
+        if (instrumentIsSample(ctx)) { // only a Sample instrument has files above it (decision 0054)
+            fileScreen().open(instrumentScreen().instrument(), ctx);
+            setScreen(File);
+        }
+        break;
+    case Go::Functions:
+        phraseFunctionsScreen().open(phraseScreen().phrase(), phraseScreen().currentTrack());
+        setScreen(PhraseFx);
+        break;
+    case Go::Editor: openInstrumentEditor(ctx); break;
+    case Go::BackToInstrument:
+        // L/R may have moved on to another instrument there.
+        if (current_ == File) {
+            instrumentScreen().open(fileScreen().instrument(), instrumentScreen().currentTrack());
+        } else {
+            instrumentScreen().open(sampleScreen().instrument(), sampleScreen().currentTrack());
+        }
+        setScreen(Instrument);
+        break;
+    case Go::BackToPhrase:
+        phraseScreen().open(phraseFunctionsScreen().phrase(), phraseFunctionsScreen().currentTrack()); // L/R may have moved on
+        setScreen(Phrase);
+        break;
+    }
 }
 
 // Moving right follows the cursor (LSDJ-style): a song cell opens its chain on
@@ -139,21 +206,21 @@ void AppShell::navigateRight(const ScreenContext& ctx) noexcept
 {
     const auto& song = ctx.doc.song();
     if (current_ == Song) {
-        const std::uint8_t chain = song_->chainAtCursor(song);
-        chain_->open(chain < engine::model::kChainCount ? chain : chain_->chain(), song_->track(), song_->row());
+        const std::uint8_t chain = songScreen().chainAtCursor(song);
+        chainScreen().open(chain < engine::model::kChainCount ? chain : chainScreen().chain(), songScreen().track(), songScreen().row());
     } else if (current_ == Chain) {
-        const std::uint8_t phrase = chain_->phraseAtCursor(song);
-        phrase_->open(phrase < engine::model::kPhraseCount ? phrase : phrase_->phrase(), chain_->currentTrack());
+        const std::uint8_t phrase = chainScreen().phraseAtCursor(song);
+        phraseScreen().open(phrase < engine::model::kPhraseCount ? phrase : phraseScreen().phrase(), chainScreen().currentTrack());
     } else if (current_ == Phrase) {
-        const std::uint8_t inst = phrase_->instrumentAtCursor(song);
-        instrument_->open(inst < engine::model::kInstrumentCount ? inst : instrument_->instrument(),
-                          phrase_->currentTrack());
+        const std::uint8_t inst = phraseScreen().instrumentAtCursor(song);
+        instrumentScreen().open(inst < engine::model::kInstrumentCount ? inst : instrumentScreen().instrument(),
+                          phraseScreen().currentTrack());
     } else if (current_ == Instrument) {
         // The table the phrase step starts (0Z), else the instrument's own (decision 0042), else the one shown last.
-        const std::uint8_t t = phrase_->tableAtCursor(song);
-        const int own = engine::instrumentTable(song.instruments[static_cast<std::size_t>(instrument_->instrument())]);
-        table_->open(t < engine::model::kTableCount ? t : own >= 0 ? own : table_->table(), instrument_->currentTrack(),
-                     instrument_->instrument());
+        const std::uint8_t t = phraseScreen().tableAtCursor(song);
+        const int own = engine::instrumentTable(song.instruments[static_cast<std::size_t>(instrumentScreen().instrument())]);
+        tableScreen().open(t < engine::model::kTableCount ? t : own >= 0 ? own : tableScreen().table(), instrumentScreen().currentTrack(),
+                     instrumentScreen().instrument());
     }
     setScreen(std::min(current_ + 1, ScreenCount - 1)); // the main row ends at Table: never step into Project
 }
@@ -162,20 +229,20 @@ void AppShell::navigateRight(const ScreenContext& ctx) noexcept
 // screen (its own page) for a WAVE instrument, nothing for other types.
 bool AppShell::instrumentIsSample(const ScreenContext& ctx) const noexcept
 {
-    return ctx.doc.song().instruments[static_cast<std::size_t>(instrument_->instrument())].type == engine::model::InstrumentType::Sample;
+    return ctx.doc.song().instruments[static_cast<std::size_t>(as<InstrumentScreen>(Instrument).instrument())].type == engine::model::InstrumentType::Sample;
 }
 
 void AppShell::openInstrumentEditor(const ScreenContext& ctx)
 {
-    const int id = instrument_->instrument();
+    const int id = instrumentScreen().instrument();
     const auto& inst = ctx.doc.song().instruments[static_cast<std::size_t>(id)];
     if (inst.type == engine::model::InstrumentType::Sample) {
-        sample_->open(id, instrument_->currentTrack());
+        sampleScreen().open(id, instrumentScreen().currentTrack());
         setScreen(SampleEdit);
         return;
     }
     if (inst.type == engine::model::InstrumentType::Wave) {
-        wave_->open(id, instrument_->currentTrack()); // the WAVE instrument's own page (decision 0055)
+        waveScreen().open(id, instrumentScreen().currentTrack()); // the WAVE instrument's own page (decision 0055)
         setScreen(WaveEdit);
     }
     // Other types have nothing below them.
@@ -260,86 +327,7 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
             undoWhat_ = lastUndoFailed_ ? std::string() : editTargetText(ctx.doc.lastStepTarget());
             break;
         case ActionType::NavScreen:
-            // The top and bottom rows hang off Song (decisions 0059, 0061): Left/Right along the
-            // row, and out of it toward Song (Down from the top row, Up from the bottom) straight back.
-            if (current_ == Project) {
-                if (a.dir == Direction::Down) {
-                    setScreen(Song);
-                } else if (a.dir == Direction::Right) {
-                    setScreen(Settings);
-                }
-            } else if (current_ == Settings) {
-                if (a.dir == Direction::Down) {
-                    setScreen(Song);
-                } else if (a.dir == Direction::Left) {
-                    setScreen(Project);
-                } else if (a.dir == Direction::Right) {
-                    setScreen(History);
-                }
-            } else if (current_ == History) {
-                if (a.dir == Direction::Down) {
-                    setScreen(Song);
-                } else if (a.dir == Direction::Left) {
-                    setScreen(Settings);
-                }
-            } else if (current_ == Mixer) {
-                if (a.dir == Direction::Up) {
-                    setScreen(Song);
-                } else if (a.dir == Direction::Right) {
-                    openRack();
-                }
-            } else if (current_ == Rack) {
-                if (a.dir == Direction::Up) {
-                    setScreen(Song);
-                } else if (a.dir == Direction::Left) {
-                    setScreen(Mixer);
-                }
-            } else if (current_ == Groove) {
-                if (a.dir == Direction::Up) {
-                    setScreen(Phrase); // back above it
-                }
-            } else if (current_ == File) {
-                if (a.dir == Direction::Down) {
-                    instrument_->open(file_->instrument(), instrument_->currentTrack()); // L/R may have moved on
-                    setScreen(Instrument); // back under it
-                }
-            } else if (current_ == PhraseFx) {
-                if (a.dir == Direction::Down) {
-                    phrase_->open(phraseFx_->phrase(), phraseFx_->currentTrack()); // L/R may have moved on
-                    setScreen(Phrase); // back under it
-                }
-            } else if (current_ == SampleEdit || current_ == WaveEdit) {
-                if (a.dir == Direction::Up) {
-                    if (current_ == SampleEdit) {
-                        instrument_->open(sample_->instrument(), sample_->currentTrack()); // L/R may have moved on
-                    }
-                    setScreen(Instrument);
-                }
-            } else if (a.dir == Direction::Left) {
-                setScreen(current_ - 1);
-            } else if (a.dir == Direction::Right) {
-                navigateRight(ctx);
-            } else if (a.dir == Direction::Up && current_ == Song) {
-                setScreen(lastTop_); // the top-row screen you were on last (Project at first)
-            } else if (a.dir == Direction::Down && current_ == Song) {
-                if (lastBottom_ == Rack) {
-                    openRack();
-                } else {
-                    setScreen(Mixer);
-                }
-            } else if (a.dir == Direction::Down && current_ == Phrase) {
-                setScreen(Groove); // the groove shown last, as before (decision 0062)
-            } else if (a.dir == Direction::Up && current_ == Instrument && instrumentIsSample(ctx)) {
-                // A Sample instrument's files: above it, loading into it (decision 0054).
-                file_->open(instrument_->instrument(), ctx);
-                setScreen(File);
-            } else if (a.dir == Direction::Up && current_ == Phrase) {
-                // The phrase's functions: above it (decision 0060).
-                phraseFx_->open(phrase_->phrase(), phrase_->currentTrack());
-                setScreen(PhraseFx);
-            } else if (a.dir == Direction::Down && current_ == Instrument) {
-                openInstrumentEditor(ctx);
-            }
+            navigate(a.dir, ctx);
             break;
         case ActionType::PlaySong:
             if (ctx.telemetry.mode == engine::PlayMode::Live) {
@@ -348,17 +336,17 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
             }
             // From the Song screen's cursor row there; elsewhere from the row
             // the Chain screen was opened from.
-            ctx.transport.playSong(current_ == Song ? song_->row() : chain_->songRow());
+            ctx.transport.playSong(current_ == Song ? songScreen().row() : chainScreen().songRow());
             break;
         case ActionType::PlayRow:
-            if (current_ == Song && song_->live()) {
-                song_->queueRow(ctx);
+            if (current_ == Song && songScreen().live()) {
+                songScreen().queueRow(ctx);
                 break;
             }
             [[fallthrough]]; // elsewhere B + START is START
         case ActionType::PlayStop:
-            if (current_ == Song && song_->live()) {
-                song_->play(ctx); // live: queue, never stop
+            if (current_ == Song && songScreen().live()) {
+                songScreen().play(ctx); // live: queue, never stop
             } else if (ctx.telemetry.anySound()) {
                 ctx.transport.stop(); // also ends an instrument preview that is still ringing
             } else {
@@ -392,7 +380,7 @@ MiniMap AppShell::miniMap(const ScreenContext& ctx) const
         return map.cells[static_cast<std::size_t>(row)][static_cast<std::size_t>(col)];
     };
     const int column = mapColumn();
-    const auto type = ctx.doc.song().instruments[static_cast<std::size_t>(instrument_->instrument())].type;
+    const auto type = ctx.doc.song().instruments[static_cast<std::size_t>(as<InstrumentScreen>(Instrument).instrument())].type;
     const bool sample = type == engine::model::InstrumentType::Sample;
     const bool wave = type == engine::model::InstrumentType::Wave;
 
