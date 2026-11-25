@@ -1,9 +1,10 @@
 #pragma once
 
 // The frame around every screen (DESIGN.md §2.3): bezels, and the two side
-// panels drawn from live telemetry.
-//   Left:  oscilloscope, stereo output meter, pad diagnostic, mini-map.
-//   Right: tempo + play state, 8-track note monitor, audio diagnostics.
+// panels drawn from live telemetry, every line of text on the screen grid (decision 0057).
+//   Left:  oscilloscope, stereo output meter, tempo + play state, 8-track note
+//          monitor, audio diagnostics, play mode.
+//   Right: pad diagnostic, last action, mini-map.
 
 #include "tracker/common/pad.hpp"
 #include "tracker/ui/framebuffer.hpp"

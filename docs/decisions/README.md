@@ -60,3 +60,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0054](0054-file-above-sample-instrument.md) | The File screen sits above a Sample instrument | accepted |
 | [0055](0055-wave-screen-is-the-wave-instruments-page.md) | The Wave screen is the WAVE instrument's own page | accepted |
 | [0056](0056-slice-starts.md) | Slices can start anywhere | accepted |
+| [0057](0057-side-panels-swapped-on-the-grid.md) | The side panels swap sides, on the screen grid | accepted |

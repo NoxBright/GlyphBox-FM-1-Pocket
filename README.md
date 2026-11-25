@@ -71,7 +71,7 @@ The executable is `build/<preset>/app/<Config>/Glyph-Box` (`.exe` on Windows; on
 | START | play / stop what the screen shows; SELECT + START plays the song from any screen |
 | B + L / B + R | undo / redo |
 
-The left panel shows which pad buttons are held and the last action. Keys can be rebound on the Settings screen. The [manual](docs/MANUAL.md) has every screen and command.
+The right panel shows which pad buttons are held and the last action. Keys can be rebound on the Settings screen. The [manual](docs/MANUAL.md) has every screen and command.
 
 Options: `--screen phrase|song|layout`, `--scale N` (start at N×), `--fullscreen`, `--no-vsync`, `--frames N` (quit after N frames), `--screenshot FILE` / `--final-shot FILE` with `--shot-scale N` (save the first / last frame as PNG), `--record FILE` / `--replay FILE` (input logs; `--realtime` paces a replay at 60 fps), `--tone` (M0 test tone), `--no-audio`, `--projects DIR` (where project slots are saved; default: `projects/` beside the app, printed at start), `--samples DIR` (where the File screen opens; default: the home folder).
 

@@ -28,7 +28,7 @@ The last M5 task, and it needs a person: every line of PLAN.md §2.2 tried on **
 | ☐ | ☐ | Palettes/themes | Each of the five themes on the Settings screen; every screen stays readable, PAPER included. |
 | ☐ | ☐ | Controller and keyboard mapping | FACE layouts and STICK with your pad; KEYS rebinding with a keyboard once (the only keyboard use). |
 | ☐ | ☐ | Demo songs | Each of the three demos opens from the Project screen and plays through without a glitch. |
-| ☐ | ☐ | No glitches | A whole session (30 minutes or more) of writing and playing, with the CPU line in the right panel watched: no dropouts (XRN stays 0). |
+| ☐ | ☐ | No glitches | A whole session (30 minutes or more) of writing and playing, with the CPU line in the left panel watched: no dropouts (XRN stays 0). |
 
 **Bugs found:**
 

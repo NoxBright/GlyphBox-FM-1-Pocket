@@ -449,14 +449,26 @@ TEST_CASE("groove normalise keeps its exact length when a step would scale past 
 
 namespace {
 
-// The right panel, drawn alone, with this telemetry.
-Framebuffer rightPanel(const Telemetry& t)
+// The side panels, drawn alone, with this telemetry.
+Framebuffer sidePanels(const Telemetry& t, PanelState st = {})
 {
     Framebuffer fb;
-    PanelState st;
     st.telemetry = &t;
     drawFrame(fb, st);
     return fb;
+}
+
+// How many pixels of colour `c` lie in rows `row`.. of the grid (count rows) between pixel columns x0 and x1.
+int countColour(const Framebuffer& fb, Colour c, int row, int rows, int x0, int x1)
+{
+    using namespace layout;
+    int n = 0;
+    for (int y = gridY(row); y < gridY(row + rows); ++y) {
+        for (int x = x0; x < x1; ++x) {
+            n += static_cast<Colour>(fb.pixels()[static_cast<std::size_t>(y * kScreenW + x)]) == c ? 1 : 0;
+        }
+    }
+    return n;
 }
 
 bool samePixels(const Framebuffer& a, const Framebuffer& b)
@@ -466,40 +478,62 @@ bool samePixels(const Framebuffer& a, const Framebuffer& b)
 
 } // namespace
 
-TEST_CASE("right panel: a buffer over 999 frames is not shown as 999")
+TEST_CASE("side panel: a buffer over 999 frames is not shown as 999")
 {
     Telemetry t;
     t.audio.live = true;
     t.audio.bufferFrames = 999;
-    const Framebuffer at999 = rightPanel(t);
+    const Framebuffer at999 = sidePanels(t);
     t.audio.bufferFrames = 2048;
-    CHECK_FALSE(samePixels(rightPanel(t), at999));
+    CHECK_FALSE(samePixels(sidePanels(t), at999));
     t.audio.bufferFrames = 1024;
-    CHECK_FALSE(samePixels(rightPanel(t), rightPanel([&] { Telemetry u = t; u.audio.bufferFrames = 2048; return u; }())));
+    CHECK_FALSE(samePixels(sidePanels(t), sidePanels([&] { Telemetry u = t; u.audio.bufferFrames = 2048; return u; }())));
 }
 
-TEST_CASE("right panel: PHRASE and the MIDI clock mark do not overlap")
+TEST_CASE("side panel: PHRASE and the MIDI clock mark do not overlap")
 {
     using namespace layout;
     Telemetry t;
     t.mode = engine::PlayMode::Phrase;
     t.sync.clockOut = true;
-    const Framebuffer fb = rightPanel(t);
-    // The play mode's line: only PHRASE's own colour, none of the mark's.
-    const int top = kRightPanel.bottom() - kCellH - 3;
-    int markPixels = 0;
-    int modePixels = 0;
-    for (int y = top; y < top + kCellH; ++y) {
-        for (int x = kRightPanel.x; x < kRightPanel.right(); ++x) {
-            const auto c = static_cast<Colour>(fb.pixels()[static_cast<std::size_t>(y * kScreenW + x)]);
-            markPixels += c == Colour::Label ? 1 : 0;
-            modePixels += c == Colour::Play ? 1 : 0;
-        }
-    }
-    CHECK(modePixels > 0);
-    CHECK(markPixels == 0);
+    const Framebuffer fb = sidePanels(t);
+    // The play mode's line (the left panel's last row): only PHRASE's own colour, none of the mark's.
+    CHECK(countColour(fb, Colour::Play, 24, 1, kLeftPanel.x, kLeftPanel.right()) > 0);
+    CHECK(countColour(fb, Colour::Label, 24, 1, kLeftPanel.x, kLeftPanel.right()) == 0);
     // And the mark is still drawn.
     Telemetry noClock = t;
     noClock.sync.clockOut = false;
-    CHECK_FALSE(samePixels(fb, rightPanel(noClock)));
+    CHECK_FALSE(samePixels(fb, sidePanels(noClock)));
+}
+
+TEST_CASE("side panels: tempo, tracks and play mode on the left, the pad, last action and map on the right (decision 0057)")
+{
+    using namespace layout;
+    Telemetry t;
+    t.audio.live = true;
+    t.mode = engine::PlayMode::Song;
+    PanelState st;
+    st.map = MiniMap{"SCPIT", 2, 0, 0, 0};
+    st.lastAction = "MOVE";
+    const Framebuffer fb = sidePanels(t, st);
+    const int L0 = kLeftPanel.x, L1 = kLeftPanel.right(), R0 = kRightPanel.x, R1 = kRightPanel.right();
+    // Left: the tempo (row 6), track 1 as the current track (row 8), CPU (row 17), the play mode (row 24).
+    CHECK(countColour(fb, Colour::Value, 6, 1, L0, L1) > 0);
+    CHECK(countColour(fb, Colour::Title, 8, 1, L0, L1) > 0);
+    CHECK(countColour(fb, Colour::Label, 17, 1, L0, L1) > 0);
+    CHECK(countColour(fb, Colour::Play, 24, 1, L0, L1) > 0);
+    // Right: PAD (row 0), the last action (row 6), the map's current screen (row 23).
+    CHECK(countColour(fb, Colour::Label, 0, 1, R0, R1) > 0);
+    CHECK(countColour(fb, Colour::Value, 6, 1, R0, R1) > 0);
+    CHECK(countColour(fb, Colour::Title, 23, 1, R0, R1) > 0);
+    // And none of them on the other side.
+    CHECK(countColour(fb, Colour::Value, 8, 8, R0, R1) == 0); // no notes on the right
+    CHECK(countColour(fb, Colour::Play, 0, 25, R0, R1) == 0);
+    CHECK(countColour(fb, Colour::Title, 0, 25, L0, L1) == countColour(fb, Colour::Title, 8, 1, L0, L1));
+    // The map's letters start on a grid column: the current one, C, is cell 47 + 2.
+    bool lit = false;
+    for (int y = gridY(23); y < gridY(24); ++y) {
+        lit = lit || static_cast<Colour>(fb.pixels()[static_cast<std::size_t>(y * kScreenW + gridX(49))]) == Colour::Title;
+    }
+    CHECK(lit);
 }

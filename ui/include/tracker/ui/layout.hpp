@@ -28,8 +28,25 @@ inline constexpr Rect kRightPanel{kCentre.right(), kCentre.y, kScreenW - kCentre
 constexpr int cellX(int col) noexcept { return kCentre.x + col * kCellW; }
 constexpr int cellY(int row) noexcept { return kCentre.y + row * kCellH; }
 
+// The whole screen's cell grid (decision 0057): the centre panel's 6x7 cells continued
+// into both side panels, 53 columns from x = 1 (1 px spare at each edge) by 25 rows from
+// y = 2. The left panel is columns 0-6, the centre 7-45, the right panel 46-52. All text
+// in the side panels sits on it; only the scope and the meters draw free pixels.
+inline constexpr int kGridCols = 53;
+inline constexpr int kLeftCol = 0;
+inline constexpr int kCentreCol = 7;
+inline constexpr int kRightCol = 46;
+inline constexpr int kPanelCols = 7;
+constexpr int gridX(int col) noexcept { return 1 + col * kCellW; }
+constexpr int gridY(int row) noexcept { return kCentre.y + row * kCellH; }
+
 static_assert(kCentre.w == 234 && kCentre.h == 175, "centre panel must be 234x175");
 static_assert(kLeftPanel.w == kRightPanel.w, "side panels must be symmetric");
+static_assert(gridX(kCentreCol) == kCentre.x && gridX(kRightCol) == kRightPanel.x,
+              "the centre panel and the right panel start on the screen grid");
+static_assert(gridX(kLeftCol) == kLeftPanel.x + 1 && gridX(kLeftCol + kPanelCols) == kCentre.x &&
+                  gridX(kGridCols) == kScreenW - 1,
+              "the screen grid leaves 1 px at each edge");
 static_assert(kTopBezel.area() + kBottomBezel.area() + kLeftPanel.area() + kRightPanel.area() +
                       kCentre.area() ==
                   kScreen.area(),

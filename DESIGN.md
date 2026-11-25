@@ -67,27 +67,30 @@ What fits: phrase row 22 of 39 columns, 8‑track song row 26 of 39. 25 rows = t
  │     │          top bezel (2px)         │     │
  │LEFT ├──────────────────────────────────┤RIGHT│  2
  │43px │                                  │43px │
- │     │      CENTRE PANEL 234×175        │     │
- │ map │         39 × 25 cells            │meter│
- │ trk │    (the only place you edit)     │scope│
- │     │                                  │ pos │
+ │scope│      CENTRE PANEL 234×175        │ pad │
+ │meter│         39 × 25 cells            │last │
+ │ trk │    (the only place you edit)     │     │
+ │ cpu │                                  │ map │
  │     ├──────────────────────────────────┤     │ 177
  │     │        bottom bezel (3px)        │     │
  └─────┴──────────────────────────────────┴─────┘ 180
 ```
 
-**Side panel contents** (decision 0009)
+**The screen grid** (decision 0057): the centre panel's 6 × 7 cells continue into both side panels: 53 columns from x = 1 (1 px spare at each edge) by 25 rows from y = 2. The left panel is columns 0–6, the centre 7–45, the right panel 46–52 (`layout::gridX`, `gridY`). In an image editor: 53 columns of 6 px with 1 px left and right margins, 25 rows of 7 px with a 2 px top and 3 px bottom margin.
 
-| Left panel (top → bottom) | Right panel (top → bottom) |
+**Side panel contents** (decisions 0009, 0057), by grid row
+
+| Left panel | Right panel |
 |---|---|
-| Oscilloscope of the master output | Tempo `T▶128` |
-| Stereo output meter (low / mid / peak colours) | **Track note monitor**: `1 C-4` … `8 ---`, what every track is playing, current track in Title colour |
-| *(free space, reserved)* | Song position |
-| Mini‑map (§3.3), at the bottom | |
+| 0–3: oscilloscope of the master output; 4: stereo output meter (low / mid / peak colours) | 0–3: pad diagnostic, the buttons held |
+| 6: tempo and play state | 5–6: LAST and the last action; 7: what an undo or redo changed |
+| 8–15: **track note monitor**: `1 C-4` … `8 ---`, what every track is playing, current track in Title colour | |
+| 17–20: audio diagnostics (CPU, BUF, XRN, ALC) | |
+| 23: MIDI clock mark; 24: play mode (SONG, LIVE, CHAIN, PHRASE, TABLE) | 22–24: mini‑map (§3.3) |
 
 **Rules for the side panels**
 - The centre panel is **self‑sufficient**: nothing needed to edit lives only in a side panel. Side panels are a HUD and may be hidden.
-- Side panels may draw free pixel graphics (scopes, LFO shapes); the centre panel stays on the cell grid.
+- Side-panel text sits on the screen grid; only free pixel graphics (scopes, meters, LFO shapes) leave it. The centre panel stays on the cell grid.
 - Layout values (cell size, panel origin and size) are constants in one header, so a later font or layout change is a one‑line edit.
 
 ### 2.4 Visual language (decision 0009)

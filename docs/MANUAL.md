@@ -67,7 +67,7 @@ A held **A + D‑pad** run counts as one change for undo.
                       MIXER
 ```
 
-**SELECT + Left/Right** moves along the middle row. Moving right *follows the cursor*: a song cell opens its chain, a chain step opens its phrase, and a phrase step opens its instrument. From the Instrument screen you reach the table the phrase step starts. **SELECT + Up/Down** reaches the screens above and below. The mini‑map at the bottom of the left panel shows where you are.
+**SELECT + Left/Right** moves along the middle row. Moving right *follows the cursor*: a song cell opens its chain, a chain step opens its phrase, and a phrase step opens its instrument. From the Instrument screen you reach the table the phrase step starts. **SELECT + Up/Down** reaches the screens above and below. The mini‑map at the bottom of the right panel shows where you are.
 
 Every screen has a **decode line** at the bottom that explains the field under the cursor in words.
 
@@ -297,7 +297,7 @@ Clones use the first chain or phrase that is empty and not used anywhere.
 
 ## 6. Undo
 
-**B + L** undoes and **B + R** redoes. One button action is one step, so a paste or a clone undoes in one press. The left panel shows `UNDO` (or `REDO`) and, below it, what changed: `PHR 05` (a phrase), `CHN`, `ROW` (a song row), `INS`, `TBL`, `GRV`, `SMP`, `WAVE`, `RACK` and its track, `MIXER` or `PROJ`. It shows `NO UNDO` when there is nothing left to undo. Loading a project or starting a new one clears the history.
+**B + L** undoes and **B + R** redoes. One button action is one step, so a paste or a clone undoes in one press. The right panel shows `UNDO` (or `REDO`) and, below it, what changed: `PHR 05` (a phrase), `CHN`, `ROW` (a song row), `INS`, `TBL`, `GRV`, `SMP`, `WAVE`, `RACK` and its track, `MIXER` or `PROJ`. It shows `NO UNDO` when there is nothing left to undo. Loading a project or starting a new one clears the history.
 
 The **History** screen (SELECT+Down from Song; the mini‑map shows `H` under `S`) lists the steps: above the `NOW` line the ones B+R would redo, below it the ones B+L would undo, the next one marked `U`. Each line says what the step changed and how many changes it holds. It only shows; B+L and B+R work there as everywhere.
 
@@ -314,7 +314,7 @@ The **History** screen (SELECT+Down from Song; the mini‑map shows `H` under `S
 | Table | one note with the table running |
 | anywhere | **SELECT + START**: the whole song |
 
-The right panel shows the tempo, the note each track is sounding, and the play mode (SONG, LIVE, CHAIN, PHRASE or TABLE).
+The left panel, under the scope and meter, shows the tempo, the note each track is sounding, and the play mode (SONG, LIVE, CHAIN, PHRASE or TABLE).
 
 ---
 
