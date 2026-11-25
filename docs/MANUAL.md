@@ -61,9 +61,9 @@ A held **A + D‑pad** run counts as one change for undo.
 ## 3. Screens
 
 ```
- SETTINGS   PROJECT   FILE
+ SETTINGS   PROJECT              FILE (Sample)
    SONG  →  CHAIN  →  PHRASE  →  INSTRUMENT  →  TABLE
-            GROOVE    RACK
+ HISTORY    GROOVE    RACK      SAMPLE / WAVE
                       MIXER
 ```
 
@@ -180,10 +180,10 @@ Up to 16 step lengths in ticks (24 ticks = one beat; 6 = a sixteenth note).
 - **Swing:** set step 0 to `08` and step 1 to `04` (66 %). The screen shows the swing percentage and the length of a phrase.
 - **SELECT + A** normalises the groove: its steps are scaled so they average 6 ticks, so a phrase lasts as long as plain sixteenths at the tempo, keeping the feel as near as whole ticks allow (`09 04` becomes `08 04`). One undo step.
 
-### File (above Phrase)
-Browse folders and WAV files.
+### File (above a Sample instrument)
+Browse folders and WAV files. **SELECT+Up** from a Sample instrument opens it, loading into that instrument; **SELECT+Down** goes back to it. Other instrument types have nothing above them (A on TYPE `NONE` makes a Sample instrument), and the mini‑map shows `F` above `I` only for a Sample.
 - A opens a folder or `../`, or **imports** the WAV under the cursor. B goes up one folder.
-- The import goes into the sample slot of the instrument under the Phrase cursor; L/R picks another instrument.
+- The import goes into the instrument's sample slot; L/R picks another instrument (and SELECT+Down then opens that one).
 - An empty instrument becomes a Sample instrument named after the file. A PULSE, WAVE, NOISE or MIDI instrument becomes a Sample one as a TYPE change would: its own settings wait for a switch back, and it keeps its name.
 
 ### Rack (below Phrase)

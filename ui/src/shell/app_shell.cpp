@@ -16,7 +16,7 @@ namespace {
 // Screen map letters (DESIGN.md §3.3).
 constexpr std::string_view kMainRow = "SCPIT";
 // Settings (M4.6) is the glyph set's MENU mark (three bars), not a letter.
-constexpr char kAbove[AppShell::ScreenCount] = {glyph::Menu, 'P', 'F', 0, 0};
+constexpr char kAbove[AppShell::ScreenCount] = {glyph::Menu, 'P', 0, 0, 0}; // F above I for a Sample instrument (decision 0054)
 constexpr char kBelow[AppShell::ScreenCount] = {'H', 'G', 'R', 'W', 0}; // H = History (M5.D7)
 
 } // namespace
@@ -123,6 +123,11 @@ void AppShell::navigateRight(const ScreenContext& ctx) noexcept
 
 // SELECT+Down from Instrument: the Sample screen for a Sample instrument, else
 // the Wave screen (on the drawn wave the instrument plays, if it plays one).
+bool AppShell::instrumentIsSample(const ScreenContext& ctx) const noexcept
+{
+    return ctx.doc.song().instruments[static_cast<std::size_t>(instrument_->instrument())].type == engine::model::InstrumentType::Sample;
+}
+
 void AppShell::openInstrumentEditor(const ScreenContext& ctx)
 {
     const int id = instrument_->instrument();
@@ -184,7 +189,8 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
                 }
             } else if (current_ == File) {
                 if (a.dir == Direction::Down) {
-                    setScreen(Phrase); // back under it
+                    instrument_->open(file_->instrument(), instrument_->currentTrack()); // L/R may have moved on
+                    setScreen(Instrument); // back under it
                 }
             } else if (current_ == Rack) {
                 if (a.dir == Direction::Up) {
@@ -215,8 +221,9 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
                 setScreen(Project);
             } else if (a.dir == Direction::Down && current_ == Chain) {
                 setScreen(Groove);
-            } else if (a.dir == Direction::Up && current_ == Phrase) {
-                file_->open(phrase_->instrumentAtCursor(ctx.doc.song()), ctx);
+            } else if (a.dir == Direction::Up && current_ == Instrument && instrumentIsSample(ctx)) {
+                // A Sample instrument's files: above it, loading into it (decision 0054).
+                file_->open(instrument_->instrument(), ctx);
                 setScreen(File);
             } else if (a.dir == Direction::Down && current_ == Phrase) {
                 rack_->open(phrase_->currentTrack(), phrase_->phrase());
@@ -278,6 +285,9 @@ void AppShell::draw(Framebuffer& fb, const ScreenContext& ctx) const
                             (current_ != WaveEdit && ctx.doc.song().instruments[static_cast<std::size_t>(instrument_->instrument())].type ==
                                                          engine::model::InstrumentType::Sample);
         panels.map.below = sample ? 'S' : 'W';
+        if (sample || current_ == File) {
+            panels.map.above = 'F'; // the File screen, above a Sample instrument
+        }
     }
     if (current_ == Mixer) {
         panels.map.below = 'M'; // two levels below Phrase: the map shows where you are

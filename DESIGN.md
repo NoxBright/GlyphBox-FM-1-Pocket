@@ -173,10 +173,10 @@ Constraints:
 
 Screens are arranged on a 2D grid; SELECT+D‑pad moves between neighbours.
 
-**Mini‑map** (bottom of the left panel): one row of letters for the main screens, `SCPIT`, with the current one in Title colour. Directly above and below the current letter, one letter each names the screen reachable with SELECT+Up / SELECT+Down from here (on Phrase: `F` above, `R` below). Nothing else is shown, so it stays 5 cells wide.
+**Mini‑map** (bottom of the left panel): one row of letters for the main screens, `SCPIT`, with the current one in Title colour. Directly above and below the current letter, one letter each names the screen reachable with SELECT+Up / SELECT+Down from here (on Phrase: `R` below; on a Sample instrument: `F` above, `S` below). Nothing else is shown, so it stays 5 cells wide.
 
 ```
-            PROJECT   FILE
+            PROJECT              FILE (Sample)
    SONG  →  CHAIN  →  PHRASE  →  INSTRUMENT  →  TABLE
             GROOVE    RACK        SAMPLE/WAVE
                       MIXER
@@ -207,7 +207,7 @@ Screens are arranged on a 2D grid; SELECT+D‑pad moves between neighbours.
 
 **Selection, copy, paste, clone — as built (M2.4, decision 0022).** On Song, Chain, Phrase and Table screens a selection is rows × column groups (Phrase: note, instrument, volume, FX, CMD; Song: tracks), drawn in the Selection colour. A paste starts at the cursor row and keeps its columns (Song: starts at the cursor track); each screen has its own clipboard. Clone uses the first chain/phrase that nothing references and that is empty; if none is left, nothing changes and the decode line says so.
 
-- **File** (SELECT+Up from Phrase, SELECT+Down back; the mini‑map lights `F`): browses sub‑folders and WAV files (A opens a folder or `../`, imports a WAV; B goes up; L/R change the target instrument). An import goes into the sample slot of the instrument under the Phrase cursor; an empty instrument takes the slot with its own number, becomes a Sample instrument and is named after the file. Opens at the home folder or `--samples DIR` (M2.7, decision 0025).
+- **File** (SELECT+Up from a Sample instrument, SELECT+Down back to it; the mini‑map lights `F` above `I`; decision 0054, it was above Phrase): browses sub‑folders and WAV files (A opens a folder or `../`, imports a WAV; B goes up; L/R change the target instrument). An import goes into that instrument's sample slot; an empty instrument takes the slot with its own number, becomes a Sample instrument and is named after the file. Opens at the home folder or `--samples DIR` (M2.7, decision 0025).
 
 - **Rack** (SELECT+Down from Phrase, SELECT+Up back; mini‑map `R`) — **as built (M3.4, decision 0029):** strip + slots 1–8 on the left; the selected slot's parameters on the right with stored hex, meaning (from the metadata) and ▶ live value when the FX column changed it. On a slot: A adds the last effect, A+Left/Right changes type (defaults, one undo step), B+A empties. On a parameter: A±1/±16, B+A default. L/R track; START previews the phrase it came from. FX cells decode as `S1 FILTER CUTOFF 8.4KHZ` on Phrase and Table screens.
 

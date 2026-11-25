@@ -70,10 +70,11 @@ private:
     Screen& active() noexcept;
     const Screen& active() const noexcept;
     bool offRow() const noexcept { return current_ >= ScreenCount; }
+    bool instrumentIsSample(const ScreenContext& ctx) const noexcept;
     int mapColumn() const noexcept
     {
-        return (current_ == File || current_ == Rack || current_ == Mixer) ? Phrase
-               : (current_ == SampleEdit || current_ == WaveEdit)          ? Instrument
+        return (current_ == Rack || current_ == Mixer)                           ? Phrase
+               : (current_ == File || current_ == SampleEdit || current_ == WaveEdit) ? Instrument
                : current_ == Settings || current_ == History               ? Song
                : offRow()                                                  ? Chain
                                                                            : current_;

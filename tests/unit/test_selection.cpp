@@ -268,12 +268,16 @@ struct FolderStore : ProjectStore {
 
 } // namespace
 
-TEST_CASE("file: SELECT+Up from Phrase; open folders, go back, import for the cursor instrument")
+TEST_CASE("file: SELECT+Up from a Sample instrument; open folders, go back, import into it (decision 0054)")
 {
     Rig r(AppShell::Phrase);
     FolderStore store;
     r.ctx.store = &store;
     r.put(0, 0, 48); // instrument 01 (SNARE, slot 01)
+    r.act(ActionType::NavScreen, Direction::Up);
+    CHECK(r.shell.screen() == AppShell::Phrase); // nothing above Phrase any more
+    r.act(ActionType::NavScreen, Direction::Right); // the cursor's instrument: 01, a Sample
+    REQUIRE(r.shell.screen() == AppShell::Instrument);
     r.act(ActionType::NavScreen, Direction::Up);
     REQUIRE(r.shell.screen() == AppShell::File);
     FileScreen& f = r.shell.fileScreen();
@@ -301,8 +305,14 @@ TEST_CASE("file: SELECT+Up from Phrase; open folders, go back, import for the cu
     CHECK(inst.type == InstrumentType::Sample);
     CHECK(std::string(inst.name.data(), 4) == "BASS");
 
-    r.act(ActionType::NavScreen, Direction::Down);
-    CHECK(r.shell.screen() == AppShell::Phrase);
+    r.act(ActionType::NavScreen, Direction::Down); // back to the instrument L/R chose
+    CHECK(r.shell.screen() == AppShell::Instrument);
+    CHECK(r.shell.instrumentScreen().instrument() == 9);
+
+    // A chip instrument has no File screen above it.
+    REQUIRE(r.doc.edit(setInstrumentType(r.doc.song(), 9, InstrumentType::Pulse)));
+    r.act(ActionType::NavScreen, Direction::Up);
+    CHECK(r.shell.screen() == AppShell::Instrument);
 }
 
 TEST_CASE("file: importing into a chip instrument keeps its settings and name, like a type change")
@@ -319,10 +329,11 @@ TEST_CASE("file: importing into a chip instrument keeps its settings and name, l
     const std::string_view name = "LEAD";
     std::copy(name.begin(), name.end(), lead.name.begin());
     REQUIRE(r.doc.edit(setInstrument(r.doc.song(), 9, lead)));
-    r.put(0, 0, 48);
-    REQUIRE(r.doc.edit(setPhraseStep(r.doc.song(), 0, 0, PhraseStep{48, 9, 0, 0, kEmpty, 0, kCmdNone, 0})));
+    r.put(0, 0, 48); // instrument 01, a Sample: its File screen, then R to instrument 09
+    r.act(ActionType::NavScreen, Direction::Right);
     r.act(ActionType::NavScreen, Direction::Up);
     REQUIRE(r.shell.screen() == AppShell::File);
+    r.act(ActionType::NextItem, Direction::Up, 8);
     REQUIRE(r.shell.fileScreen().instrument() == 9);
     r.move(Direction::Down, 2); // bass.wav
     r.act(ActionType::Confirm);
