@@ -214,7 +214,8 @@ void SampleScreen::handle(const Action& a, ScreenContext& ctx)
         if (a.dir == Direction::Up) {
             field_ = rightColumn(field_) ? F::Reverse : F::Start;
         } else if (a.dir == Direction::Down) {
-            field_ = rightColumn(field_) ? F::Zoom : F::LoopStart;
+            // The bottom of the column: in the left one SL ST while SLICES is on (it sits under LOOP ST).
+            field_ = rightColumn(field_) ? F::Zoom : sliced(now) ? F::SliceStart : F::LoopStart;
         }
         break;
     case ActionType::PrevItem: instrument_ = std::max(0, instrument_ - 1); break;

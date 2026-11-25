@@ -711,9 +711,23 @@ TEST_CASE("sample screen: SLICE and SL ST move one slice's start, never past its
     r.act(ActionType::Undo);
     CHECK(r.doc.song().slices[0].at(3) == 0);
 
+    // B+Down jumps to the bottom of the left column: SL ST while sliced (it used to jump up
+    // to LOOP ST); B+Up back to START.
+    r.act(ActionType::PageJump, Direction::Up);
+    REQUIRE(s.field() == S::Start);
+    r.act(ActionType::PageJump, Direction::Down);
+    CHECK(s.field() == S::SliceStart);
+    r.act(ActionType::PageJump, Direction::Down);
+    CHECK(s.field() == S::SliceStart);
+
     // Turning SLICES off takes the rows away and the cursor with them.
     REQUIRE(r.doc.edit(setInstrumentParam(r.doc.song(), 0, sample_param::kSlices, 0)));
     r.act(ActionType::Move, Direction::Down);
     CHECK(s.field() != S::Slice);
     CHECK(s.field() != S::SliceStart);
+    // And B+Down in the left column stops at LOOP ST again (the cursor went to SLICES, on the right).
+    r.act(ActionType::Move, Direction::Left);
+    r.act(ActionType::PageJump, Direction::Up);
+    r.act(ActionType::PageJump, Direction::Down);
+    CHECK(s.field() == S::LoopStart);
 }
