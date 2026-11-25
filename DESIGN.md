@@ -183,11 +183,10 @@ Screens are arranged on a 2D grid; SELECT+D‑pad moves between neighbours.
  PROJECT → SETTINGS → HISTORY          FILE (Sample)
                      FUNCTIONS
    SONG  →  CHAIN  →  PHRASE  →  INSTRUMENT  →  TABLE
-  MIXER  →  RACK
-            GROOVE (below Chain)                SAMPLE / WAVE
+  MIXER  →  RACK      GROOVE      SAMPLE / WAVE
 ```
 
-**Mini‑map** (bottom of the right panel, 5 × 3 cells): on the main row, `SCPIT` with the current letter in Title colour and, above and below it, the screens SELECT+Up / SELECT+Down open (on Song: the top‑row and bottom‑row screens it returns to, each in its own cell; on a Sample instrument: `F` above, `S` below). Off the main row: the main‑row letter it came from in Text grey, the current one in Value white, the rest of its row in Label grey, and everything out of reach in Empty. RACK shares GROOVE's cell under Chain, and HISTORY shares FUNCTIONS' above Phrase; the map shows only one path, so never both.
+**Mini‑map** (bottom of the right panel, 5 × 3 cells): on the main row, `SCPIT` with the current letter in Title colour and, above and below it, the screens SELECT+Up / SELECT+Down open (on Song: the top‑row and bottom‑row screens it returns to, each in its own cell; on a Sample instrument: `F` above, `S` below). Off the main row: the main‑row letter it came from in Text grey, the current one in Value white, the rest of its row in Label grey, and everything out of reach in Empty. RACK sits under Chain and GROOVE under Phrase (decision 0062); HISTORY shares FUNCTIONS' cell above Phrase; the map shows only one path, so never both.
 
 **Screen framework — as built (M1.6a).** `ui/shell/`: the **AppShell** owns the screens, moves along the map with SELECT+Left/Right, turns START into play/stop (START while playing stops; while stopped, the current screen decides what to play), and draws the frame (`drawFrame`: bezels and both side panels). Screens implement one small interface (`handle` an action, `draw` the centre panel, `play`). They see the world only through a **ScreenContext**: the `Document` (every change is an edit op), a **Transport** (play/stop requests; the app maps them to engine commands, tests record them) and a **Telemetry** snapshot taken once per frame (per‑track play position, phrase and sounding note; audio levels and diagnostics). The UI never reads audio‑thread state directly.
 
@@ -210,7 +209,7 @@ Screens are arranged on a 2D grid; SELECT+D‑pad moves between neighbours.
 - **START everywhere** now stops when anything is sounding (playback *or* a ringing preview), and otherwise asks the current screen what to play. Stop releases every voice, previews included.
 - **Play modes — as built (M2.6, decision 0024):** SONG, CHAIN, PHRASE, TABLE. The engine publishes the mode and each track's chain; the right panel shows the mode word while playing; the Song screen marks rows only in SONG mode.
 
-- **Groove** (SELECT+Down from Chain, SELECT+Up back; the mini‑map lights `G`): the 16 step lengths of a groove in ticks, 1–32, with a bar per step (one pixel per tick). 00 ends the groove, which loops and restarts with each phrase. A on 00 inserts the last length; A±1 / ±4; B+A sets 00; L/R change groove. The panel shows swing (2‑step grooves) and the phrase length in ticks and ms (M2.3, decision 0021).
+- **Groove** (SELECT+Down from Phrase, SELECT+Up back, decision 0062; the mini‑map lights `G`): the 16 step lengths of a groove in ticks, 1–32, with a bar per step (one pixel per tick). 00 ends the groove, which loops and restarts with each phrase. A on 00 inserts the last length; A±1 / ±4; B+A sets 00; L/R change groove. The panel shows swing (2‑step grooves) and the phrase length in ticks and ms (M2.3, decision 0021).
 
 **Selection, copy, paste, clone — as built (M2.4, decision 0022).** On Song, Chain, Phrase and Table screens a selection is rows × column groups (Phrase: note, instrument, volume, FX, CMD; Song: tracks), drawn in the Selection colour. A paste starts at the cursor row and keeps its columns (Song: starts at the cursor track); each screen has its own clipboard. Clone uses the first chain/phrase that nothing references and that is empty; if none is left, nothing changes and the decode line says so.
 

@@ -26,7 +26,8 @@ for one thing with two names; the busses are fixed, so the letters said nothing 
 - **The mini-map:** on Song it shows those two remembered screens in their own cells, so you see where
   SELECT+Up and SELECT+Down go before pressing. In a row: Song in grey, where you are in white, the rest
   of the row reachable. The colour for "passed through" is gone, since the way back no longer passes
-  through anything. RACK shares GROOVE's cell under Chain; the map shows one path, so never both.
+  through anything. RACK shares GROOVE's cell under Chain; the map shows one path, so never both. (Decision 0062 moved
+  GROOVE below Phrase, so the cell is the Rack's alone.)
 - **Names:** the strip's send levels read DELAY and REVERB (Mixer rows, Rack, decode lines), and the
   busses read DELAY, REVERB and MASTER everywhere. The FX digits (`02`, `03`, `9`, `A`, `B`), the sound, the
   file format and the stem file names (`send-a.wav`, `send-b.wav`) are unchanged.

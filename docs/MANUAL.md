@@ -76,8 +76,7 @@ Some pads have no Share button that Windows can see: one that presents itself as
  PROJECT → SETTINGS → HISTORY          FILE (Sample)
                      FUNCTIONS
    SONG  →  CHAIN  →  PHRASE  →  INSTRUMENT  →  TABLE
-  MIXER  →  RACK
-            GROOVE (below Chain)                SAMPLE / WAVE
+  MIXER  →  RACK      GROOVE      SAMPLE / WAVE
 ```
 
 **SELECT + Left/Right** moves along the middle row. Moving right *follows the cursor*: a song cell opens its chain, a chain step opens its phrase, and a phrase step opens its instrument. From the Instrument screen you reach the table the phrase step starts. **SELECT + Up/Down** reaches the screens above and below.
@@ -90,7 +89,7 @@ Song has a row of its own above and below it, like sub‑menus:
 
 The other screens off the middle row (FUNCTIONS, GROOVE, FILE, SAMPLE, WAVE) go back the way you came, to the screen they hang from.
 
-The mini‑map at the bottom of the right panel shows where you are. On the middle row it shows every main screen, the current one lit, with the screens above and below it; on Song those are where SELECT + Up and SELECT + Down will take you. Off it, the middle‑row screen you came from is grey, the screen you are on white, the rest of its row reachable, and what you cannot reach from there dimmed. RACK sits under CHAIN on the map, where GROOVE is when you come from Chain; you only ever see one of them.
+The mini‑map at the bottom of the right panel shows where you are. On the middle row it shows every main screen, the current one lit, with the screens above and below it; on Song those are where SELECT + Up and SELECT + Down will take you. Off it, the middle‑row screen you came from is grey, the screen you are on white, the rest of its row reachable, and what you cannot reach from there dimmed. RACK sits under CHAIN on the map.
 
 Every screen has a **decode line** at the bottom that explains the field under the cursor in words.
 
@@ -200,7 +199,7 @@ The WAVE instrument's own page: what it plays, and drawing your own. The title n
 - **DEMO** opens one of the demo songs shipped with the app: A+Left/Right chooses (KIT GROOVE, CHIP RACK, FULL MIX), A opens it as a new, unsaved project, so you can take it apart and save your own version in a slot; the demo itself never changes. A is asked for twice if you have unsaved changes.
 - **RECOVER** appears only when an earlier run ended with unsaved work (a crash, or quitting without saving). The line above it says when that work was last autosaved, and from which slot. A opens it as the current project, still unsaved, so save it to keep it. If the open project has unsaved changes, A is asked for twice. B+A twice throws the work away. When there is such work, the app starts on this screen with the cursor on RECOVER.
 
-### Groove (below Chain)
+### Groove (below Phrase)
 Up to 16 step lengths in ticks (24 ticks = one beat; 6 = a sixteenth note).
 - `00` ends the groove, which then loops and restarts with every phrase.
 - Groove 00 is every track's groove unless `ZG` picks another.

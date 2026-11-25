@@ -278,8 +278,8 @@ TEST_CASE("mixer screen: below Song; edits strips, busses and master; resets to 
 {
     ScreenRig r;
     r.shell.setScreen(ui::AppShell::Phrase);
-    r.act(ui::ActionType::NavScreen, ui::Direction::Down); // nothing below Phrase any more (decision 0061)
-    REQUIRE(r.shell.screen() == ui::AppShell::Phrase);
+    r.act(ui::ActionType::NavScreen, ui::Direction::Down); // the Rack is no longer below Phrase (decision 0061)
+    REQUIRE(r.shell.screen() == ui::AppShell::Groove);     // the Groove is (decision 0062)
     r.shell.setScreen(ui::AppShell::Song);
     r.act(ui::ActionType::NavScreen, ui::Direction::Down);
     REQUIRE(r.shell.screen() == ui::AppShell::Mixer);

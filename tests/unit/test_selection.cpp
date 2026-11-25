@@ -525,10 +525,10 @@ TEST_CASE("the top and bottom rows: out of the row goes straight to Song, and So
     nav(Direction::Down);
     CHECK(r.shell.screen() == AppShell::Mixer);
 
-    // Nothing below Phrase any more.
+    // Below Phrase is the Groove now, not the Rack (decision 0062).
     r.shell.setScreen(AppShell::Phrase);
     nav(Direction::Down);
-    CHECK(r.shell.screen() == AppShell::Phrase);
+    CHECK(r.shell.screen() == AppShell::Groove);
 }
 
 TEST_CASE("phrase functions: above Phrase; length, beats, the phrase's CMD and transpose, each undoable (decision 0060)")

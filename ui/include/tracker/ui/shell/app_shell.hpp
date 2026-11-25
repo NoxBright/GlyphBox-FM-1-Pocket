@@ -38,8 +38,8 @@ public:
     // Main row of the screen map, then the screens off it (decisions 0059-0061):
     //   top row, from Song only:     PROJECT - SETTINGS - HISTORY (Up from Song, then Right)
     //   bottom row, from Song only:  MIXER - RACK (Down from Song, then Right)
-    //   below Chain GROOVE, below Instrument the Sample or Wave screen (by the instrument's
-    //   type), above a Sample instrument FILE, above Phrase its FUNCTIONS.
+    //   above Phrase its FUNCTIONS, below Phrase GROOVE (decision 0062), below Instrument
+    //   the Sample or Wave screen (by the instrument's type), above a Sample instrument FILE.
     // Out of Song's rows toward Song goes straight to Song, which returns to the screen of
     // each row you left; the other screens go back to the one they hang from.
     enum ScreenId : int {
@@ -106,9 +106,8 @@ private:
     bool instrumentIsSample(const ScreenContext& ctx) const noexcept;
     int mapColumn() const noexcept
     {
-        return current_ == PhraseFx                                                   ? Phrase
+        return current_ == PhraseFx || current_ == Groove                             ? Phrase
                : (current_ == File || current_ == SampleEdit || current_ == WaveEdit) ? Instrument
-               : current_ == Groove                                                   ? Chain
                : offRow()                                                             ? Song // the top and bottom rows
                                                                                       : current_;
     }

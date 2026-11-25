@@ -18,11 +18,10 @@ namespace {
 constexpr std::string_view kMainRow = "SCPIT";
 // The top row, reached from Song: PROJECT, SETTINGS (the glyph set's MENU mark, three bars), HISTORY.
 constexpr char kTopRow[3] = {'P', glyph::Menu, 'H'};
-// The bottom row, reached from Song: MIXER, RACK (it shares Groove's cell under Chain; the map
-// only ever shows one of them).
+// The bottom row, reached from Song: MIXER, RACK (in the cell under Chain).
 constexpr char kBottomRow[2] = {'M', 'R'};
 // Below the other main-row screens (Instrument's depends on its type).
-constexpr char kBelow[AppShell::ScreenCount] = {0, 'G', 0, 0, 0};
+constexpr char kBelow[AppShell::ScreenCount] = {0, 0, 'G', 0, 0}; // GROOVE below Phrase (decision 0062)
 
 int topIndex(int screen) noexcept
 {
@@ -297,7 +296,7 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
                 }
             } else if (current_ == Groove) {
                 if (a.dir == Direction::Up) {
-                    setScreen(Chain); // back above it
+                    setScreen(Phrase); // back above it
                 }
             } else if (current_ == File) {
                 if (a.dir == Direction::Down) {
@@ -328,8 +327,8 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
                 } else {
                     setScreen(Mixer);
                 }
-            } else if (a.dir == Direction::Down && current_ == Chain) {
-                setScreen(Groove);
+            } else if (a.dir == Direction::Down && current_ == Phrase) {
+                setScreen(Groove); // the groove shown last, as before (decision 0062)
             } else if (a.dir == Direction::Up && current_ == Instrument && instrumentIsSample(ctx)) {
                 // A Sample instrument's files: above it, loading into it (decision 0054).
                 file_->open(instrument_->instrument(), ctx);

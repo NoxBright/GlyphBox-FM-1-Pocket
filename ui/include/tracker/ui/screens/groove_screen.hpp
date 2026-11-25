@@ -1,7 +1,8 @@
 #pragma once
 
-// The Groove screen (DESIGN.md §3.3, decision 0021), below the Chain screen:
-// SELECT+Down from Chain, SELECT+Up back.
+// The Groove screen (DESIGN.md §3.3, decision 0021), below the Phrase screen
+// (decision 0062): SELECT+Down from Phrase, SELECT+Up back. It shows the groove
+// it showed last; L/R choose another.
 //
 // A groove is up to 16 step lengths in ticks (24 per beat), played in order
 // until the first 00 and then from the top; each phrase starts it again.

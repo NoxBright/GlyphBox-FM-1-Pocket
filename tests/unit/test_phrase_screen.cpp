@@ -392,10 +392,13 @@ TEST_CASE("table: volume inserts, transpose steps by 1 and 12, B + A resets, CMD
 
 // --- M2.3: Groove screen --------------------------------------------------------------
 
-TEST_CASE("groove: SELECT+Down from Chain and back; edit lengths; 00 ends the groove")
+TEST_CASE("groove: SELECT+Down from Phrase and back; edit lengths; 00 ends the groove")
 {
     Rig r;
     r.shell.setScreen(AppShell::Chain);
+    r.act(ActionType::NavScreen, Direction::Down); // nothing below Chain any more (decision 0062)
+    REQUIRE(r.shell.screen() == AppShell::Chain);
+    r.shell.setScreen(AppShell::Phrase);
     r.act(ActionType::NavScreen, Direction::Down);
     REQUIRE(r.shell.screen() == AppShell::Groove);
     r.act(ActionType::NavScreen, Direction::Left); // no side neighbours
@@ -422,7 +425,7 @@ TEST_CASE("groove: SELECT+Down from Chain and back; edit lengths; 00 ends the gr
     CHECK(ticks(1, 1) == 1);
 
     r.act(ActionType::NavScreen, Direction::Up);
-    CHECK(r.shell.screen() == AppShell::Chain);
+    CHECK(r.shell.screen() == AppShell::Phrase);
 }
 
 TEST_CASE("groove normalise keeps its exact length when a step would scale past 32 ticks")
