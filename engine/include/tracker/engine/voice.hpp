@@ -2,8 +2,8 @@
 
 // One sounding note of any instrument type (decision 0026): a sample voice,
 // a chip voice, or a CEPH voice behind the same small interface, so the engine's
-// tracks, tails and commands treat every type alike. Plain value type: copying
-// it (main -> tail on a new note) copies the whole voice state. Real-time safe.
+// tracks, tails and commands treat every type alike. Not copyable: a new note
+// swaps a track's main and tail voices rather than copying one (see below). Real-time safe.
 
 #include "tracker/engine/sample/sample_voice.hpp"
 #include "tracker/engine/synth/ceph_voice.hpp"

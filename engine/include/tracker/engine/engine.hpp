@@ -15,7 +15,9 @@
 // changed by edit ops, applied at the start of each process() call, so the
 // audio thread never reads data the UI thread is writing.
 //
-// Allocate the engine on the heap: its queues and mirror are ~180 KB.
+// Allocate the engine on the heap: it is about 720 KB (MSVC x64, 2026-11-25), most of it
+// the 16 voices (8 tracks x main and tail), each CEPH voice carrying PLUCK's 32 KB string,
+// plus the song mirror and the queues. A unit test reports the figure.
 
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/model/song.hpp"

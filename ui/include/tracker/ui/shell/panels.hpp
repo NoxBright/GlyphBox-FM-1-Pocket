@@ -11,6 +11,7 @@
 #include "tracker/ui/shell/telemetry.hpp"
 #include "tracker/ui/widgets.hpp"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -33,6 +34,7 @@ void drawFrame(Framebuffer& fb, const PanelState& state) noexcept;
 
 // A right-panel diagnostic in its 3 cells: up to 999 as it is, then thousands with K
 // ("2K" for a 2048-frame buffer), never a clamped 999 that looks like a real value.
-std::string panelNumber(unsigned value);
+// NUL-terminated, in a fixed buffer: drawFrame() is noexcept and allocates nothing.
+std::array<char, 4> panelNumber(unsigned value) noexcept;
 
 } // namespace tracker::ui

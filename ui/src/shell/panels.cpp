@@ -71,7 +71,7 @@ void drawLeftPanel(Framebuffer& fb, const PanelState& st)
         const AudioView& a = st.telemetry->audio;
         char line[8];
         auto stat = [&](int row, std::string_view label, unsigned value, bool bad) {
-            std::snprintf(line, sizeof(line), "%3s", panelNumber(value).c_str());
+            std::snprintf(line, sizeof(line), "%3s", panelNumber(value).data());
             textAt(fb, c, row, label, Colour::Label);
             textAt(fb, c + kPanelCols - 3, row, line, bad ? Colour::Warn : Colour::Value);
         };
@@ -132,12 +132,17 @@ void drawRightPanel(Framebuffer& fb, const PanelState& st)
 
 } // namespace
 
-std::string panelNumber(unsigned value)
+std::array<char, 4> panelNumber(unsigned value) noexcept
 {
+    std::array<char, 4> out{};
     if (value <= 999) {
-        return std::to_string(value);
+        std::snprintf(out.data(), out.size(), "%u", value);
+    } else if (value / 1000 <= 99) {
+        std::snprintf(out.data(), out.size(), "%uK", value / 1000);
+    } else {
+        std::snprintf(out.data(), out.size(), "99K");
     }
-    return value / 1000 <= 99 ? std::to_string(value / 1000) + "K" : std::string("99K");
+    return out;
 }
 
 void drawFrame(Framebuffer& fb, const PanelState& state) noexcept

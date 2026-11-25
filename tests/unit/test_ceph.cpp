@@ -743,3 +743,12 @@ TEST_CASE("ceph: PLUCK's output is pinned bit for bit (its per-sample maths is c
     CHECK(at44 == 15181537127434577343ull);
 #endif
 }
+
+TEST_CASE("engine: its size, which is why it lives on the heap")
+{
+    // 8 tracks x 2 voices, each CEPH voice carrying PLUCK's 32 KB string, plus the song mirror
+    // and the queues. engine.hpp quotes the figure; this keeps it honest.
+    MESSAGE("sizeof(Engine) = ", sizeof(Engine), " bytes");
+    CHECK(sizeof(Engine) > 512 * 1024);
+    CHECK(sizeof(Engine) < 1024 * 1024);
+}
