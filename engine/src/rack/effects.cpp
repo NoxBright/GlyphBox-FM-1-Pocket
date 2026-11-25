@@ -327,6 +327,51 @@ void Compressor::process(float* stereo, int frames) noexcept
     }
 }
 
+// --- Duck (decision 0064) ------------------------------------------------------------------
+
+void Duck::reset(int rate, const std::uint8_t* params) noexcept
+{
+    rate_ = std::max(1, rate);
+    amount_.setRate(rate_);
+    threshold_.setRate(rate_);
+    envelope_ = 0.0f;
+    reduction_ = 0.0f;
+    key_ = nullptr;
+    for (int i = 0; i < 5; ++i) {
+        setParam(i, params[i], true);
+    }
+}
+
+void Duck::setParam(int index, std::uint8_t v, bool snap) noexcept
+{
+    const float x = value(model::EffectType::Duck, index, v);
+    const auto coef = [&](float ms) { return std::exp(-1.0f / std::max(1.0f, ms * 0.001f * static_cast<float>(rate_))); };
+    switch (index) {
+    case 0: source_ = std::clamp(static_cast<int>(x) - 1, 0, model::kTrackCount - 1); break;
+    case 1: apply(amount_, x / 100.0f, snap); break;
+    case 2: apply(threshold_, decibelsToGain(x), snap); break;
+    case 3: attackCoef_ = coef(x); break;
+    case 4: releaseCoef_ = coef(x); break;
+    default: break;
+    }
+}
+
+void Duck::process(float* stereo, int frames) noexcept
+{
+    for (int i = 0; i < frames; ++i) {
+        const float amount = amount_.next();
+        const float threshold = threshold_.next();
+        const float level = key_ != nullptr ? key_[i] : 0.0f;
+        const float c = level > envelope_ ? attackCoef_ : releaseCoef_;
+        envelope_ = c * envelope_ + (1.0f - c) * level;
+        reduction_ = amount * std::min(1.0f, envelope_ / std::max(threshold, 1e-6f));
+        const float g = 1.0f - reduction_;
+        stereo[2 * i] *= g;
+        stereo[2 * i + 1] *= g;
+    }
+    key_ = nullptr;
+}
+
 // --- Delay line ---------------------------------------------------------------------------
 
 DelayLine::DelayLine(std::size_t frames) : data_(frames * 2, 0.0f), size_(frames) {}

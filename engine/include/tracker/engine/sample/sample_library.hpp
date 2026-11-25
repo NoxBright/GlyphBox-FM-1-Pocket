@@ -51,7 +51,7 @@ public:
 
 private:
     Engine* engine_;
-    std::array<std::shared_ptr<const SampleData>, model::kSampleSlots> current_{};
+    std::array<std::shared_ptr<const SampleData>, kSampleBankSlots> current_{}; // the song's slots and the audition slot
     std::vector<std::shared_ptr<const SampleData>> retiring_;
 };
 

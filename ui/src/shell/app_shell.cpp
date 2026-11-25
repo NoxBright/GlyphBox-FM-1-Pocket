@@ -174,7 +174,7 @@ void AppShell::navigate(Direction d, ScreenContext& ctx)
     case Go::Rack: openRack(); break;
     case Go::File:
         if (instrumentIsSample(ctx)) { // only a Sample instrument has files above it (decision 0054)
-            fileScreen().open(instrumentScreen().instrument(), ctx);
+            fileScreen().open(instrumentScreen().instrument(), instrumentScreen().currentTrack(), ctx);
             setScreen(File);
         }
         break;

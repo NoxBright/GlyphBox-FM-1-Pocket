@@ -52,6 +52,7 @@ struct Command {
         LiveQueue,        // track, value = song row (or kLiveStop / kLiveNone), atPhrase: live mode (M4.4)
         LiveQueueRow,     // value = song row: queue the row on every track, live
         PlayPhraseOnce,   // value = phrase id, track: one pass of the phrase, then stop (BOUNCE, decision 0063)
+        AuditionSample,   // track: play the audition slot's sample as it is, until Stop (decision 0065)
     };
     Type type = Type::ToneOff;
     float value = 0.0f;
@@ -247,7 +248,7 @@ public:
     // Audio thread, or tests while process() is not running.
     const SampleData* sample(int slot) const noexcept
     {
-        return slot >= 0 && slot < model::kSampleSlots ? samples_[static_cast<std::size_t>(slot)] : nullptr;
+        return slot >= 0 && slot < kSampleBankSlots ? samples_[static_cast<std::size_t>(slot)] : nullptr;
     }
 
     int sampleRate() const noexcept { return sampleRate_; }
@@ -317,7 +318,7 @@ private:
     std::atomic<float> limiterReduction_{0.0f};
 
     // Audio-thread state.
-    std::array<const SampleData*, model::kSampleSlots> samples_{};
+    std::array<const SampleData*, kSampleBankSlots> samples_{}; // the song's slots, then the audition slot
     std::array<const DrawnWaveTables*, model::kWaveCount> waves_{};
     // Racks as they play: the song's racks, changed by FX columns, reset on play.
     std::array<model::Rack, model::kTrackCount> live_{};
@@ -440,6 +441,8 @@ private:
     };
     std::array<TrackVoices, model::kTrackCount> voices_{};
     std::array<std::array<float, kSubBlock * 2>, model::kTrackCount> trackBuffers_{};
+    // Each track's voices before its rack, as a level (the louder side), for DUCK (decision 0064).
+    std::array<std::array<float, kSubBlock>, model::kTrackCount> duckKeys_{};
     std::array<float, kSubBlock * 2> mix_{};
     std::atomic<std::uint64_t> eventsTotal_{0};
     double phase_ = 0.0;          // 0..1

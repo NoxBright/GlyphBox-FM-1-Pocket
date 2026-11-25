@@ -106,6 +106,8 @@ public:
     virtual void stop() = 0;
     // Audition one note of an instrument on a track, held until stop().
     virtual void previewNote(int /*track*/, int /*instrument*/, int /*note*/) {}
+    // Audition the WAV the File screen loaded (ProjectStore::loadAudition) on a track, until stop().
+    virtual void auditionSample(int /*track*/) {}
     // Audition a table: one note of an instrument with the table running, until stop().
     virtual void playTable(int /*track*/, int /*instrument*/, int /*note*/, int /*table*/) {}
     // Live mode (M4.4): queue song row `row` on `track` (kLiveStop: stop it;

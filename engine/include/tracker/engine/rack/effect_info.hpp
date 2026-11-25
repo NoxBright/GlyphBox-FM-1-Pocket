@@ -53,9 +53,10 @@ const EffectInfo& stripInfo() noexcept;
 const EffectInfo& mixerInfo(int slot) noexcept;
 
 // Every effect type in order (None first), for the Rack screen.
-inline constexpr std::array<model::EffectType, 8> kEffectTypes = {
+inline constexpr std::array<model::EffectType, 9> kEffectTypes = {
     model::EffectType::None, model::EffectType::Filter, model::EffectType::Drive, model::EffectType::BitCrush,
-    model::EffectType::Eq,   model::EffectType::Compressor, model::EffectType::Chorus, model::EffectType::Delay};
+    model::EffectType::Eq,   model::EffectType::Compressor, model::EffectType::Chorus, model::EffectType::Delay,
+    model::EffectType::Duck};
 
 // A parameter's value for byte `v`, in its unit (dB for Decibels).
 float paramValue(const ParamInfo& p, std::uint8_t v) noexcept;

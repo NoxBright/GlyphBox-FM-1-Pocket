@@ -2,6 +2,7 @@
 
 #include "tracker/engine/denormals.hpp"
 #include "tracker/engine/rack/effect_info.hpp"
+#include "tracker/engine/rack/effects.hpp"
 #include "tracker/engine/synth/ceph_params.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
 #include "tracker/engine/synth/midi_params.hpp"
@@ -455,7 +456,7 @@ void Engine::applySampleSwaps() noexcept
 {
     SampleSwap swap;
     while (sampleSwaps_.tryPop(swap)) {
-        if (swap.slot >= model::kSampleSlots) {
+        if (swap.slot >= kSampleBankSlots) {
             continue;
         }
         const SampleData* old = samples_[swap.slot];
@@ -594,6 +595,30 @@ void Engine::applyCommands() noexcept
                 sequencer_.queueLiveRow(*mirror_, static_cast<int>(c.value));
             }
             break;
+        case Command::Type::AuditionSample: {
+            // The File screen's WAV, as it is: its own pitch, start to end, a fresh Sample
+            // instrument's volume, no envelope to speak of (decision 0065).
+            if (c.track >= voices_.size()) {
+                break;
+            }
+            TrackVoices& tv = voices_[c.track];
+            if (tv.main().active()) {
+                tv.moveMainToTail(); // fade the last one out: no click
+                tv.tail().release();
+            }
+            tv.main().stop();
+            const SampleData* data = samples_[kAuditionSlot];
+            if (data == nullptr) {
+                break;
+            }
+            const SampleParams p{}; // root C-4, START 0000, END FFFF, no loop
+            tv.instrumentGain = volumeGain(p.volume);
+            tv.columnGain = 1.0f;
+            tv.level = 0xFF;
+            tv.main().startSample(data, p, p.rootNote, tv.instrumentGain, sampleRate_, 0, EnvelopeParams{});
+            tv.note = p.rootNote;
+            break;
+        }
         case Command::Type::PreviewNote: {
             StepEvent e;
             e.track = c.track;
@@ -916,18 +941,34 @@ void Engine::renderVoices(int from, int to) noexcept
     if (to <= from) {
         return;
     }
+    // Every track's voices first, then every track's rack: a DUCK on any track hears its
+    // source's voices for these very samples, whichever of the two comes first (decision 0064).
     for (std::size_t t = 0; t < voices_.size(); ++t) {
         TrackVoices& tv = voices_[t];
         float* buf = trackBuffers_[t].data() + static_cast<std::ptrdiff_t>(from) * 2;
+        float* key = duckKeys_[t].data() + from;
         if (tv.main().active() || tv.tail().active()) {
             tv.soundedThisBlock = true; // checked before rendering: a voice may finish inside
             tv.main().render(buf, to - from);
             tv.tail().render(buf, to - from);
+            for (int f = 0; f < to - from; ++f) {
+                key[f] = std::max(std::fabs(buf[2 * f]), std::fabs(buf[2 * f + 1]));
+            }
+        } else {
+            std::fill_n(key, to - from, 0.0f);
         }
+    }
+    for (std::size_t t = 0; t < voices_.size(); ++t) {
+        TrackVoices& tv = voices_[t];
+        float* buf = trackBuffers_[t].data() + static_cast<std::ptrdiff_t>(from) * 2;
         // Rack slots 1-8 in order, on this stretch (events between stretches are
         // sample-accurate). They run even on a silent track: delays and reverbs ring on.
         for (int s = 0; s < model::kRackSlots; ++s) {
             if (Effect* e = activeEffect(static_cast<int>(t), s)) {
+                if (e->type() == model::EffectType::Duck) {
+                    auto* duck = static_cast<Duck*>(e);
+                    duck->listen(duckKeys_[static_cast<std::size_t>(duck->source())].data() + from);
+                }
                 e->process(buf, to - from);
                 tv.soundedThisBlock = true;
             }

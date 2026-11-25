@@ -209,6 +209,7 @@ Up to 16 step lengths in ticks (24 ticks = one beat; 6 = a sixteenth note).
 ### File (above a Sample instrument)
 Browse folders and WAV files. **SELECT+Up** from a Sample instrument opens it, loading into that instrument; **SELECT+Down** goes back to it. Other instrument types have nothing above them (A on TYPE `NONE` makes a Sample instrument), and the mini‑map shows `F` above `I` only for a Sample.
 - A opens a folder or `../`, or **imports** the WAV under the cursor. B goes up one folder.
+- **START** on a WAV **plays it** as it is (its own pitch, start to end) on the instrument's track, so you can hear it before importing; the bottom line shows its name and length. START again stops it. Nothing is imported or changed. On a folder, START plays the song as elsewhere.
 - The import goes into the instrument's sample slot; L/R picks another instrument (and SELECT+Down then opens that one).
 - A WAV with **markers** (cue points, as BOUNCE writes and many audio editors do) is sliced at them: START at the first, a slice at each, SLICES their count (up to 64). With one marker, START moves to it and there are no slices. An instrument that is already sliced keeps its slices.
 - An empty instrument becomes a Sample instrument named after the file. A PULSE, WAVE, NOISE or MIDI instrument becomes a Sample one as a TYPE change would: its own settings wait for a switch back, and it keeps its name.
@@ -301,6 +302,7 @@ Every parameter maps `00`–`FF` onto its own range and glides over 5 ms when it
 | COMP | 0 THRESHOLD · 1 RATIO · 2 ATTACK · 3 RELEASE · 4 MAKEUP |
 | CHORUS | 0 RATE · 1 DEPTH · 2 MIX · 3 FEEDBACK |
 | DELAY | 0 TIME · 1 FEEDBACK · 2 MIX · 3 TONE |
+| DUCK | 0 SOURCE · 1 AMOUNT · 2 THRESHOLD · 3 ATTACK · 4 RELEASE |
 | DELAY | 0 TIME · 1 FEEDBACK · 2 TONE · 3 RETURN |
 | REVERB | 0 SIZE · 1 DAMP · 2 PREDELAY · 3 RETURN |
 | MASTER | 0 LOW · 1 MID · 2 MID FREQ · 3 HIGH · 4 DRIVE · 5 CEILING · 6 RELEASE · 7 VOLUME |
@@ -309,6 +311,7 @@ Every parameter maps `00`–`FF` onto its own range and glides over 5 ms when it
 - **FILTER:** low‑, high‑ or band‑pass, 20 Hz–20 kHz, resonance up to about +20 dB. Sweeping CUTOFF from the FX column is smooth.
 - **DRIVE:** soft distortion with a tone control. **CRUSH:** fewer bits and a lower sample rate. At 1 bit only the sign is left: any sound, however quiet, becomes a square wave at half level.
 - **EQ:** a bass shelf at 200 Hz, a movable mid band and a treble shelf at 5 kHz, each ±15 dB (`80` = flat).
+- **DUCK:** turns this track down while another track sounds: sidechain ducking, for a bass or pad that dips with every kick. **SOURCE** is that track (1–8); A+Left/Right steps one track. It listens to the source's instruments themselves (before that track's own rack and volume), so a source with its volume down still ducks. The track goes down in step with the source's level up to **THRESHOLD**, and from there by **AMOUNT** (`FF`: silent). **ATTACK** is how fast it dips, **RELEASE** how fast it comes back. Any slot works, but put it last so it ducks what the other effects made.
 - **COMP:** evens out levels. **CHORUS:** width and movement. **DELAY:** echoes from 10 to 500 ms, darker with each repeat. Its MIX sets how loud the echoes are, added on top of the dry sound; at `FF` the dry sound stays at full level (the other MIX controls cross‑fade from dry to wet).
 - Strip **PAN** `80` is centre; **WIDTH** `00` folds the track to mono. The strip's **DELAY** and **REVERB** send the track to the shared delay and reverb. The second DELAY and REVERB rows are those two effects themselves, shared by every track (FX slots `9` and `A`), not to be confused with the DELAY effect for a rack slot; **MASTER** is FX slot `B`.
 
@@ -368,7 +371,7 @@ A project is a folder: `slot-NN/project.trk` plus `samples/`.
 | `exports/` | exports, unless EXPORT WHERE says otherwise |
 | `demos/` | the demo songs (on macOS inside `Glyph-Box.app`) |
 
-On macOS "beside the app" means next to `Glyph-Box.app`; keep it in its own folder (the zip unpacks into one). If that folder can't be written (the app is in Program Files, on a read-only drive, or macOS runs it from a quarantine copy until you move it), the files go to your user data folder instead: `%APPDATA%\NoxBright\Glyph-Box` on Windows, `~/Library/Application Support/NoxBright/Glyph-Box` on macOS. The app prints where it keeps them when it starts (`data:`, `projects:`, `exports:`).
+On macOS "beside the app" means next to `Glyph-Box.app`; keep it in its own folder (the zip unpacks into one). If that folder can't be written (the app is in Program Files, on a read-only drive, or macOS runs it from a quarantine copy until you move it), the files go to your user data folder instead: `%APPDATA%\NoxBright\Glyph-Box` on Windows, `~/Library/Application Support/NoxBright/Glyph-Box` on macOS, `~/.local/share/NoxBright/Glyph-Box` on Linux and the Steam Deck. The app prints where it keeps them when it starts (`data:`, `projects:`, `exports:`).
 - **Saving** copies every sample the song uses into `samples/`, so the folder can be moved to another computer.
 - The starter kit's sounds (`KIT:` names) are made by the program and never stored.
 - If a sample is missing when you load, its slot stays silent and a warning tells you which file is missing.

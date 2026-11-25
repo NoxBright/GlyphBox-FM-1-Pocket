@@ -208,3 +208,26 @@ TEST_CASE("rack screen: after an undo empties the slot, or another track, the fi
     r.act(ActionType::ValueChange, Direction::Right);
     CHECK(r.rack(1).slots[0].type != EffectType::None);
 }
+
+TEST_CASE("rack screen: A+Left/Right moves a stepped parameter a whole step (DUCK's SOURCE, one track a press)")
+{
+    Rig r;
+    r.shell.setScreen(AppShell::Mixer);
+    r.act(ActionType::NavScreen, Direction::Right); // the Rack, track 1
+    r.act(ActionType::Move, Direction::Down);       // slot 1
+    // A+Right through the effect types to DUCK, the last.
+    r.act(ActionType::ValueChange, Direction::Right, static_cast<int>(kEffectTypes.size()));
+    REQUIRE(r.rack(0).slots[0].type == EffectType::Duck);
+    r.act(ActionType::Move, Direction::Right); // its parameters: SOURCE
+    const ParamInfo& source = effectInfo(EffectType::Duck).params[0];
+    auto shown = [&] { return static_cast<int>(paramValue(source, r.rack(0).slots[0].params[0])); };
+    CHECK(shown() == 1);
+    for (int want = 2; want <= 8; ++want) {
+        r.act(ActionType::ValueChange, Direction::Right);
+        CHECK(shown() == want);
+    }
+    r.act(ActionType::ValueChange, Direction::Right); // stays at 8
+    CHECK(shown() == 8);
+    r.act(ActionType::ValueChange, Direction::Left);
+    CHECK(shown() == 7);
+}

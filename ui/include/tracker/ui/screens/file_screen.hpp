@@ -9,6 +9,8 @@
 //                    on a WAV: import it
 //   B                the folder above
 //   L / R            previous / next instrument as the target
+//   START            on a WAV: hear it as it is, before importing (START again stops it);
+//                    elsewhere: the song (decision 0065)
 // The list is read when the screen opens a folder; A on .. or a folder
 // re-reads it.
 
@@ -25,10 +27,11 @@ public:
 
     void handle(const Action& action, ScreenContext& ctx) override;
     void draw(Framebuffer& fb, const ScreenContext& ctx) const override;
-    void play(ScreenContext& ctx) override { ctx.transport.playSong(0); }
+    void play(ScreenContext& ctx) override;
+    int currentTrack() const override { return track_; }
 
-    // Context from the Phrase screen: the instrument to import for.
-    void open(int instrument, ScreenContext& ctx);
+    // Context from the Instrument screen: the instrument to import for, and the track it plays on.
+    void open(int instrument, int track, ScreenContext& ctx);
 
     const std::string& folder() const noexcept { return folder_; }
     int row() const noexcept { return row_; }
@@ -51,6 +54,7 @@ private:
     int row_ = 0;
     int top_ = 0;
     int instrument_ = 0;
+    int track_ = 0;
     std::string message_;
     bool messageOk_ = true;
 };

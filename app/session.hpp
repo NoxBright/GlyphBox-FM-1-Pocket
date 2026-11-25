@@ -68,6 +68,7 @@ public:
     std::string samplesFolder() const override;
     bool listFolder(const std::string& folder, std::vector<ui::FileEntry>& out) const override;
     ui::StoreResult importSample(const std::string& folder, const std::string& file, int slot) override;
+    ui::StoreResult loadAudition(const std::string& folder, const std::string& file) override;
 
     // Export (M4.1): copies the song and its samples, then renders them on a
     // worker thread into exportPath(). One export at a time.

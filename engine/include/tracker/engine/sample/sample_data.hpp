@@ -13,6 +13,12 @@
 
 namespace tracker::engine {
 
+// The engine's sample bank: the song's slots (model::kSampleSlots, 00-7F), then one the
+// File screen auditions WAVs in (decision 0065). No song can name it: instruments read only
+// slots below model::kSampleSlots.
+inline constexpr int kAuditionSlot = 128;
+inline constexpr int kSampleBankSlots = kAuditionSlot + 1;
+
 struct SampleData {
     int channels = 1;            // 1 (mono) or 2 (stereo)
     int sampleRate = 48000;      // of the source file

@@ -6,11 +6,13 @@
 
 namespace tracker::engine {
 
+static_assert(kAuditionSlot == model::kSampleSlots, "the audition slot follows the song's slots");
+
 SampleLibrary::SampleLibrary(Engine* engine) : engine_(engine) {}
 
 bool SampleLibrary::assign(int slot, std::shared_ptr<const SampleData> data)
 {
-    if (slot < 0 || slot >= model::kSampleSlots) {
+    if (slot < 0 || slot >= kSampleBankSlots) {
         return false;
     }
     auto& cur = current_[static_cast<std::size_t>(slot)];
@@ -36,7 +38,7 @@ bool SampleLibrary::assign(int slot, std::shared_ptr<const SampleData> data)
 
 const SampleData* SampleLibrary::get(int slot) const noexcept
 {
-    if (slot < 0 || slot >= model::kSampleSlots) {
+    if (slot < 0 || slot >= kSampleBankSlots) {
         return nullptr;
     }
     return current_[static_cast<std::size_t>(slot)].get();
@@ -44,7 +46,7 @@ const SampleData* SampleLibrary::get(int slot) const noexcept
 
 std::shared_ptr<const SampleData> SampleLibrary::share(int slot) const
 {
-    if (slot < 0 || slot >= model::kSampleSlots) {
+    if (slot < 0 || slot >= kSampleBankSlots) {
         return nullptr;
     }
     return current_[static_cast<std::size_t>(slot)];

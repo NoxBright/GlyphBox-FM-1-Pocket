@@ -81,6 +81,13 @@ public:
     // with a marker at each step that starts a note. The song is not changed.
     virtual Bounced bouncePhrase(int /*track*/, int /*phrase*/) { return {{false, "NO STORAGE"}, {}, {}, 0}; }
 
+    // Audition (decision 0065): decodes `file` in `folder` into the engine's audition slot, for
+    // Transport::auditionSample(). The song is not changed.
+    virtual StoreResult loadAudition(const std::string& /*folder*/, const std::string& /*file*/)
+    {
+        return {false, "NO STORAGE"};
+    }
+
     // Export (M4.1): the song once from row 00, as a mix and stems, in the
     // background. startExport() returns at once; exportStatus() reports.
     virtual StoreResult startExport() { return {false, "NO STORAGE"}; }

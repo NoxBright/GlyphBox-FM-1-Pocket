@@ -66,6 +66,15 @@ constexpr EffectInfo kChorus{EffectType::Chorus, "CHORUS", 4, {{
     P("FEEDBACK", "%", 0.0f, 90.0f, Curve::Linear, 0x00),
 }}};
 
+// Ducking (decision 0064): SOURCE is the track whose sound pushes this one down.
+constexpr EffectInfo kDuck{EffectType::Duck, "DUCK", 5, {{
+    P("SOURCE", "", 1.0f, 8.0f, Curve::Stepped, 0x00),
+    P("AMOUNT", "%", 0.0f, 100.0f, Curve::Linear, 0xC0),
+    P("THRESHOLD", "DB", -48.0f, 0.0f, Curve::Decibels, 0xC0),
+    P("ATTACK", "MS", 0.1f, 50.0f, Curve::Exponential, 0x40),
+    P("RELEASE", "MS", 10.0f, 1000.0f, Curve::Exponential, 0x80),
+}}};
+
 constexpr EffectInfo kDelay{EffectType::Delay, "DELAY", 4, {{
     P("TIME", "MS", 10.0f, 500.0f, Curve::Exponential, 0xA0),
     P("FEEDBACK", "%", 0.0f, 95.0f, Curve::Linear, 0x60),
@@ -123,6 +132,7 @@ const EffectInfo& effectInfo(EffectType type) noexcept
     case EffectType::Compressor: return kCompressor;
     case EffectType::Chorus: return kChorus;
     case EffectType::Delay: return kDelay;
+    case EffectType::Duck: return kDuck;
     default: return kNone;
     }
 }
@@ -169,6 +179,7 @@ std::unique_ptr<Effect> createEffect(EffectType type)
     case EffectType::Compressor: return std::make_unique<Compressor>();
     case EffectType::Chorus: return std::make_unique<Chorus>();
     case EffectType::Delay: return std::make_unique<Delay>();
+    case EffectType::Duck: return std::make_unique<Duck>();
     default: return nullptr;
     }
 }

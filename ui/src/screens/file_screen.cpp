@@ -91,11 +91,30 @@ void FileScreen::enter(const std::string& folder, ScreenContext& ctx)
     top_ = 0;
 }
 
-void FileScreen::open(int instrument, ScreenContext& ctx)
+void FileScreen::open(int instrument, int track, ScreenContext& ctx)
 {
     instrument_ = std::clamp(instrument, 0, kInstrumentCount - 1);
+    track_ = std::clamp(track, 0, kTrackCount - 1);
     if (folder_.empty() && ctx.store != nullptr) {
         enter(ctx.store->samplesFolder(), ctx);
+    }
+}
+
+// START on a WAV plays it as it is, on the instrument's track, before it is imported
+// (decision 0065); anywhere else in the list, the song.
+void FileScreen::play(ScreenContext& ctx)
+{
+    const int index = row_ - (hasParent() ? 1 : 0);
+    if (ctx.store == nullptr || index < 0 || index >= static_cast<int>(entries_.size()) ||
+        entries_[static_cast<std::size_t>(index)].folder) {
+        ctx.transport.playSong(0);
+        return;
+    }
+    const StoreResult r = ctx.store->loadAudition(folder_, entries_[static_cast<std::size_t>(index)].name);
+    message_ = r.message;
+    messageOk_ = r.ok;
+    if (r.ok) {
+        ctx.transport.auditionSample(track_);
     }
 }
 

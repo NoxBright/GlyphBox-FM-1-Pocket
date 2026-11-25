@@ -301,6 +301,13 @@ public:
         c.track = static_cast<std::uint8_t>(track);
         engine_.post(c);
     }
+    void auditionSample(int track) override
+    {
+        tracker::engine::Command c{tracker::engine::Command::Type::AuditionSample, 0.0f};
+        c.track = static_cast<std::uint8_t>(track);
+        engine_.post(c);
+    }
+
     void previewNote(int track, int instrument, int note) override
     {
         tracker::engine::Command c{tracker::engine::Command::Type::PreviewNote, static_cast<float>(note)};

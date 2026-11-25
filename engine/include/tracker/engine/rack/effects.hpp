@@ -96,6 +96,38 @@ private:
     float reduction_ = 0.0f;
 };
 
+// 0 SOURCE track 1-8  1 AMOUNT 0-100 %  2 THRESHOLD -48-0 dB  3 ATTACK 0.1-50 ms  4 RELEASE 10-1000 ms
+// Ducking, or sidechain (decision 0064): turns this track down while the SOURCE track sounds.
+// Its key is the source's voices before that track's own rack and strip, for the same samples
+// (the engine renders every track's voices before any rack), so the order of the tracks never
+// matters. The key's level, followed with ATTACK and RELEASE, turns this track down in
+// proportion up to THRESHOLD, and by AMOUNT from there on: 100 % is silence.
+class Duck final : public Effect {
+public:
+    model::EffectType type() const noexcept override { return model::EffectType::Duck; }
+    void reset(int rate, const std::uint8_t* params) noexcept override;
+    void setParam(int index, std::uint8_t value, bool snap) noexcept override;
+    void process(float* stereo, int frames) noexcept override;
+
+    // The track whose sound ducks this one (0-7).
+    int source() const noexcept { return source_; }
+    // The source's level for the frames the next process() covers (null: silence). Set by the
+    // engine just before each process(); the pointer is used only during that call.
+    void listen(const float* key) noexcept { key_ = key; }
+    // How far down it is now, 0 (not at all) to 1 (silent), for the screen.
+    float reduction() const noexcept { return reduction_; }
+
+private:
+    int rate_ = 48000;
+    int source_ = 0;
+    Smoothed amount_, threshold_; // 0-1, linear gain
+    float attackCoef_ = 0.0f;
+    float releaseCoef_ = 0.0f;
+    float envelope_ = 0.0f;
+    float reduction_ = 0.0f;
+    const float* key_ = nullptr;
+};
+
 // Delay line shared by Chorus and Delay: interpolated reads, fixed capacity.
 class DelayLine {
 public:

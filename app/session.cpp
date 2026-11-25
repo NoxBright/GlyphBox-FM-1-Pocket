@@ -838,6 +838,27 @@ bool ProjectSession::listFolder(const std::string& folder, std::vector<ui::FileE
     return true;
 }
 
+ui::StoreResult ProjectSession::loadAudition(const std::string& folder, const std::string& file)
+{
+    const fs::path source = fromUtf8(folder) / fromUtf8(file);
+    std::vector<std::uint8_t> bytes;
+    std::string error;
+    if (!platform::readFile(source, bytes, error)) {
+        return {false, screenText("CANNOT PLAY: " + error)};
+    }
+    engine::DecodeResult d = engine::decodeWav(bytes, file);
+    if (!d.sample) {
+        return {false, screenText("CANNOT PLAY: " + d.error)};
+    }
+    library_.collect(); // the last audition's sample, if the engine has let it go
+    if (!library_.assign(engine::kAuditionSlot, d.sample)) {
+        return {false, "BUSY: TRY AGAIN"};
+    }
+    const std::uint32_t seconds = d.sample->frames / static_cast<std::uint32_t>(std::max(1, d.sample->sampleRate));
+    return {true, screenText("PLAYING " + plainName(file) + " " + std::to_string(seconds / 60) + ":" +
+                             (seconds % 60 < 10 ? "0" : "") + std::to_string(seconds % 60))};
+}
+
 ui::StoreResult ProjectSession::importSample(const std::string& folder, const std::string& file, int slot)
 {
     if (slot < 0 || slot >= engine::model::kSampleSlots) {
