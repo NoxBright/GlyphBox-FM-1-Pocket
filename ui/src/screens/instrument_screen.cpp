@@ -69,10 +69,10 @@ constexpr int kMidiFields[] = {F::Type, F::Name, F::Channel, F::Velocity, F::Pro
 constexpr int kCephFields[] = {F::Type,   F::Name,   F::Volume,   F::CephModel, F::Timbre, F::Color,   F::Mod,   F::ModDecay,
                                F::Fine,   F::Crush,  F::Attack,   F::Decay,     F::Sustain, F::Release, F::Repeat, F::Table};
 
-constexpr std::array<InstrumentType, 7> kTypeOrder = {InstrumentType::None,  InstrumentType::Sample,
-                                                      InstrumentType::Pulse, InstrumentType::Wave,
-                                                      InstrumentType::Noise, InstrumentType::MidiOut,
-                                                      InstrumentType::Ceph};
+constexpr std::array<InstrumentType, 7> kTypeOrder = {InstrumentType::MidiOut, InstrumentType::None,
+                                                      InstrumentType::Sample,  InstrumentType::Wave,
+                                                      InstrumentType::Ceph,    InstrumentType::Pulse,
+                                                      InstrumentType::Noise};
 
 bool isMidiField(int f) noexcept { return f >= F::Channel && f <= F::VolumeCc; }
 

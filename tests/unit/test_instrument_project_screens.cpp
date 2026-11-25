@@ -169,6 +169,11 @@ TEST_CASE("instrument: NONE becomes SAMPLE with A, and switching back keeps the 
     r.value(Direction::Right); // and SAMPLE again: the volume edit survived
     CHECK(r.params(5).volume == 0xB0);
 
+    // TYPE runs MIDI, NONE, SAMPLE, WAVE, CEPH, PULSE, NOISE.
+    r.value(Direction::Right); // WAVE
+    CHECK(r.doc.song().instruments[5].type == InstrumentType::Wave);
+    r.value(Direction::Right); // CEPH: its defaults
+    CHECK(r.doc.song().instruments[5].type == InstrumentType::Ceph);
     // On to PULSE (M3.1): its own defaults; its settings and the sample's survive switching.
     r.value(Direction::Right);
     CHECK(r.doc.song().instruments[5].type == InstrumentType::Pulse);
@@ -177,21 +182,24 @@ TEST_CASE("instrument: NONE becomes SAMPLE with A, and switching back keeps the 
     CHECK(r.shell.instrumentScreen().field() == InstrumentScreen::Shape);
     r.value(Direction::Down); // duty 80 -> 70
     r.field(InstrumentScreen::Type);
-    r.value(Direction::Right); // WAVE
     r.value(Direction::Right); // NOISE
     CHECK(r.doc.song().instruments[5].type == InstrumentType::Noise);
-    r.value(Direction::Right); // MIDI (M4.3): its defaults
-    CHECK(r.doc.song().instruments[5].type == InstrumentType::MidiOut);
-    CHECK(engine::readMidiParams(r.doc.song().instruments[5]) == engine::MidiParams{});
-    r.value(Direction::Right); // CEPH: its defaults
-    r.value(Direction::Right); // stays CEPH (last)
-    CHECK(r.doc.song().instruments[5].type == InstrumentType::Ceph);
-    r.value(Direction::Left); // back to MIDI
-    r.value(Direction::Left); // NOISE
-    r.value(Direction::Left); // WAVE
+    r.value(Direction::Right); // stays NOISE (last)
+    CHECK(r.doc.song().instruments[5].type == InstrumentType::Noise);
     r.value(Direction::Left); // PULSE
     CHECK(engine::readChipParams(r.doc.song().instruments[5]).shape == 0x70);
-    r.value(Direction::Left);
+    r.value(Direction::Left); // CEPH
+    r.value(Direction::Left); // WAVE
+    r.value(Direction::Left); // SAMPLE
+    CHECK(r.doc.song().instruments[5].type == InstrumentType::Sample);
+    CHECK(r.params(5).volume == 0xB0);
+    r.value(Direction::Left); // NONE
+    r.value(Direction::Left); // MIDI (M4.3): its defaults
+    CHECK(r.doc.song().instruments[5].type == InstrumentType::MidiOut);
+    CHECK(engine::readMidiParams(r.doc.song().instruments[5]) == engine::MidiParams{});
+    r.value(Direction::Left); // stays MIDI (first)
+    CHECK(r.doc.song().instruments[5].type == InstrumentType::MidiOut);
+    r.value(Direction::Right, 2); // SAMPLE again, its settings kept
     CHECK(r.params(5).volume == 0xB0);
 
     // The envelope column: Right from VOLUME reaches it; values step; B+A resets.
@@ -213,16 +221,15 @@ TEST_CASE("instrument: after an undo changes the type, the cursor never edits a 
 {
     Rig r(AppShell::Instrument);
     r.act(ActionType::NextItem, Direction::Up, 5); // instrument 05: NONE
-    r.value(Direction::Right, 4);                  // SAMPLE, PULSE, WAVE, NOISE
-    r.value(Direction::Right);                     // MIDI
+    r.value(Direction::Left);                      // MIDI (first, before NONE)
     REQUIRE(r.doc.song().instruments[5].type == InstrumentType::MidiOut);
     r.field(InstrumentScreen::Velocity); // its default is not 0, so writing it would show
     REQUIRE(r.shell.instrumentScreen().field() == InstrumentScreen::Velocity);
 
-    r.act(ActionType::Undo); // back to NOISE, with the cursor still on a MIDI setting
-    REQUIRE(r.doc.song().instruments[5].type == InstrumentType::Noise);
+    r.act(ActionType::Undo); // back to NONE, with the cursor still on a MIDI setting
+    REQUIRE(r.doc.song().instruments[5].type == InstrumentType::None);
     const Instrument before = r.doc.song().instruments[5];
-    r.act(ActionType::Cut); // B+A: must not write a MIDI byte into the noise instrument
+    r.act(ActionType::Cut); // B+A: must not write a MIDI byte into the empty instrument
     CHECK(r.doc.song().instruments[5].params == before.params);
     CHECK(r.shell.instrumentScreen().field() == InstrumentScreen::Type);
 
@@ -230,7 +237,7 @@ TEST_CASE("instrument: after an undo changes the type, the cursor never edits a 
     r.act(ActionType::PrevItem, Direction::Up, 5); // instrument 00: SAMPLE
     r.field(InstrumentScreen::Start);
     r.shell.instrumentScreen().open(5, 0);
-    CHECK(InstrumentScreen::fieldOn(r.shell.instrumentScreen().field(), InstrumentType::Noise) == InstrumentScreen::Type);
+    CHECK(InstrumentScreen::fieldOn(r.shell.instrumentScreen().field(), InstrumentType::None) == InstrumentScreen::Type);
     r.act(ActionType::Cut);
     CHECK(r.doc.song().instruments[5].params == before.params);
 }

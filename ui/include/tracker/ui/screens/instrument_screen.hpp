@@ -1,7 +1,7 @@
 #pragma once
 
 // The Instrument screen (DESIGN.md §6, decisions 0014 and 0026).
-//   TYPE  NONE, SAMPLE, PULSE, WAVE, NOISE or MIDI (A + Left/Right; A on NONE: SAMPLE)
+//   TYPE  MIDI, NONE, SAMPLE, WAVE, CEPH, PULSE or NOISE (A + Left/Right; A on NONE: SAMPLE)
 //   NAME  every type: A opens the letter grid (decision 0050), B + A clears it
 //   Sample: SAMPLE slot, VOLUME, ROOT, FINE, START, END, LOOP, LOOP ST, with a
 //           waveform of the sample (start green, end red, loop start amber)

@@ -1,5 +1,5 @@
 # tracker input log v1
-# Instrument 05 (NONE): A -> SAMPLE, A+Right x2 -> WAVE (SINE) -> its Wave page (decision 0055). TOOL: A copies SINE
+# Instrument 05 (NONE): A -> SAMPLE, A+Right -> WAVE (SINE) -> its Wave page (decision 0055). TOOL: A copies SINE
 # into drawn wave 0 and fills frame 0; FRAMES 2; R to frame 1;
 # TOOL A+Right x2 (SAW), A fills frame 1; down to the graph, B+Right x2 (point 10), A+Up (+16).
 0 0000
@@ -18,7 +18,7 @@
 26 0010
 28 0018
 30 0010
-32 0018
+32 0010
 34 0010
 36 0000
 38 0040

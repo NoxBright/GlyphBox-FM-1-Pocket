@@ -1,5 +1,5 @@
 # tracker input log v1
-# Instrument screen: R x5 to instrument 05 (NONE), A -> SAMPLE, A+Right x5 -> CEPH (decision 0052),
+# Instrument screen: R x5 to instrument 05 (NONE), A -> SAMPLE, A+Right x2 -> CEPH (decision 0052),
 # down to MODEL, A+Right x4 -> FM2, down to COLOR (its decode names the FM ratio).
 0 0000
 4 0200
@@ -19,11 +19,11 @@
 32 0010
 34 0018
 36 0010
-38 0018
+38 0010
 40 0010
-42 0018
+42 0010
 44 0010
-46 0018
+46 0010
 48 0010
 50 0000
 54 0002

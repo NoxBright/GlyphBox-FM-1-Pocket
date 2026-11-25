@@ -112,7 +112,7 @@ App settings, not the project's: they are kept in `settings.txt` in the app's fo
 - **START** previews this phrase on its track.
 
 ### Instrument
-**TYPE** (A+Left/Right) is NONE, SAMPLE, PULSE, WAVE, NOISE, MIDI or CEPH. A on `NONE` makes a Sample instrument. Each type keeps its own settings, so switching back and forth loses nothing.
+**TYPE** (A+Left/Right) is MIDI, NONE, SAMPLE, WAVE, CEPH, PULSE or NOISE. A on `NONE` makes a Sample instrument. Each type keeps its own settings, so switching back and forth loses nothing.
 **NAME** (every type, up to 12 characters): A opens the letter grid (see *Typing a name* below); B+A clears it.
 - **Sample:** SAMPLE slot, VOLUME, ROOT, FINE, START, END, LOOP, LOOP ST, INTERP, with a waveform of the sample (reverse, normalise and slices are on the Sample screen). INTERP picks how the sample is pitched: CUBIC (the default, light, a little grit on high notes) or SINC (the cleanest: no aliasing when played high, fewer artefacts when played low). The waveform marks start (green), end (red) and loop start (amber).
 - **Pulse:** VOLUME, DUTY (`40` = 25 %, `80` = 50 %, `C0` = 75 %), SWEEP (a pitch glide from the start of each note), FINE and CRUSH.

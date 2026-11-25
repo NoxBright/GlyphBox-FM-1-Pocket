@@ -164,8 +164,8 @@ TEST_CASE("ceph: InstrumentScreen edits CEPH fields and draws cleanly")
 
     InstrumentScreen screen;
     screen.open(5, 0); // unused instrument 05 (NONE)
-    // Cycle NONE -> SAMPLE -> PULSE -> WAVE -> NOISE -> MIDI -> CEPH (6 steps).
-    for (int i = 0; i < 6; ++i) {
+    // Cycle NONE -> SAMPLE -> WAVE -> CEPH (3 steps).
+    for (int i = 0; i < 3; ++i) {
         screen.handle({ActionType::ValueChange, Direction::Right}, ctx);
     }
     REQUIRE(doc.song().instruments[5].type == InstrumentType::Ceph);

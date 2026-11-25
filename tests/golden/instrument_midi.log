@@ -1,5 +1,5 @@
 # tracker input log v1
-# Instrument screen: R x5 to instrument 05 (NONE), A -> SAMPLE, A+Right x4 -> MIDI (M4.3), CHANNEL 2, PROGRAM A+Up (0F).
+# Instrument screen: R x5 to instrument 05 (NONE), A -> SAMPLE, A+Left x2 -> MIDI (M4.3, first in TYPE), CHANNEL 2, PROGRAM A+Up (0F).
 0 0000
 4 0200
 6 0000
@@ -14,13 +14,13 @@
 24 0010
 26 0000
 28 0010
-30 0018
+30 0014
 32 0010
-34 0018
+34 0014
 36 0010
-38 0018
+38 0010
 40 0010
-42 0018
+42 0010
 44 0010
 46 0000
 48 0002

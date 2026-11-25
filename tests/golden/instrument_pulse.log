@@ -1,5 +1,5 @@
 # tracker input log v1
-# Instrument screen: R x5 to instrument 05 (NONE), A -> SAMPLE, A+Right -> PULSE, down to DUTY, A+Down x2 (60 = 37.5 %).
+# Instrument screen: R x5 to instrument 05 (NONE), A -> SAMPLE, A+Right x3 -> PULSE, down to DUTY, A+Down x2 (60 = 37.5 %).
 0 0000
 4 0200
 6 0000
@@ -16,17 +16,21 @@
 28 0010
 30 0018
 32 0010
-34 0000
-36 0002
+33 0018
+34 0010
+35 0018
+36 0010
 38 0000
 40 0002
 42 0000
 44 0002
 46 0000
-48 0010
-50 0012
+48 0002
+50 0000
 52 0010
 54 0012
 56 0010
-58 0000
-end 64
+58 0012
+60 0010
+62 0000
+end 68
