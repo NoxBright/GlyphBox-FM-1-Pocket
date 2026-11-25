@@ -14,7 +14,7 @@ Start `tracker`. A new project opens on the **Phrase** screen with a starter kit
 2. Hold **A** and press **Left/Right** to change the note by a semitone, or **Up/Down** to change it by an octave.
 3. Press **START** to hear the phrase loop. Press **START** again to stop.
 
-To hear what it can do first, open a demo song: from the Chain screen press **SELECT+Up** for the Project screen, move down to **DEMO**, choose one with **A+Left/Right** and press **A**. Then **SELECT+START** plays it.
+To hear what it can do first, open a demo song: from the Song screen press **SELECT+Up** for the Project screen, move down to **DEMO**, choose one with **A+Left/Right** and press **A**. Then **SELECT+START** plays it.
 
 ### Controls
 
@@ -76,12 +76,21 @@ Some pads have no Share button that Windows can see: one that presents itself as
  PROJECT → SETTINGS → HISTORY          FILE (Sample)
                      FUNCTIONS
    SONG  →  CHAIN  →  PHRASE  →  INSTRUMENT  →  TABLE
-  MIXER     GROOVE    RACK        SAMPLE / WAVE
+  MIXER  →  RACK
+            GROOVE (below Chain)                SAMPLE / WAVE
 ```
 
-**SELECT + Left/Right** moves along the middle row. Moving right *follows the cursor*: a song cell opens its chain, a chain step opens its phrase, and a phrase step opens its instrument. From the Instrument screen you reach the table the phrase step starts. **SELECT + Up/Down** reaches the screens above and below. The top row is reached from Song: **SELECT + Up** opens PROJECT, then **SELECT + Right** SETTINGS and HISTORY. Off the middle row you go back the way you came: SELECT + Left along the top row and SELECT + Down from PROJECT, SELECT + Up from a screen below.
+**SELECT + Left/Right** moves along the middle row. Moving right *follows the cursor*: a song cell opens its chain, a chain step opens its phrase, and a phrase step opens its instrument. From the Instrument screen you reach the table the phrase step starts. **SELECT + Up/Down** reaches the screens above and below.
 
-The mini‑map at the bottom of the right panel shows where you are. On the middle row it shows every main screen, the current one lit, with the screens above and below it. Off it, it shows the way back: the middle‑row screen you started from in grey, the screens you passed through in colour, the screen you are on in white, and what you cannot reach from there dimmed.
+Song has a row of its own above and below it, like sub‑menus:
+- **Top row:** **SELECT + Up** from Song opens PROJECT; **SELECT + Right** goes on to SETTINGS and HISTORY, **SELECT + Left** back.
+- **Bottom row:** **SELECT + Down** from Song opens the MIXER; **SELECT + Right** opens the RACK of the track under the Mixer's cursor, **SELECT + Left** goes back to the Mixer.
+- **Out of either row**, toward Song (SELECT + Down from the top row, SELECT + Up from the bottom), you go straight back to Song from any of its screens.
+- **Song remembers** where you were: SELECT + Up returns to the top‑row screen you left, SELECT + Down to the Mixer or the Rack (on the same track). At first they are PROJECT and MIXER.
+
+The other screens off the middle row (FUNCTIONS, GROOVE, FILE, SAMPLE, WAVE) go back the way you came, to the screen they hang from.
+
+The mini‑map at the bottom of the right panel shows where you are. On the middle row it shows every main screen, the current one lit, with the screens above and below it; on Song those are where SELECT + Up and SELECT + Down will take you. Off it, the middle‑row screen you came from is grey, the screen you are on white, the rest of its row reachable, and what you cannot reach from there dimmed. RACK sits under CHAIN on the map, where GROOVE is when you come from Chain; you only ever see one of them.
 
 Every screen has a **decode line** at the bottom that explains the field under the cursor in words.
 
@@ -121,7 +130,7 @@ App settings, not the project's: they are kept in `settings.txt` in the app's fo
 - **NOT:** the note, `OFF` (release), or `---`.
 - **IN:** the instrument. `--` keeps the one already playing.
 - **VL:** volume `00`–`FF`. `--` leaves the volume alone.
-- **FX:** sets one parameter of this track's rack (see §4b). The first digit is the slot (`0` = channel strip, `1`–`8` = effects, `9` = send A, `A` = send B, `B` = master), the second the parameter, the last two the value. For example, `1180` sets slot 1's parameter 1 to `80`. The value lasts until changed; every play starts from the rack's saved values. The decode line says what it means, for example `S1 FILTER CUTOFF 640HZ`.
+- **FX:** sets one parameter of this track's rack (see §4b). The first digit is the slot (`0` = channel strip, `1`–`8` = effects, `9` = the shared delay, `A` = the shared reverb, `B` = the master), the second the parameter, the last two the value. For example, `1180` sets slot 1's parameter 1 to `80`. The value lasts until changed; every play starts from the rack's saved values. The decode line says what it means, for example `S1 FILTER CUTOFF 640HZ`.
 - **CMD:** a command (see §4).
 - **START** previews this phrase on its track.
 
@@ -214,16 +223,16 @@ Settings and actions for the whole phrase. **SELECT+Up** from the Phrase screen 
 
 All of it is saved with the phrase, copied when the phrase is cloned, and undone like any edit.
 
-### Rack (below Phrase)
-One track's rack: the **channel strip** (slot 0: volume, pan, sends, width) and **effect slots 1–8**, which process the sound in order before the strip.
+### Rack (right of the Mixer)
+One track's rack: the **channel strip** (slot 0: volume, pan, delay and reverb sends, width) and **effect slots 1–8**, which process the sound in order before the strip. It belongs to the track, not to a phrase: **SELECT + Right** from the Mixer opens the rack of the track under the cursor (on the delay, reverb or master, the track it showed last). **SELECT + Left** goes back to the Mixer, **SELECT + Up** straight to Song.
 - **Left column (slots):** A on an empty slot adds the last effect used. A+Left/Right changes the effect, with every parameter back at its default. B+A empties the slot.
 - **Right column (parameters):** each parameter's value, what it means, and ▶ the live value when the FX column has changed it during playback. A±1 / ±16 edits it; B+A resets it to its default.
-- Left/Right moves between the columns, and L/R changes track. **START** previews the phrase you came from on this track.
+- Left/Right moves between the columns, and L/R changes track. **START** plays the song, like the Mixer.
 
 ### Mixer (below Song)
-Every track's **VOLUME, PAN, SEND A, SEND B** and **WIDTH**, with a level meter, and below them the **delay** (send A), the **reverb** (send B) and the **master**.
+Every track's **VOLUME, PAN, DELAY, REVERB** and **WIDTH**, with a level meter, and below them the shared **delay**, **reverb** and **master**. **SELECT + Right** opens the Rack of the track under the cursor.
 - The D‑pad moves to the nearest value in that direction. A±1 / ±16 edits it; B+A resets it to its default.
-- **Sends** feed each track's sound, after its volume, into the shared delay and reverb. **RET** sets how loud they come back.
+- A track's **DELAY** and **REVERB** are its sends: how much of its sound, after its volume, goes into the shared delay and reverb. **RET** on each sets how loud it comes back. All eight tracks feed the same delay and the same reverb.
 - **Master:** a 3‑band EQ, DRIVE into a limiter that never goes over CEILING, then VOLUME. `LIMITING` shows while it works.
 - A value changed live by the FX column shows in the play colour. The decode line gives each value's FX address.
 
@@ -280,7 +289,7 @@ Every parameter maps `00`–`FF` onto its own range and glides over 5 ms when it
 <!-- effects:begin (checked against the code by a test: one row per effect, parameters in order) -->
 | Effect | Parameters |
 |---|---|
-| STRIP | 0 VOLUME · 1 PAN · 2 SEND A · 3 SEND B · 4 WIDTH |
+| STRIP | 0 VOLUME · 1 PAN · 2 DELAY · 3 REVERB · 4 WIDTH |
 | FILTER | 0 MODE · 1 CUTOFF · 2 RESONANCE |
 | DRIVE | 0 GAIN · 1 TONE · 2 MIX · 3 OUTPUT |
 | CRUSH | 0 BITS · 1 RATE · 2 MIX |
@@ -288,8 +297,8 @@ Every parameter maps `00`–`FF` onto its own range and glides over 5 ms when it
 | COMP | 0 THRESHOLD · 1 RATIO · 2 ATTACK · 3 RELEASE · 4 MAKEUP |
 | CHORUS | 0 RATE · 1 DEPTH · 2 MIX · 3 FEEDBACK |
 | DELAY | 0 TIME · 1 FEEDBACK · 2 MIX · 3 TONE |
-| SEND A | 0 TIME · 1 FEEDBACK · 2 TONE · 3 RETURN |
-| SEND B | 0 SIZE · 1 DAMP · 2 PREDELAY · 3 RETURN |
+| DELAY | 0 TIME · 1 FEEDBACK · 2 TONE · 3 RETURN |
+| REVERB | 0 SIZE · 1 DAMP · 2 PREDELAY · 3 RETURN |
 | MASTER | 0 LOW · 1 MID · 2 MID FREQ · 3 HIGH · 4 DRIVE · 5 CEILING · 6 RELEASE · 7 VOLUME |
 <!-- effects:end -->
 
@@ -297,7 +306,7 @@ Every parameter maps `00`–`FF` onto its own range and glides over 5 ms when it
 - **DRIVE:** soft distortion with a tone control. **CRUSH:** fewer bits and a lower sample rate. At 1 bit only the sign is left: any sound, however quiet, becomes a square wave at half level.
 - **EQ:** a bass shelf at 200 Hz, a movable mid band and a treble shelf at 5 kHz, each ±15 dB (`80` = flat).
 - **COMP:** evens out levels. **CHORUS:** width and movement. **DELAY:** echoes from 10 to 500 ms, darker with each repeat. Its MIX sets how loud the echoes are, added on top of the dry sound; at `FF` the dry sound stays at full level (the other MIX controls cross‑fade from dry to wet).
-- Strip **PAN** `80` is centre; **WIDTH** `00` folds the track to mono. **SEND A/B** feed the shared delay and reverb (FX slots `9` and `A`); **MASTER** is FX slot `B`.
+- Strip **PAN** `80` is centre; **WIDTH** `00` folds the track to mono. The strip's **DELAY** and **REVERB** send the track to the shared delay and reverb. The second DELAY and REVERB rows are those two effects themselves, shared by every track (FX slots `9` and `A`), not to be confused with the DELAY effect for a rack slot; **MASTER** is FX slot `B`.
 
 ---
 

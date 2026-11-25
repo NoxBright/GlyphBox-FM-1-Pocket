@@ -25,7 +25,7 @@ using screen_util::hexDigit;
 
 constexpr int kDecodeRow = kRows - 1;
 constexpr int kStripRows[5] = {3, 4, 5, 6, 7};
-constexpr std::string_view kStripLabels[5] = {"VOLUME", "PAN", "SEND A", "SEND B", "WIDTH"};
+constexpr std::string_view kStripLabels[5] = {"VOLUME", "PAN", "DELAY", "REVERB", "WIDTH"};
 constexpr int kMeterTop = 9;
 constexpr int kMeterRows = 5;
 constexpr int kBusRow[kMixerSlots] = {16, 18, 20}; // value rows; names on the row above
@@ -194,7 +194,7 @@ void MixerScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         std::snprintf(text, sizeof(text), "T%d %.*s %s  FX 0%X", cur.track + 1, static_cast<int>(p.name.size()), p.name.data(),
                       paramText(p, storedOf(song, cur)).c_str(), cur.param);
     } else {
-        constexpr std::string_view names[3] = {"SEND A", "SEND B", "MASTER"};
+        constexpr std::string_view names[3] = {"DELAY", "REVERB", "MASTER"};
         std::snprintf(text, sizeof(text), "%.*s %.*s %s  FX %X%X", static_cast<int>(names[cur.slot].size()),
                       names[cur.slot].data(), static_cast<int>(p.name.size()), p.name.data(),
                       paramText(p, storedOf(song, cur)).c_str(), kFxSlotBusA + cur.slot, cur.param);

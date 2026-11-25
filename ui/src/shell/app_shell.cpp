@@ -14,18 +14,30 @@ namespace tracker::ui {
 
 namespace {
 
-// Screen map letters (DESIGN.md §3.3, decision 0059).
+// Screen map letters (DESIGN.md §3.3, decisions 0059, 0061).
 constexpr std::string_view kMainRow = "SCPIT";
 // The top row, reached from Song: PROJECT, SETTINGS (the glyph set's MENU mark, three bars), HISTORY.
 constexpr char kTopRow[3] = {'P', glyph::Menu, 'H'};
-// Below each main-row screen (Instrument's depends on its type).
-constexpr char kBelow[AppShell::ScreenCount] = {'M', 'G', 'R', 0, 0};
+// The bottom row, reached from Song: MIXER, RACK (it shares Groove's cell under Chain; the map
+// only ever shows one of them).
+constexpr char kBottomRow[2] = {'M', 'R'};
+// Below the other main-row screens (Instrument's depends on its type).
+constexpr char kBelow[AppShell::ScreenCount] = {0, 'G', 0, 0, 0};
+
+int topIndex(int screen) noexcept
+{
+    return screen == AppShell::Project ? 0 : screen == AppShell::Settings ? 1 : screen == AppShell::History ? 2 : -1;
+}
+
+int bottomIndex(int screen) noexcept
+{
+    return screen == AppShell::Mixer ? 0 : screen == AppShell::Rack ? 1 : -1;
+}
 
 // Mini-map colours: how a screen relates to where you are.
 constexpr Colour kMapReach = Colour::Label;  // reachable from here
 constexpr Colour kMapDark = Colour::Empty;   // not reachable from here
 constexpr Colour kMapOrigin = Colour::Text;  // the main-row screen the path started from
-constexpr Colour kMapPath = Colour::Title;   // a screen passed through on the way
 constexpr Colour kMapHere = Colour::Value;   // where you are, off the main row
 
 } // namespace
@@ -66,6 +78,19 @@ void AppShell::setScreen(int id) noexcept
         active().leave();
     }
     current_ = next;
+    // Song's SELECT+Up and SELECT+Down return to the screen of each row you were on last (decision 0061).
+    if (topIndex(current_) >= 0) {
+        lastTop_ = current_;
+    } else if (bottomIndex(current_) >= 0) {
+        lastBottom_ = current_;
+    }
+}
+
+// The Rack for the track under the Mixer's cursor; on a bus or the master, the track it showed last.
+void AppShell::openRack() noexcept
+{
+    rack_->open(mixer_->cell().track >= 0 ? mixer_->cell().track : rack_->track());
+    setScreen(Rack);
 }
 
 Screen& AppShell::active() noexcept
@@ -236,7 +261,8 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
             undoWhat_ = lastUndoFailed_ ? std::string() : editTargetText(ctx.doc.lastStepTarget());
             break;
         case ActionType::NavScreen:
-            // The top row (decision 0059): back the way you came, Left to Project, Down to Song.
+            // The top and bottom rows hang off Song (decisions 0059, 0061): Left/Right along the
+            // row, and out of it toward Song (Down from the top row, Up from the bottom) straight back.
             if (current_ == Project) {
                 if (a.dir == Direction::Down) {
                     setScreen(Song);
@@ -244,14 +270,30 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
                     setScreen(Settings);
                 }
             } else if (current_ == Settings) {
-                if (a.dir == Direction::Left) {
+                if (a.dir == Direction::Down) {
+                    setScreen(Song);
+                } else if (a.dir == Direction::Left) {
                     setScreen(Project);
                 } else if (a.dir == Direction::Right) {
                     setScreen(History);
                 }
             } else if (current_ == History) {
-                if (a.dir == Direction::Left) {
+                if (a.dir == Direction::Down) {
+                    setScreen(Song);
+                } else if (a.dir == Direction::Left) {
                     setScreen(Settings);
+                }
+            } else if (current_ == Mixer) {
+                if (a.dir == Direction::Up) {
+                    setScreen(Song);
+                } else if (a.dir == Direction::Right) {
+                    openRack();
+                }
+            } else if (current_ == Rack) {
+                if (a.dir == Direction::Up) {
+                    setScreen(Song);
+                } else if (a.dir == Direction::Left) {
+                    setScreen(Mixer);
                 }
             } else if (current_ == Groove) {
                 if (a.dir == Direction::Up) {
@@ -262,18 +304,10 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
                     instrument_->open(file_->instrument(), instrument_->currentTrack()); // L/R may have moved on
                     setScreen(Instrument); // back under it
                 }
-            } else if (current_ == Rack) {
-                if (a.dir == Direction::Up) {
-                    setScreen(Phrase); // back above it
-                }
             } else if (current_ == PhraseFx) {
                 if (a.dir == Direction::Down) {
                     phrase_->open(phraseFx_->phrase(), phraseFx_->currentTrack()); // L/R may have moved on
                     setScreen(Phrase); // back under it
-                }
-            } else if (current_ == Mixer) {
-                if (a.dir == Direction::Up) {
-                    setScreen(Song); // back above it
                 }
             } else if (current_ == SampleEdit || current_ == WaveEdit) {
                 if (a.dir == Direction::Up) {
@@ -287,9 +321,13 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
             } else if (a.dir == Direction::Right) {
                 navigateRight(ctx);
             } else if (a.dir == Direction::Up && current_ == Song) {
-                setScreen(Project); // the top row's first screen
+                setScreen(lastTop_); // the top-row screen you were on last (Project at first)
             } else if (a.dir == Direction::Down && current_ == Song) {
-                setScreen(Mixer);
+                if (lastBottom_ == Rack) {
+                    openRack();
+                } else {
+                    setScreen(Mixer);
+                }
             } else if (a.dir == Direction::Down && current_ == Chain) {
                 setScreen(Groove);
             } else if (a.dir == Direction::Up && current_ == Instrument && instrumentIsSample(ctx)) {
@@ -300,9 +338,6 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
                 // The phrase's functions: above it (decision 0060).
                 phraseFx_->open(phrase_->phrase(), phrase_->currentTrack());
                 setScreen(PhraseFx);
-            } else if (a.dir == Direction::Down && current_ == Phrase) {
-                rack_->open(phrase_->currentTrack(), phrase_->phrase());
-                setScreen(Rack);
             } else if (a.dir == Direction::Down && current_ == Instrument) {
                 openInstrumentEditor(ctx);
             }
@@ -348,9 +383,9 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
 }
 
 // On the main row: every main screen reachable, the current one lit, and what SELECT+Up/Down
-// opens from it. Off it: the path back lit (where it started in grey, the screens passed
-// through in colour, where you are in white), the screens further along the top row as
-// reachable, everything else dim (decision 0059).
+// opens from it; on Song that is the screen of each row it returns to. Off it: where the path
+// began in grey, where you are in white, the rest of your row reachable, everything else dim
+// (decisions 0059, 0061).
 MiniMap AppShell::miniMap(const ScreenContext& ctx) const
 {
     MiniMap map;
@@ -366,7 +401,14 @@ MiniMap AppShell::miniMap(const ScreenContext& ctx) const
         for (int c = 0; c < MiniMap::kCols; ++c) {
             cell(1, c) = {kMainRow[static_cast<std::size_t>(c)], c == column ? Colour::Title : kMapReach};
         }
-        char above = column == Song ? kTopRow[0] : column == Phrase ? 'X' : column == Instrument && sample ? 'F' : 0;
+        if (column == Song) {
+            const int top = topIndex(lastTop_);
+            const int bottom = bottomIndex(lastBottom_);
+            cell(0, top) = {kTopRow[top], kMapReach};
+            cell(2, bottom) = {kBottomRow[bottom], kMapReach};
+            return map;
+        }
+        char above = column == Phrase ? 'X' : column == Instrument && sample ? 'F' : 0;
         char below = column == Instrument ? (sample ? 'S' : wave ? 'W' : 0) : kBelow[column];
         cell(0, column) = {above, kMapReach};
         cell(2, column) = {below, kMapReach};
@@ -376,10 +418,15 @@ MiniMap AppShell::miniMap(const ScreenContext& ctx) const
     for (int c = 0; c < MiniMap::kCols; ++c) {
         cell(1, c) = {kMainRow[static_cast<std::size_t>(c)], c == column ? kMapOrigin : kMapDark};
     }
-    const int top = current_ == Project ? 0 : current_ == Settings ? 1 : current_ == History ? 2 : -1;
+    const int top = topIndex(current_);
+    const int bottom = bottomIndex(current_);
     if (top >= 0) {
         for (int c = 0; c < 3; ++c) {
-            cell(0, c) = {kTopRow[c], c < top ? kMapPath : c == top ? kMapHere : kMapReach};
+            cell(0, c) = {kTopRow[c], c == top ? kMapHere : kMapReach};
+        }
+    } else if (bottom >= 0) {
+        for (int c = 0; c < 2; ++c) {
+            cell(2, c) = {kBottomRow[c], c == bottom ? kMapHere : kMapReach};
         }
     } else if (current_ == File) {
         cell(0, column) = {'F', kMapHere};

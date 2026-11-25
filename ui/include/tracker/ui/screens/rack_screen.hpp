@@ -1,7 +1,8 @@
 #pragma once
 
-// The Rack screen (DESIGN.md §3.3, §4.2, decision 0029), below the Phrase
-// screen: SELECT+Down from Phrase, SELECT+Up back. One track's rack: the
+// The Rack screen (DESIGN.md §3.3, §4.2, decisions 0029, 0061), right of the Mixer:
+// SELECT+Right from the Mixer on a track's column, SELECT+Left back, SELECT+Up to
+// Song. One track's rack: the
 // channel strip (slot 0) and effect slots 1-8 on the left, the selected
 // slot's parameters on the right with their stored value, its meaning, and
 // the live value when the FX column has changed it during playback.
@@ -11,7 +12,7 @@
 //                    parameters back to their defaults; B + A empties the slot
 //   parameters:      A + Left/Right +-1, A + Up/Down +-16, B + A default
 //   L / R            previous / next track
-//   START            preview the phrase it was opened from, on this track
+//   START            play the song, like the Mixer
 
 #include "tracker/ui/shell/screen.hpp"
 
@@ -23,11 +24,11 @@ class RackScreen : public Screen {
 public:
     void handle(const Action& action, ScreenContext& ctx) override;
     void draw(Framebuffer& fb, const ScreenContext& ctx) const override;
-    void play(ScreenContext& ctx) override { ctx.transport.playPhrase(track_, phrase_); }
+    void play(ScreenContext& ctx) override { ctx.transport.playSong(0); }
     int currentTrack() const override { return track_; }
 
-    // Context from the Phrase screen: the track (and the phrase START previews).
-    void open(int track, int phrase) noexcept;
+    // The track, from the Mixer's cursor.
+    void open(int track) noexcept;
 
     int track() const noexcept { return track_; }
     int slot() const noexcept { return slot_; }
@@ -39,7 +40,6 @@ private:
     void settle(const ScreenContext& ctx) noexcept;
 
     int track_ = 0;
-    int phrase_ = 0;
     int slot_ = 0;   // 0 = strip, 1-8
     int param_ = 0;
     bool onParams_ = false;

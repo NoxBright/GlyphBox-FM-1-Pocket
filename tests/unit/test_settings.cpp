@@ -376,7 +376,9 @@ TEST_CASE("settings screen: Song, Up to Project, Right to Settings; back the sam
     CHECK(shell.screen() == AppShell::Project);
     nav(Direction::Right);
     CHECK(shell.screen() == AppShell::Settings);
-    nav(Direction::Down); // no short cut down: back the way you came
+    nav(Direction::Down); // straight back to Song (decision 0061)
+    CHECK(shell.screen() == AppShell::Song);
+    nav(Direction::Up); // and back to Settings, the last one
     CHECK(shell.screen() == AppShell::Settings);
     nav(Direction::Left);
     CHECK(shell.screen() == AppShell::Project);

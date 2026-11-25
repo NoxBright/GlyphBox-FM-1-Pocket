@@ -415,7 +415,7 @@ TEST_CASE("screenshot: the chord asks once, drops the selection it began, and th
     CHECK(r.shell.phraseScreen().row() == row + 1);
 }
 
-TEST_CASE("mini-map: off the main row it lights the path back and dims what is out of reach (decision 0059)")
+TEST_CASE("mini-map: off the main row it lights where you came from and dims what is out of reach (decisions 0059, 0061)")
 {
     Rig r(AppShell::Song);
     auto at = [&](int row, int col) { return r.shell.miniMap(r.ctx).cells[static_cast<std::size_t>(row)][static_cast<std::size_t>(col)]; };
@@ -427,9 +427,10 @@ TEST_CASE("mini-map: off the main row it lights the path back and dims what is o
     CHECK(at(0, 0).glyph == 'P');
     CHECK(at(2, 0).glyph == 'M');
     CHECK(at(0, 1).glyph == 0);
+    CHECK(at(2, 1).glyph == 0);
 
-    // On History: S where the path began (grey), PROJECT and SETTINGS passed through (colour),
-    // HISTORY here (white); the rest of the main row out of reach.
+    // On History: S where the path began (grey), HISTORY here (white), the rest of the top
+    // row reachable; the rest of the main row out of reach.
     r.act(ActionType::NavScreen, Direction::Up);
     r.act(ActionType::NavScreen, Direction::Right);
     r.act(ActionType::NavScreen, Direction::Right);
@@ -438,39 +439,96 @@ TEST_CASE("mini-map: off the main row it lights the path back and dims what is o
     for (int c = 1; c < 5; ++c) {
         CHECK(at(1, c).colour == Colour::Empty);
     }
-    CHECK(at(0, 0).colour == Colour::Title);
-    CHECK(at(0, 1).colour == Colour::Title);
+    CHECK(at(0, 0).colour == Colour::Label);
+    CHECK(at(0, 1).colour == Colour::Label);
     CHECK(at(0, 2).glyph == 'H');
     CHECK(at(0, 2).colour == Colour::Value);
-    CHECK(at(2, 0).glyph == 0); // Mixer is not on the way
+    CHECK(at(2, 0).glyph == 0); // the bottom row is not on the way
 
-    // On Project: the rest of the top row ahead, reachable.
-    r.act(ActionType::NavScreen, Direction::Left);
-    r.act(ActionType::NavScreen, Direction::Left);
-    REQUIRE(r.shell.screen() == AppShell::Project);
-    CHECK(at(0, 0).colour == Colour::Value);
-    CHECK(at(0, 1).colour == Colour::Label);
-    CHECK(at(0, 2).colour == Colour::Label);
-
-    // Below: Phrase -> Rack lights P (grey) and R (white), nothing else.
-    r.shell.setScreen(AppShell::Phrase);
+    // Back on Song, the map shows where SELECT+Up returns: HISTORY, in its own cell.
     r.act(ActionType::NavScreen, Direction::Down);
-    REQUIRE(r.shell.screen() == AppShell::Rack);
-    CHECK(at(1, 2).colour == Colour::Text);
-    CHECK(at(1, 0).colour == Colour::Empty);
-    CHECK(at(2, 2).glyph == 'R');
-    CHECK(at(2, 2).colour == Colour::Value);
+    REQUIRE(r.shell.screen() == AppShell::Song);
+    CHECK(at(0, 2).glyph == 'H');
+    CHECK(at(0, 2).colour == Colour::Label);
     CHECK(at(0, 0).glyph == 0);
-    // And Song -> Mixer.
-    r.act(ActionType::NavScreen, Direction::Up);
-    r.shell.setScreen(AppShell::Song);
+
+    // Below: Song -> Mixer lights S (grey) and M (white), the Rack beside it reachable.
     r.act(ActionType::NavScreen, Direction::Down);
     REQUIRE(r.shell.screen() == AppShell::Mixer);
     CHECK(at(1, 0).colour == Colour::Text);
+    CHECK(at(1, 2).colour == Colour::Empty);
     CHECK(at(2, 0).glyph == 'M');
     CHECK(at(2, 0).colour == Colour::Value);
+    CHECK(at(2, 1).glyph == 'R');
+    CHECK(at(2, 1).colour == Colour::Label);
+    CHECK(at(0, 0).glyph == 0);
+    // Mixer -> Rack: R here, under Chain where Groove sits on Chain's own path.
+    r.act(ActionType::NavScreen, Direction::Right);
+    REQUIRE(r.shell.screen() == AppShell::Rack);
+    CHECK(at(1, 0).colour == Colour::Text);
+    CHECK(at(2, 0).colour == Colour::Label);
+    CHECK(at(2, 1).glyph == 'R');
+    CHECK(at(2, 1).colour == Colour::Value);
+    // Song remembers the Rack for SELECT+Down.
     r.act(ActionType::NavScreen, Direction::Up);
+    REQUIRE(r.shell.screen() == AppShell::Song);
+    CHECK(at(2, 1).glyph == 'R');
+    CHECK(at(2, 0).glyph == 0);
+}
+
+TEST_CASE("the top and bottom rows: out of the row goes straight to Song, and Song returns to where you were (decision 0061)")
+{
+    Rig r(AppShell::Song);
+    auto nav = [&](Direction d) { r.act(ActionType::NavScreen, d); };
+
+    // Top row: SELECT+Down from any of its screens goes to Song, never to the screen below.
+    nav(Direction::Up);
+    REQUIRE(r.shell.screen() == AppShell::Project);
+    nav(Direction::Right);
+    REQUIRE(r.shell.screen() == AppShell::Settings);
+    nav(Direction::Down);
     CHECK(r.shell.screen() == AppShell::Song);
+    nav(Direction::Up); // back to Settings, the last one
+    CHECK(r.shell.screen() == AppShell::Settings);
+    nav(Direction::Right);
+    REQUIRE(r.shell.screen() == AppShell::History);
+    nav(Direction::Down);
+    CHECK(r.shell.screen() == AppShell::Song);
+    nav(Direction::Up);
+    CHECK(r.shell.screen() == AppShell::History);
+    nav(Direction::Left);
+    nav(Direction::Left);
+    REQUIRE(r.shell.screen() == AppShell::Project);
+    nav(Direction::Down);
+    nav(Direction::Up);
+    CHECK(r.shell.screen() == AppShell::Project);
+    nav(Direction::Down);
+
+    // Bottom row: Mixer, then Right to the Rack of the track under the cursor.
+    nav(Direction::Down);
+    REQUIRE(r.shell.screen() == AppShell::Mixer);
+    r.move(Direction::Right, 4); // track 5's VOLUME
+    REQUIRE(r.shell.mixerScreen().cell().track == 4);
+    nav(Direction::Right);
+    REQUIRE(r.shell.screen() == AppShell::Rack);
+    CHECK(r.shell.rackScreen().track() == 4);
+    nav(Direction::Left);
+    CHECK(r.shell.screen() == AppShell::Mixer);
+    nav(Direction::Right);
+    nav(Direction::Up); // straight to Song, not through the Mixer
+    CHECK(r.shell.screen() == AppShell::Song);
+    nav(Direction::Down); // back to the Rack, same track
+    CHECK(r.shell.screen() == AppShell::Rack);
+    CHECK(r.shell.rackScreen().track() == 4);
+    nav(Direction::Left);
+    nav(Direction::Up);
+    nav(Direction::Down);
+    CHECK(r.shell.screen() == AppShell::Mixer);
+
+    // Nothing below Phrase any more.
+    r.shell.setScreen(AppShell::Phrase);
+    nav(Direction::Down);
+    CHECK(r.shell.screen() == AppShell::Phrase);
 }
 
 TEST_CASE("phrase functions: above Phrase; length, beats, the phrase's CMD and transpose, each undoable (decision 0060)")

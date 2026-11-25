@@ -55,7 +55,8 @@ struct Rig {
     engine::Document doc;
     struct T : Transport {
         std::vector<std::pair<int, int>> phrases;
-        void playSong(int) override {}
+        int songs = 0;
+        void playSong(int) override { ++songs; }
         void playPhrase(int t, int p) override { phrases.emplace_back(t, p); }
         void stop() override {}
     } transport;
@@ -94,11 +95,11 @@ long count(const Framebuffer& fb, Colour c)
 
 } // namespace
 
-TEST_CASE("rack screen: SELECT+Down from Phrase; add, change and empty effects; edit parameters")
+TEST_CASE("rack screen: SELECT+Right from the Mixer; add, change and empty effects; edit parameters")
 {
     Rig r;
-    r.shell.setScreen(AppShell::Phrase);
-    r.act(ActionType::NavScreen, Direction::Down);
+    r.shell.setScreen(AppShell::Mixer);
+    r.act(ActionType::NavScreen, Direction::Right);
     REQUIRE(r.shell.screen() == AppShell::Rack);
     RackScreen& s = r.shell.rackScreen();
     CHECK(s.track() == 0);
@@ -139,19 +140,19 @@ TEST_CASE("rack screen: SELECT+Down from Phrase; add, change and empty effects; 
 
     r.act(ActionType::NextItem, Direction::Up, 2);
     CHECK(s.track() == 2);
-    r.act(ActionType::PlayStop);
-    REQUIRE(r.transport.phrases.size() == 1);
-    CHECK(r.transport.phrases[0].first == 2);
+    r.act(ActionType::PlayStop); // START plays the song, like the Mixer
+    CHECK(r.transport.songs == 1);
+    CHECK(r.transport.phrases.empty());
     r.act(ActionType::NavScreen, Direction::Up);
-    CHECK(r.shell.screen() == AppShell::Phrase);
+    CHECK(r.shell.screen() == AppShell::Song);
 }
 
 TEST_CASE("rack screen: live values show beside stored ones when the FX column changed them")
 {
     Rig r;
     REQUIRE(r.doc.edit(setRackEffect(r.doc.song(), 0, 1, EffectType::Drive)));
-    r.shell.setScreen(AppShell::Phrase);
-    r.act(ActionType::NavScreen, Direction::Down);
+    r.shell.setScreen(AppShell::Mixer);
+    r.act(ActionType::NavScreen, Direction::Right);
     r.act(ActionType::Move, Direction::Down);
     r.act(ActionType::Move, Direction::Right);
     r.telemetry.rack.valid = true;
@@ -166,7 +167,7 @@ TEST_CASE("rack screen: live values show beside stored ones when the FX column c
 TEST_CASE("FX addresses 9x, Ax and Bx decode as the mixer's parameters, not an empty rack slot")
 {
     const Rack rack{}; // an empty rack: the mixer's parameters must still show
-    constexpr std::string_view names[3] = {"SEND A", "SEND B", "MASTER"};
+    constexpr std::string_view names[3] = {"DELAY", "REVERB", "MASTER"};
     for (int m = 0; m < 3; ++m) {
         const auto address = static_cast<std::uint8_t>((kFxSlotBusA + m) << 4); // parameter 0
         Framebuffer shown;
@@ -183,8 +184,8 @@ TEST_CASE("FX addresses 9x, Ax and Bx decode as the mixer's parameters, not an e
 TEST_CASE("rack screen: after an undo empties the slot, or another track, the first press acts on what is there")
 {
     Rig r;
-    r.shell.setScreen(AppShell::Phrase);
-    r.act(ActionType::NavScreen, Direction::Down);
+    r.shell.setScreen(AppShell::Mixer);
+    r.act(ActionType::NavScreen, Direction::Right);
     RackScreen& s = r.shell.rackScreen();
     r.act(ActionType::Move, Direction::Down); // slot 1
     r.act(ActionType::Confirm);               // FILTER

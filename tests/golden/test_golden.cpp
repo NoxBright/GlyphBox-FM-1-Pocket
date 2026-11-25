@@ -64,7 +64,7 @@ constexpr Case kCases[] = {
     {"phrase_length", Start::Phrase, "phrase_length.log"},
     {"screenshot_menu", Start::Phrase, "screenshot_menu.log"},
     {"file_browse", Start::Phrase, "file_browse.log"},
-    {"rack_filter", Start::Phrase, "rack_filter.log"},
+    {"rack_filter", Start::Song, "rack_filter.log"},
     {"mixer_send", Start::Phrase, "mixer_send.log"},
     {"shell_navigation", Start::Phrase, "nav_demo.log"},
     {"song_new_project", Start::Song, nullptr},

@@ -254,14 +254,11 @@ TEST_CASE("the History screen lists undo and redo steps, at the end of the top r
     CHECK(r.shell.screen() == AppShell::History);
     r.act(ActionType::NavScreen, Direction::Right); // the end of the row
     r.act(ActionType::NavScreen, Direction::Up);
-    r.act(ActionType::NavScreen, Direction::Down);
     CHECK(r.shell.screen() == AppShell::History);
     r.act(ActionType::Redo); // works here as everywhere
     CHECK(r.doc.redoSteps() == 0);
     r.shell.draw(r.fb, r.ctx);
-    r.act(ActionType::NavScreen, Direction::Left);
-    r.act(ActionType::NavScreen, Direction::Left);
-    r.act(ActionType::NavScreen, Direction::Down);
+    r.act(ActionType::NavScreen, Direction::Down); // straight back to Song (decision 0061)
     CHECK(r.shell.screen() == AppShell::Song);
 }
 

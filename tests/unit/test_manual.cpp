@@ -117,8 +117,8 @@ TEST_CASE("the MANUAL's effects table lists every effect's parameters, in order"
             expected.emplace_back(std::string(tracker::engine::effectInfo(t).name), &tracker::engine::effectInfo(t));
         }
     }
-    expected.emplace_back("SEND A", &tracker::engine::mixerInfo(kBusA));
-    expected.emplace_back("SEND B", &tracker::engine::mixerInfo(kBusB));
+    expected.emplace_back("DELAY", &tracker::engine::mixerInfo(kBusA));
+    expected.emplace_back("REVERB", &tracker::engine::mixerInfo(kBusB));
     expected.emplace_back("MASTER", &tracker::engine::mixerInfo(kMaster));
     REQUIRE(rows.size() == expected.size());
     for (std::size_t i = 0; i < expected.size(); ++i) {

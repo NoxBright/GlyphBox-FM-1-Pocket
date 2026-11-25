@@ -95,7 +95,7 @@ void drawFxDecode(Framebuffer& fb, int row, std::uint8_t address, std::uint8_t v
         drawTextAt(fb, 0, row, "STRIP", Colour::Accent);
         col = 6;
     } else if (slot >= kFxSlotBusA) {
-        constexpr std::string_view names[3] = {"SEND A", "SEND B", "MASTER"};
+        constexpr std::string_view names[3] = {"DELAY", "REVERB", "MASTER"};
         drawTextAt(fb, 0, row, names[slot - kFxSlotBusA], Colour::Accent);
         col = 7;
     } else {
@@ -103,7 +103,7 @@ void drawFxDecode(Framebuffer& fb, int row, std::uint8_t address, std::uint8_t v
         drawTextAt(fb, 3, row, info.name, info.type == EffectType::None ? Colour::Empty : Colour::Name);
         col = 10;
     }
-    // An empty rack slot. The mixer's (send A, send B, master) have no effect type
+    // An empty rack slot. The mixer's (delay, reverb, master) have no effect type
     // but always have their parameters.
     if (slot > 0 && slot < kFxSlotBusA && info.type == EffectType::None) {
         drawTextAt(fb, col, row, "NO EFFECT HERE (RACK)", Colour::Empty);

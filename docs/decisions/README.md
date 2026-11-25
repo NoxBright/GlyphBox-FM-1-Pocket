@@ -64,3 +64,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0058](0058-screenshot-menu.md) | Screenshots: SELECT+B+A, Share or F12, then SAVE or COPY | accepted |
 | [0059](0059-top-row-and-path-map.md) | A top row from Song, Mixer below Song, and a mini-map of the path back | accepted |
 | [0060](0060-phrase-functions-and-icon.md) | Phrase Functions above Phrase (length, beats, a phrase CMD, transpose); the app icon | accepted |
+| [0061](0061-song-sub-rows.md) | Song's rows as sub-menus: the Rack beside the Mixer, straight back to Song, Song remembers; sends named DELAY and REVERB | accepted |

@@ -177,16 +177,17 @@ Constraints:
 
 Screens are arranged on a 2D grid; SELECT+D‑pad moves between neighbours.
 
-**The map** (decision 0059): the main row, a top row reached only from Song, and one screen below each main screen. Off the main row you go back the way you came, never by a short cut: SELECT+Left along the top row and SELECT+Down from PROJECT, SELECT+Up from a screen below.
+**The map** (decisions 0059, 0061): the main row; a top row (PROJECT, SETTINGS, HISTORY) and a bottom row (MIXER, RACK) that hang off Song like sub‑menus; and one screen above or below some main screens. Along Song's rows SELECT+Left/Right; out of them toward Song (SELECT+Down from the top row, SELECT+Up from the bottom) straight back to Song from any of their screens. Song's SELECT+Up and SELECT+Down return to the screen of each row you left (PROJECT and MIXER at first); the Rack opens on the track under the Mixer's cursor. Every other screen off the main row goes back to the screen it hangs from.
 
 ```
  PROJECT → SETTINGS → HISTORY          FILE (Sample)
                      FUNCTIONS
    SONG  →  CHAIN  →  PHRASE  →  INSTRUMENT  →  TABLE
-  MIXER     GROOVE    RACK        SAMPLE / WAVE
+  MIXER  →  RACK
+            GROOVE (below Chain)                SAMPLE / WAVE
 ```
 
-**Mini‑map** (bottom of the right panel, 5 × 3 cells): on the main row, `SCPIT` with the current letter in Title colour and, above and below it, the screens SELECT+Up / SELECT+Down open (on Song: `P` above, `M` below; on a Sample instrument: `F` above, `S` below). Off the main row it shows the path back: the main‑row letter it started from in Text grey, the screens passed through in Title colour, the current one in Value white, the rest of the top row ahead in Label grey, and everything out of reach in Empty.
+**Mini‑map** (bottom of the right panel, 5 × 3 cells): on the main row, `SCPIT` with the current letter in Title colour and, above and below it, the screens SELECT+Up / SELECT+Down open (on Song: the top‑row and bottom‑row screens it returns to, each in its own cell; on a Sample instrument: `F` above, `S` below). Off the main row: the main‑row letter it came from in Text grey, the current one in Value white, the rest of its row in Label grey, and everything out of reach in Empty. RACK shares GROOVE's cell under Chain, and HISTORY shares FUNCTIONS' above Phrase; the map shows only one path, so never both.
 
 **Screen framework — as built (M1.6a).** `ui/shell/`: the **AppShell** owns the screens, moves along the map with SELECT+Left/Right, turns START into play/stop (START while playing stops; while stopped, the current screen decides what to play), and draws the frame (`drawFrame`: bezels and both side panels). Screens implement one small interface (`handle` an action, `draw` the centre panel, `play`). They see the world only through a **ScreenContext**: the `Document` (every change is an edit op), a **Transport** (play/stop requests; the app maps them to engine commands, tests record them) and a **Telemetry** snapshot taken once per frame (per‑track play position, phrase and sounding note; audio levels and diagnostics). The UI never reads audio‑thread state directly.
 
@@ -215,7 +216,7 @@ Screens are arranged on a 2D grid; SELECT+D‑pad moves between neighbours.
 
 - **File** (SELECT+Up from a Sample instrument, SELECT+Down back to it; the mini‑map lights `F` above `I`; decision 0054, it was above Phrase): browses sub‑folders and WAV files (A opens a folder or `../`, imports a WAV; B goes up; L/R change the target instrument). An import goes into that instrument's sample slot; an empty instrument takes the slot with its own number, becomes a Sample instrument and is named after the file. Opens at the home folder or `--samples DIR` (M2.7, decision 0025).
 
-- **Rack** (SELECT+Down from Phrase, SELECT+Up back; mini‑map `R`) — **as built (M3.4, decision 0029):** strip + slots 1–8 on the left; the selected slot's parameters on the right with stored hex, meaning (from the metadata) and ▶ live value when the FX column changed it. On a slot: A adds the last effect, A+Left/Right changes type (defaults, one undo step), B+A empties. On a parameter: A±1/±16, B+A default. L/R track; START previews the phrase it came from. FX cells decode as `S1 FILTER CUTOFF 8.4KHZ` on Phrase and Table screens.
+- **Rack** (SELECT+Right from the Mixer, for the track under its cursor; SELECT+Left back, SELECT+Up to Song; mini‑map `R`, decision 0061) — **as built (M3.4, decision 0029):** strip + slots 1–8 on the left; the selected slot's parameters on the right with stored hex, meaning (from the metadata) and ▶ live value when the FX column changed it. On a slot: A adds the last effect, A+Left/Right changes type (defaults, one undo step), B+A empties. On a parameter: A±1/±16, B+A default. L/R track; START plays the song (it previewed the phrase it came from until decision 0061). FX cells decode as `S1 FILTER CUTOFF 8.4KHZ` on Phrase and Table screens.
 
 **Starter kit (M1.6a, decision 0016).** Every new project gets five sounds generated in code (`engine/sample/starter_kit.*`): KICK, SNARE, HAT, BASS (loops, root C‑3) and LEAD (loops, root C‑4) in sample slots 00–04, with Sample instruments 00–04 playing them. The looping tones are whole numbers of waveform cycles long, so their loops are seamless. Slots are named `KIT:<NAME>`; save/load (M1.7) regenerates them from the name instead of storing audio.
 
@@ -282,11 +283,11 @@ The 18 spare cells leave room for a second CMD column later if needed, or a mini
 
 | Digit | Meaning | Range |
 |---|---|---|
-| 1st | Rack slot | `0` = channel strip (volume, pan, send A, send B, width…), `1`–`8` = effect slots |
+| 1st | Rack slot | `0` = channel strip (volume, pan, delay send, reverb send, width…), `1`–`8` = effect slots |
 | 2nd | Parameter of that slot | `0`–`F` |
 | 3rd–4th | Value | `00`–`FF`, mapped by the effect onto its own range (Hz, dB, ms…) |
 
-So `0280` = channel strip, parameter 2 (send A), value 80. The two halves are drawn in different palette colours instead of with a space, so the address/value split reads at a glance without costing a cell.
+So `0280` = channel strip, parameter 2 (the delay send, labelled DELAY), value 80. The two halves are drawn in different palette colours instead of with a space, so the address/value split reads at a glance without costing a cell.
 
 **Revealing the parameters (keeps the phrase screen dense):**
 - The phrase screen shows only the raw 4 characters.
@@ -416,7 +417,7 @@ This avoids the data races LGPT and many trackers live with, gives undo/redo for
   - FX values are **smoothed** over ~5 ms to avoid zipper noise and clicks (pillar 1).
   - FX changes are live: they last until changed again. Pressing play **resets every rack to its stored values and clears every effect's memory** (and the busses, master and voices, M4.1), so playback is deterministic from any start point: an export equals live playback bit for bit. Chasing earlier FX writes when starting mid‑song is a post‑v1 option.
 - **Rack framework — as built (M3.2, decision 0027):** effects are objects built on the UI thread by `RackHost` and swapped into the engine (old ones handed back), like samples; a slot whose effect does not match its type passes sound through. Static metadata (`engine/rack/effect_info.hpp`) names every parameter with unit, range, curve and default for all seven effects and the strip. The engine keeps **live racks** in the song's byte layout: rack edits copy into them, the FX column writes them (slot 0 = strip), play resets them. Parameters glide over 5 ms. Effects run on each stretch between events, after the voices, also on silent tracks. All seven v1 effects are built (M3.3, decision 0028): TPT state‑variable filter (cutoff glides in octaves), drive, bit crush, cookbook EQ (shelves at 200 Hz / 5 kHz, swept peak), soft‑knee compressor, chorus and delay (10–500 ms, tone in the loop).
-- **Busses, master, mixer — as built (M3.5, decision 0030):** the song's `Mixer` block (send A delay, send B Freeverb‑style reverb, master EQ → limiter → volume) is saved as an optional `MIXR` chunk. Strips apply WIDTH and feed post‑fader sends; returns join the master. The FX column reaches the mixer as slots `9` (send A), `A` (send B), `B` (master). Every default is an exact no‑op, so earlier renders are bit‑identical. The Mixer screen sits below the Rack.
+- **Busses, master, mixer — as built (M3.5, decision 0030):** the song's `Mixer` block (send A delay, send B Freeverb‑style reverb, master EQ → limiter → volume) is saved as an optional `MIXR` chunk. Strips apply WIDTH and feed post‑fader sends; returns join the master. The FX column reaches the mixer as slots `9` (send A), `A` (send B), `B` (master). Every default is an exact no‑op, so earlier renders are bit‑identical. The Mixer screen sat below the Rack; it is below Song since decision 0059, with the Rack to its right since 0061. The screens call the busses by what they are, DELAY and REVERB, and so do the strip's send levels (decision 0061).
 - Voice budget: 8 tracks × (1 active + 1 release tail for de‑click on retrigger) = 16 voices max. Fixed, preallocated.
 - **As built (M1.5, decision 0015):**
   - Render path: sequencer events → per‑track voices → channel strip (volume, pan) → master bus → safety clipper → device. Events are applied **sample‑accurately**: voices render up to each event's frame, the event is applied, rendering continues.

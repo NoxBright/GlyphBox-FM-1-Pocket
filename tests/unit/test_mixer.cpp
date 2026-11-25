@@ -278,9 +278,8 @@ TEST_CASE("mixer screen: below Song; edits strips, busses and master; resets to 
 {
     ScreenRig r;
     r.shell.setScreen(ui::AppShell::Phrase);
-    r.act(ui::ActionType::NavScreen, ui::Direction::Down);
-    r.act(ui::ActionType::NavScreen, ui::Direction::Down); // nothing below Rack any more (decision 0059)
-    REQUIRE(r.shell.screen() == ui::AppShell::Rack);
+    r.act(ui::ActionType::NavScreen, ui::Direction::Down); // nothing below Phrase any more (decision 0061)
+    REQUIRE(r.shell.screen() == ui::AppShell::Phrase);
     r.shell.setScreen(ui::AppShell::Song);
     r.act(ui::ActionType::NavScreen, ui::Direction::Down);
     REQUIRE(r.shell.screen() == ui::AppShell::Mixer);
@@ -289,7 +288,7 @@ TEST_CASE("mixer screen: below Song; edits strips, busses and master; resets to 
     CHECK(m.cell().param == kStripVolume);
 
     r.act(ui::ActionType::Move, ui::Direction::Right, 2); // track 3
-    r.act(ui::ActionType::Move, ui::Direction::Down, 2);  // SEND A
+    r.act(ui::ActionType::Move, ui::Direction::Down, 2);  // DELAY (the send level)
     REQUIRE(m.cell().track == 2);
     REQUIRE(m.cell().param == kStripSendA);
     r.act(ui::ActionType::ValueChange, ui::Direction::Up);

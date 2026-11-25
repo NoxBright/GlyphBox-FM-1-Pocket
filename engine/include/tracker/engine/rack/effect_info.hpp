@@ -46,7 +46,7 @@ struct EffectInfo {
 // The table for an effect type (None: no parameters).
 const EffectInfo& effectInfo(model::EffectType type) noexcept;
 
-// The channel strip (rack slot 0): VOLUME, PAN, SEND A, SEND B, WIDTH.
+// The channel strip (rack slot 0): VOLUME, PAN, DELAY and REVERB (the send levels), WIDTH.
 const EffectInfo& stripInfo() noexcept;
 
 // The mixer's parameters (decision 0030): kBusA (delay), kBusB (reverb), kMaster.

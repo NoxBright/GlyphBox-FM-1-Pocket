@@ -76,8 +76,8 @@ constexpr EffectInfo kDelay{EffectType::Delay, "DELAY", 4, {{
 constexpr EffectInfo kStrip{EffectType::None, "STRIP", 5, {{
     P("VOLUME", "DB", 0.0f, 1.0f, Curve::Volume, 0xC0),
     P("PAN", "", -100.0f, 100.0f, Curve::Centered, 0x80),
-    P("SEND A", "DB", 0.0f, 1.0f, Curve::Volume, 0x00),
-    P("SEND B", "DB", 0.0f, 1.0f, Curve::Volume, 0x00),
+    P("DELAY", "DB", 0.0f, 1.0f, Curve::Volume, 0x00),  // how much goes to the delay (decision 0061)
+    P("REVERB", "DB", 0.0f, 1.0f, Curve::Volume, 0x00), // and to the reverb
     P("WIDTH", "%", 0.0f, 100.0f, Curve::Linear, 0xFF),
 }}};
 

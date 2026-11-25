@@ -1,22 +1,26 @@
 # tracker input log v1
-# Phrase -> SELECT+Down to the Rack screen (track 1), slot 1, A adds a FILTER, Right to its parameters, CUTOFF down 32 (DF).
+# Song -> SELECT+Down to the Mixer -> SELECT+Right to the Rack screen (track 1; decision 0061), slot 1, A adds a FILTER, Right to its parameters, CUTOFF down 32 (DF).
 0 0000
 4 0040
 6 0042
 8 0040
 10 0000
-12 0002
-14 0000
-16 0010
+12 0040
+14 0048
+16 0040
 18 0000
-20 0008
+20 0002
 22 0000
-24 0002
+24 0010
 26 0000
-28 0010
-30 0012
-32 0010
-34 0012
+28 0008
+30 0000
+32 0002
+34 0000
 36 0010
-38 0000
-end 44
+38 0012
+40 0010
+42 0012
+44 0010
+46 0000
+end 52

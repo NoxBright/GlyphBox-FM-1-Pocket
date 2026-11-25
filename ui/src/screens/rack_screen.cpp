@@ -36,10 +36,9 @@ const RackSlot& slotOf(const Rack& rack, int slot) noexcept
 
 } // namespace
 
-void RackScreen::open(int track, int phrase) noexcept
+void RackScreen::open(int track) noexcept
 {
     track_ = std::clamp(track, 0, kTrackCount - 1);
-    phrase_ = std::clamp(phrase, 0, kPhraseCount - 1);
 }
 
 // A new effect in the slot: type and every parameter at its default (one undo step).

@@ -1,10 +1,11 @@
 #pragma once
 
 // The Mixer screen (DESIGN.md §3.3, decision 0030), below the Song screen:
-// SELECT+Down from Song, SELECT+Up back (decision 0059).
-//   top:    every track's VOLUME, PAN, SEND A, SEND B and WIDTH (its channel
-//           strip) with a level meter
-//   bottom: send A (delay), send B (reverb) and the master (EQ, limiter, volume)
+// SELECT+Down from Song, SELECT+Up back (decision 0059); SELECT+Right opens the
+// Rack of the track under the cursor (decision 0061).
+//   top:    every track's VOLUME, PAN, DELAY and REVERB (how much it sends to
+//           each) and WIDTH (its channel strip) with a level meter
+//   bottom: the delay, the reverb and the master (EQ, limiter, volume)
 // The D-pad moves to the nearest value in that direction. A + Left/Right +-1,
 // A + Up/Down +-16, B + A resets to the default. Values changed live by the FX
 // column show in the play colour. START plays the song.

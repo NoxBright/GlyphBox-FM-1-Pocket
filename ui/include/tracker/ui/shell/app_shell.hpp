@@ -35,12 +35,13 @@ namespace tracker::ui {
 
 class AppShell {
 public:
-    // Main row of the screen map, then the screens off it (decision 0059):
-    //   top row, from Song only:  PROJECT - SETTINGS - HISTORY (Up from Song, then Right)
-    //   below Song MIXER, below Chain GROOVE, below Phrase RACK, below Instrument the
-    //   Sample or Wave screen (by the instrument's type), above a Sample instrument FILE,
-    //   above Phrase its FUNCTIONS (decision 0060).
-    // Off the main row you go back the way you came: Down from Project, Up from below.
+    // Main row of the screen map, then the screens off it (decisions 0059-0061):
+    //   top row, from Song only:     PROJECT - SETTINGS - HISTORY (Up from Song, then Right)
+    //   bottom row, from Song only:  MIXER - RACK (Down from Song, then Right)
+    //   below Chain GROOVE, below Instrument the Sample or Wave screen (by the instrument's
+    //   type), above a Sample instrument FILE, above Phrase its FUNCTIONS.
+    // Out of Song's rows toward Song goes straight to Song, which returns to the screen of
+    // each row you left; the other screens go back to the one they hang from.
     enum ScreenId : int {
         Song = 0, Chain, Phrase, Instrument, Table, ScreenCount,
         Project = ScreenCount, Groove, File, Rack, Mixer, SampleEdit, WaveEdit, Settings, History, PhraseFx,
@@ -105,10 +106,10 @@ private:
     bool instrumentIsSample(const ScreenContext& ctx) const noexcept;
     int mapColumn() const noexcept
     {
-        return current_ == Rack || current_ == PhraseFx                               ? Phrase
+        return current_ == PhraseFx                                                   ? Phrase
                : (current_ == File || current_ == SampleEdit || current_ == WaveEdit) ? Instrument
                : current_ == Groove                                                   ? Chain
-               : offRow()                                                             ? Song // the top row and Mixer
+               : offRow()                                                             ? Song // the top and bottom rows
                                                                                       : current_;
     }
 
@@ -128,6 +129,9 @@ private:
     std::unique_ptr<HistoryScreen> history_;
     std::unique_ptr<PhraseFunctionsScreen> phraseFx_;
     void openInstrumentEditor(const ScreenContext& ctx);
+    void openRack() noexcept;
+    int lastTop_ = Project;   // the top-row screen Song's SELECT+Up returns to
+    int lastBottom_ = Mixer;  // the bottom-row screen Song's SELECT+Down returns to
     int current_ = Phrase;
     PadBits held_ = 0;
     bool hasLast_ = false;
