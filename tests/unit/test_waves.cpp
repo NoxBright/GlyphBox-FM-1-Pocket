@@ -13,6 +13,7 @@
 #include "tracker/engine/synth/chip_params.hpp"
 #include "tracker/engine/synth/drawn_waves.hpp"
 #include "tracker/ui/framebuffer.hpp"
+#include "tracker/ui/layout.hpp"
 #include "tracker/ui/shell/app_shell.hpp"
 
 #include <doctest.h>
@@ -720,9 +721,33 @@ TEST_CASE("sample screen: SLICE and SL ST move one slice's start, never past its
     r.act(ActionType::PageJump, Direction::Down);
     CHECK(s.field() == S::SliceStart);
 
-    // Turning SLICES off takes the rows away and the cursor with them.
+    // START on SLICE or SL ST auditions the slice being edited (3): the root note plus 3.
+    const int root = readSampleParams(r.doc.song().instruments[0]).rootNote;
+    r.act(ActionType::PlayStop);
+    CHECK(r.transport.lastNote == root + 3);
+    r.act(ActionType::PageJump, Direction::Up); // START: the root note, slice 0
+    r.act(ActionType::PlayStop);
+    CHECK(r.transport.lastNote == root);
+    r.act(ActionType::PageJump, Direction::Down);
+    REQUIRE(s.field() == S::SliceStart);
+
+    // Turning SLICES off (as an undo can) takes the rows away and the cursor with them. Drawn
+    // before the next press, the lit label is the one the cursor shows (SLICES), as after it.
     REQUIRE(r.doc.edit(setInstrumentParam(r.doc.song(), 0, sample_param::kSlices, 0)));
-    r.act(ActionType::Move, Direction::Down);
+    // The centre panel only: the side panel's LAST shows the press.
+    const auto centre = [&] {
+        std::vector<std::uint8_t> px;
+        for (int y = ui::layout::kCentre.y; y < ui::layout::kCentre.bottom(); ++y) {
+            const auto row = r.fb.pixels().begin() + y * ui::layout::kScreenW;
+            px.insert(px.end(), row + ui::layout::kCentre.x, row + ui::layout::kCentre.x + ui::layout::kCentre.w);
+        }
+        return px;
+    };
+    r.shell.draw(r.fb, r.ctx);
+    const std::vector<std::uint8_t> stale = centre();
+    r.act(ActionType::Move, Direction::Right); // nothing to the right of SLICES: only settles the cursor
+    REQUIRE(s.field() == S::Slices);
+    CHECK(stale == centre());
     CHECK(s.field() != S::Slice);
     CHECK(s.field() != S::SliceStart);
     // And B+Down in the left column stops at LOOP ST again (the cursor went to SLICES, on the right).

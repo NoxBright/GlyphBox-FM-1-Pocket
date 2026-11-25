@@ -237,7 +237,21 @@ void SampleScreen::handle(const Action& a, ScreenContext& ctx)
 void SampleScreen::play(ScreenContext& ctx)
 {
     const Instrument& inst = current(ctx, instrument_);
-    const int note = inst.type == InstrumentType::Sample ? engine::readSampleParams(inst).rootNote : 48;
+    if (inst.type != InstrumentType::Sample) {
+        ctx.transport.previewNote(track_, instrument_, 48);
+        return;
+    }
+    const SampleParams p = engine::readSampleParams(inst);
+    int note = p.rootNote;
+    if (field_ >= F::Slice && sliced(p)) {
+        // On SLICE or SL ST: the slice being edited, which plays that many semitones above the
+        // root; past B-9 the same slice an octave of slices lower (slices wrap every SLICES notes).
+        const int slice = std::clamp(slice_, 1, p.slices - 1);
+        note += slice;
+        if (note >= engine::model::kNoteCount) {
+            note -= p.slices;
+        }
+    }
     ctx.transport.previewNote(track_, instrument_, note);
 }
 
@@ -360,7 +374,8 @@ void SampleScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         if (f >= F::Slice && !slicing) {
             continue; // only while SLICES is on
         }
-        drawTextAt(fb, rightColumn(f) ? kRightLabel : kLeftLabel, rowOf(f), kLabels[f], f == field_ ? Colour::Text : Colour::Label);
+        // `field`, not field_: after an undo turns SLICES off the cursor is on SLICES, and so is the lit label.
+        drawTextAt(fb, rightColumn(f) ? kRightLabel : kLeftLabel, rowOf(f), kLabels[f], f == field ? Colour::Text : Colour::Label);
         const bool off = (f == F::LoopStart && p.loop == LoopMode::Off) ||
                          ((f == F::Reverse || f == F::Normalise || f == F::Slices || f == F::Loop) && values[f][1] == 'F');
         const bool evenStart = f == F::SliceStart && starts.at(slice) == 0;
