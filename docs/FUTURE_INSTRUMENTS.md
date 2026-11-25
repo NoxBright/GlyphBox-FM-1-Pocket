@@ -29,7 +29,7 @@ Every `Instrument` is a fixed 64-byte block (`type`, 3 reserved bytes, 12-byte n
 | `40–45` | MIDI Out | channel, velocity, program, bend range, CC, volume CC |
 | `46–47` | CEPH | mod decay, fine |
 
-**Free bytes now:** `23` and `39` (2 bytes), since CEPH took `27–31` and `46–47` (decision 0052). It fit with **zero binary format change** (`sizeof(Song)` stays 95,192 bytes; older files load unchanged).
+**Free bytes now:** `23` and `39` (2 bytes), since CEPH took `27–31` and `46–47` (decision 0052). It fit with **zero binary format change** (`sizeof(Song)` stayed 95,192 bytes; older files load unchanged). The slice starts of decision 0056 later added their own pool (111,576 bytes).
 - Further synths will need to share a slice with CEPH (keeping every other type's settings) or an optional, backward-compatible `.trk` chunk for extra parameters.
 
 ---

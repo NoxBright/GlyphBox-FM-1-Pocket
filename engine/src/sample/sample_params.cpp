@@ -57,6 +57,26 @@ void writeSampleParams(model::Instrument& inst, const SampleParams& p) noexcept
     inst.params[kSlices] = p.slices;
 }
 
+std::uint32_t sliceStartFrame(std::uint32_t startFrame, std::uint32_t endFrame, int n, int k,
+                              const model::SliceStarts* starts, std::uint32_t frames) noexcept
+{
+    if (n < 1 || k <= 0) {
+        return startFrame;
+    }
+    if (k >= n) {
+        return endFrame;
+    }
+    const std::uint64_t length = endFrame > startFrame ? endFrame - startFrame : 0;
+    std::uint32_t previous = startFrame;
+    for (int i = 1; i <= k; ++i) {
+        const auto even = startFrame + static_cast<std::uint32_t>(length * static_cast<std::uint64_t>(i) / static_cast<std::uint64_t>(n));
+        const std::uint16_t set = starts != nullptr ? starts->at(i) : std::uint16_t{0};
+        const std::uint32_t at = set != 0 ? pointToFrame(set, frames) : even;
+        previous = std::clamp(at, previous, std::max(previous, endFrame));
+    }
+    return previous;
+}
+
 model::Instrument makeSampleInstrument(std::uint8_t slot, std::string_view name) noexcept
 {
     model::Instrument inst;

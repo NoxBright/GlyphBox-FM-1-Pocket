@@ -75,6 +75,7 @@ inline constexpr std::uint16_t kMaxTempo = 999;
 // Fixed-length names, padded with '\0' (not necessarily terminated).
 inline constexpr std::size_t kNameLength = 12;
 inline constexpr std::size_t kProjectNameLength = 16;
+inline constexpr int kSliceCount = 64; // a Sample instrument's SLICES, at most (decision 0056)
 inline constexpr std::size_t kSampleFileLength = 64; // file name inside the project's samples/ folder
 
 template <std::size_t N>

@@ -8,7 +8,8 @@
 namespace tracker::engine {
 
 void SampleVoice::start(const SampleData* data, const SampleParams& p, std::uint8_t note, float gain,
-                        int outputRate, std::uint8_t offset, const EnvelopeParams& env) noexcept
+                        int outputRate, std::uint8_t offset, const EnvelopeParams& env,
+                        const model::SliceStarts* slices) noexcept
 {
     active_ = false;
     data_ = data;
@@ -29,9 +30,8 @@ void SampleVoice::start(const SampleData* data, const SampleParams& p, std::uint
     if (sliced_) {
         const int n = p.slices;
         const int index = ((static_cast<int>(note) - static_cast<int>(p.rootNote)) % n + n) % n;
-        const std::uint64_t length = end_ - start_;
-        const auto from = start_ + static_cast<std::uint32_t>(length * static_cast<std::uint64_t>(index) / static_cast<std::uint64_t>(n));
-        const auto to = start_ + static_cast<std::uint32_t>(length * static_cast<std::uint64_t>(index + 1) / static_cast<std::uint64_t>(n));
+        const auto from = sliceStartFrame(start_, end_, n, index, slices, data->frames);
+        const auto to = sliceStartFrame(start_, end_, n, index + 1, slices, data->frames);
         if (from >= to) {
             return; // a slice shorter than one frame
         }

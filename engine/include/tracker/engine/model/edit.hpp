@@ -75,6 +75,8 @@ EditOp setWavePoint(const Song& s, int wave, int frame, int point, std::int8_t v
 EditOp setWaveFrameCount(const Song& s, int wave, int count) noexcept; // 1-16
 std::vector<EditOp> setWaveFrame(const Song& s, int wave, int frame, std::span<const std::int8_t> points); // 64 points
 EditOp setProjectTranspose(const Song& s, std::int8_t semitones) noexcept;
+// Where slice `k` (1 to kSliceCount - 1) of an instrument starts: a 16-bit point, 0 = even.
+EditOp setSliceStart(const Song& s, int instrument, int k, std::uint16_t point) noexcept;
 
 // Several bytes (1-8) of an instrument's parameter block at once, e.g. a
 // 16-bit sample point. `param` is the first byte's index (0-47).

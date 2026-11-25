@@ -20,12 +20,12 @@ public:
     Voice& operator=(const Voice&) = delete;
 
     void startSample(const SampleData* data, const SampleParams& p, std::uint8_t note, float gain, int rate,
-                     std::uint8_t offset, const EnvelopeParams& env) noexcept
+                     std::uint8_t offset, const EnvelopeParams& env, const model::SliceStarts* slices = nullptr) noexcept
     {
         kind_ = Kind::Sample;
         chipVoice_.stop();
         cephVoice_.stop();
-        sampleVoice_.start(data, p, note, gain, rate, offset, env);
+        sampleVoice_.start(data, p, note, gain, rate, offset, env, slices);
     }
 
     void startChip(model::InstrumentType type, const ChipParams& p, const EnvelopeParams& env, std::uint8_t note,

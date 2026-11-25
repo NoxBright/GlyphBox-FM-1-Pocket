@@ -230,6 +230,23 @@ struct DrawnWave {
     bool operator==(const DrawnWave&) const = default;
 };
 
+// --- Slice starts (decision 0056) -----------------------------------------------------
+// Where each slice of a Sample instrument begins, as 16-bit points into the sample (like
+// START and END), little-endian. Slice k's start is entry k (entry 0 is unused: slice 0
+// starts at START). 0000 means "where equal slices would put it", so a song without them
+// plays exactly as before.
+
+struct SliceStarts {
+    std::array<std::uint8_t, 2 * kSliceCount> bytes{};
+
+    std::uint16_t at(int k) const noexcept
+    {
+        const auto i = static_cast<std::size_t>(2 * k);
+        return static_cast<std::uint16_t>(bytes[i] | (bytes[i + 1] << 8));
+    }
+    bool operator==(const SliceStarts&) const = default;
+};
+
 // --- The song --------------------------------------------------------------------
 
 struct Song {
@@ -244,6 +261,7 @@ struct Song {
     std::array<SampleSlot, kSampleSlots> samples{};
     Mixer mixer{};
     std::array<DrawnWave, kWaveCount> waves{};
+    std::array<SliceStarts, kInstrumentCount> slices{}; // decision 0056
 
     static constexpr std::array<Groove, kGrooveCount> defaultGrooves() noexcept
     {
@@ -268,6 +286,7 @@ static_assert(sizeof(SampleSlot) == 64);
 static_assert(sizeof(ProjectSettings) == 24);
 static_assert(sizeof(Mixer) == 96);
 static_assert(sizeof(DrawnWave) == 16 + kWaveFrames * kWaveLength);
+static_assert(sizeof(SliceStarts) == 2 * kSliceCount && alignof(SliceStarts) == 1);
 
 // Byte-aligned except ProjectSettings (u16/u32), so no hidden padding anywhere:
 static_assert(alignof(PhraseStep) == 1 && alignof(Chain) == 1 && alignof(Rack) == 1);
@@ -275,7 +294,7 @@ static_assert(sizeof(Song) == sizeof(ProjectSettings) + kSongRows * sizeof(SongR
                                   kPhraseCount * sizeof(Phrase) + kInstrumentCount * sizeof(Instrument) +
                                   kTableCount * sizeof(Table) + kGrooveCount * sizeof(Groove) +
                                   kTrackCount * sizeof(Rack) + kSampleSlots * sizeof(SampleSlot) + sizeof(Mixer) +
-                                  kWaveCount * sizeof(DrawnWave),
+                                  kWaveCount * sizeof(DrawnWave) + kInstrumentCount * sizeof(SliceStarts),
               "Song must have no padding between pools");
 
 // DESIGN.md §5.3: the song is small plain data.

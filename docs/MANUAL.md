@@ -141,7 +141,8 @@ A close‑up of the instrument's sample. The waveform zooms in around the point 
 - **START, END, LOOP, LOOP ST:** as on the Instrument screen, but A+Left/Right moves a point by one pixel of the current zoom and A+Up/Down by 16 pixels. At high zoom you can place a point on a single frame.
 - **REVERSE:** plays the region backwards.
 - **NORMALISE:** makes the sample as loud as it can be without clipping. The decode line shows the gain.
-- **SLICES:** `OFF`, or 2–64 equal slices of START..END. The root note plays the first slice, the next semitone the second, and so on, wrapping round. Every slice plays at its own speed: good for chopping a drum loop across the keys.
+- **SLICES:** `OFF`, or 2–64 slices of START..END, equal to begin with. The root note plays the first slice, the next semitone the second, and so on, wrapping round. Every slice plays at its own speed: good for chopping a drum loop across the keys.
+- **SLICE** and **SL ST** (under LOOP ST, while SLICES is on) move where a slice starts, for loops whose hits are not evenly spaced. SLICE picks which (01 to the last; slice 00 always starts at START), SL ST moves its start: A+Left/Right by one pixel at the current zoom, A+Up/Down by 16, never past the slices on either side. Each slice ends where the next begins. The waveform zooms to it and draws its line solid; `MOVED` or `EVEN` says whether it was moved, and B+A puts it back where equal slices would put it.
 - **ZOOM:** 1X to 256X.
 - Nothing here changes the sample file; every setting can be undone. B+A resets a setting, L/R steps to another instrument, and START plays the instrument at its root note.
 

@@ -248,10 +248,11 @@ TEST_CASE("Wave instrument bytes: shape 8-23 picks a drawn wave, byte 19 is MORP
 
 namespace {
 
-std::vector<float> renderSample(const SampleData* s, const SampleParams& p, int note, int frames)
+std::vector<float> renderSample(const SampleData* s, const SampleParams& p, int note, int frames,
+                                const SliceStarts* slices = nullptr)
 {
     SampleVoice v;
-    v.start(s, p, static_cast<std::uint8_t>(note), 1.0f, 48000);
+    v.start(s, p, static_cast<std::uint8_t>(note), 1.0f, 48000, 0, {}, slices);
     std::vector<float> out(static_cast<std::size_t>(frames) * 2, 0.0f);
     v.render(out.data(), frames);
     return out;
@@ -316,6 +317,62 @@ TEST_CASE("slices: the root plays slice 0, each semitone up the next, at the roo
     }
     // Below the root wraps backwards: B-3 plays the last slice.
     CHECK(renderSample(s.get(), p, 47, 1)[0] == s->at(600, 0));
+}
+
+TEST_CASE("slices with moved starts: each plays from its own start to the next (decision 0056)")
+{
+    const auto s = ramp(800);
+    SampleParams p;
+    p.slices = 4; // even: 0, 200, 400, 600
+    // Slice 1 starts at 0x2000 (frame 100), slice 3 at 0xD000 (frame 650); slice 2 stays even (400).
+    Song song;
+    apply(song, setSliceStart(song, 0, 1, 0x2000));
+    apply(song, setSliceStart(song, 0, 3, 0xD000));
+    const SliceStarts& starts = song.slices[0];
+    const int expectFrom[4] = {0, 100, 400, 650};
+    const int expectTo[4] = {100, 400, 650, 800};
+    for (int k = 0; k < 4; ++k) {
+        CAPTURE(k);
+        CHECK(sliceStartFrame(0, 800, 4, k, &starts, 800) == static_cast<std::uint32_t>(expectFrom[k]));
+        const auto out = renderSample(s.get(), p, 48 + k, 400, &starts);
+        const int length = expectTo[k] - expectFrom[k];
+        for (int i = 0; i < length; ++i) {
+            REQUIRE(out[static_cast<std::size_t>(2 * i)] == s->at(static_cast<std::uint32_t>(expectFrom[k] + i), 0));
+        }
+        CHECK(out[static_cast<std::size_t>(2 * (length + 10))] == 0.0f); // and stops at the next start
+    }
+    // None set (or no table) is exactly the even slices of before.
+    const SliceStarts none{};
+    for (int k = 0; k <= 4; ++k) {
+        CHECK(sliceStartFrame(0, 800, 4, k, &none, 800) == static_cast<std::uint32_t>(200 * k));
+        CHECK(sliceStartFrame(0, 800, 4, k, nullptr, 800) == static_cast<std::uint32_t>(200 * k));
+    }
+    // A start that would go back before the one before it (say, after SLICES changed) is held there.
+    Song back;
+    apply(back, setSliceStart(back, 0, 2, 0x1000)); // frame 50, before slice 1's even 200
+    CHECK(sliceStartFrame(0, 800, 4, 2, &back.slices[0], 800) == 200);
+}
+
+TEST_CASE("slice starts: one edit op each, an instrument's for undo, saved in their own optional chunk")
+{
+    Song song;
+    const EditOp op = setSliceStart(song, 7, 5, 0xBEEF);
+    REQUIRE(op.length == 2);
+    CHECK(classify(op.offset).pool == Pool::Instruments);
+    CHECK(classify(op.offset).index == 7);
+    apply(song, op);
+    CHECK(song.slices[7].at(5) == 0xBEEF);
+    CHECK(setSliceStart(song, 7, 0, 1).length == 0);           // slice 0 starts at START
+    CHECK(setSliceStart(song, 7, kSliceCount, 1).length == 0); // out of range
+    apply(song, invert(op));
+    CHECK(song.slices[7].at(5) == 0);
+
+    apply(song, op);
+    const auto file = io::encodeProject(song);
+    const auto back = io::decodeProject(file);
+    REQUIRE(back.song);
+    CHECK(back.song->slices[7].at(5) == 0xBEEF);
+    CHECK(back.warnings.empty());
 }
 
 TEST_CASE("normalise scales the sample's peak to full scale; off is exact")
@@ -599,4 +656,64 @@ TEST_CASE("sample screen: below a sample instrument; points step by the zoom; to
     r.act(ActionType::NavScreen, Direction::Up);
     CHECK(r.shell.screen() == ui::AppShell::Instrument);
     CHECK(r.shell.instrumentScreen().instrument() == 1);
+}
+
+TEST_CASE("sample screen: SLICE and SL ST move one slice's start, never past its neighbours (decision 0056)")
+{
+    using ui::ActionType;
+    using ui::Direction;
+    using S = ui::SampleScreen;
+    ScreenRig r;
+    r.shell.setScreen(ui::AppShell::Instrument); // instrument 00: KICK
+    r.act(ActionType::NavScreen, Direction::Down);
+    REQUIRE(r.shell.screen() == ui::AppShell::SampleEdit);
+    S& s = r.shell.sampleScreen();
+    const auto start1 = [&] { return r.doc.song().slices[0].at(1); };
+
+    // With SLICES off there is no SLICE row: Down stops at LOOP ST.
+    r.act(ActionType::Move, Direction::Down, 5);
+    CHECK(s.field() == S::LoopStart);
+
+    // SLICES 4, then down the left column to SLICE and SL ST.
+    r.act(ActionType::Move, Direction::Right); // the right column, row of LOOP ST: ZOOM
+    r.act(ActionType::Move, Direction::Up);    // SLICES
+    REQUIRE(s.field() == S::Slices);
+    r.act(ActionType::ValueChange, Direction::Right, 3); // OFF -> 2 -> 3 -> 4
+    REQUIRE(readSampleParams(r.doc.song().instruments[0]).slices == 4);
+    r.act(ActionType::Move, Direction::Left);    // SLICES' row on the left: LOOP
+    r.act(ActionType::Move, Direction::Down, 2); // LOOP ST, then SLICE
+    REQUIRE(s.field() == S::Slice);
+    CHECK(s.slice() == 1);
+    r.act(ActionType::Move, Direction::Down);
+    REQUIRE(s.field() == S::SliceStart);
+
+    // From where equal slices put it (0x3FFF of 0xFFFF), one pixel at 1x.
+    const int step = S::pointStep(0);
+    r.act(ActionType::ValueChange, Direction::Right);
+    CHECK(start1() == 0x3FFF + step);
+    // Never past slice 2's start (even: 0x7FFF), however far it is pushed.
+    r.act(ActionType::ValueChange, Direction::Up, 20);
+    CHECK(start1() == 0x7FFF);
+    // Nor before START; 0000 means "even", so the very beginning is stored as 0001.
+    r.act(ActionType::ValueChange, Direction::Down, 40);
+    CHECK(start1() == 1);
+    // B+A: back to even.
+    r.act(ActionType::Cut);
+    CHECK(start1() == 0);
+
+    // SLICE chooses which: 1 to SLICES - 1.
+    r.act(ActionType::Move, Direction::Up);
+    r.act(ActionType::ValueChange, Direction::Right, 5);
+    CHECK(s.slice() == 3);
+    r.act(ActionType::Move, Direction::Down);
+    r.act(ActionType::ValueChange, Direction::Left);
+    CHECK(r.doc.song().slices[0].at(3) == 0xBFFE - step + 1); // even 0xBFFE (3/4 of FFFF), one pixel earlier
+    r.act(ActionType::Undo);
+    CHECK(r.doc.song().slices[0].at(3) == 0);
+
+    // Turning SLICES off takes the rows away and the cursor with them.
+    REQUIRE(r.doc.edit(setInstrumentParam(r.doc.song(), 0, sample_param::kSlices, 0)));
+    r.act(ActionType::Move, Direction::Down);
+    CHECK(s.field() != S::Slice);
+    CHECK(s.field() != S::SliceStart);
 }

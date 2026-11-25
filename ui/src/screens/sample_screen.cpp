@@ -35,11 +35,40 @@ constexpr int kRightValue = 30;
 constexpr int kFirstRow = 16;
 constexpr std::int64_t kFull = 0x10000; // point units across the whole sample
 
-bool rightColumn(int f) noexcept { return f >= F::Reverse; }
-int rowOf(int f) noexcept { return kFirstRow + (rightColumn(f) ? f - F::Reverse : f); }
+constexpr int kSliceRow = 21; // SLICE and SL ST, under the left column while SLICES is on
+
+bool rightColumn(int f) noexcept { return f >= F::Reverse && f <= F::Zoom; }
+int rowOf(int f) noexcept
+{
+    return f >= F::Slice ? kSliceRow + (f - F::Slice) : kFirstRow + (rightColumn(f) ? f - F::Reverse : f);
+}
 int valueCol(int f) noexcept { return rightColumn(f) ? kRightValue : kLeftValue; }
 
-constexpr std::string_view kLabels[F::FieldCount] = {"START", "END", "LOOP", "LOOP ST", "REVERSE", "NORMALISE", "SLICES", "ZOOM"};
+constexpr std::string_view kLabels[F::FieldCount] = {"START", "END", "LOOP", "LOOP ST", "REVERSE", "NORMALISE", "SLICES", "ZOOM",
+                                                     "SLICE", "SL ST"};
+
+bool sliced(const SampleParams& p) noexcept { return p.slices >= 2; }
+
+// Where slice k starts, in points (k = 0: START, k = n: END): set, or where equal slices would
+// put it, never before the slice before it. The voice works the same in frames (decision 0056).
+std::uint16_t slicePoint(const SampleParams& p, const SliceStarts& starts, int k) noexcept
+{
+    const int n = p.slices;
+    if (k <= 0 || n < 2) {
+        return p.start;
+    }
+    if (k >= n) {
+        return p.end;
+    }
+    const int length = std::max(0, static_cast<int>(p.end) - static_cast<int>(p.start));
+    int previous = p.start;
+    for (int i = 1; i <= k; ++i) {
+        const int even = p.start + length * i / n;
+        const int set = starts.at(i);
+        previous = std::clamp(set != 0 ? set : even, previous, std::max(previous, static_cast<int>(p.end)));
+    }
+    return static_cast<std::uint16_t>(previous);
+}
 
 const Instrument& current(const ScreenContext& ctx, int id) noexcept
 {
@@ -58,9 +87,17 @@ void write16(ScreenContext& ctx, int instrument, int param, std::uint16_t v)
 }
 
 // The point a field edits (the zoom centres on it), else the start.
-std::uint16_t focusPoint(int field, const SampleParams& p) noexcept
+std::uint16_t focusPoint(int field, const SampleParams& p, const SliceStarts& starts, int slice) noexcept
 {
+    if (field == F::Slice || field == F::SliceStart) {
+        return slicePoint(p, starts, slice);
+    }
     return field == F::End ? p.end : field == F::LoopStart ? p.loopStart : p.start;
+}
+
+const SliceStarts& slicesOf(const ScreenContext& ctx, int id) noexcept
+{
+    return ctx.doc.song().slices[static_cast<std::size_t>(id)];
 }
 
 } // namespace
@@ -103,6 +140,23 @@ void SampleScreen::change(ScreenContext& ctx, int sign, bool big)
         write8(ctx, instrument_, sp::kSlices, static_cast<std::uint8_t>(std::clamp(n, 0, sp::kMaxSlices)));
         break;
     }
+    case F::Slice:
+        if (sliced(p)) {
+            slice_ = std::clamp(slice_ + sign * (big ? 8 : 1), 1, p.slices - 1);
+        }
+        break;
+    case F::SliceStart:
+        if (sliced(p)) {
+            // Between the starts of its neighbours, so slices never cross; 0000 means "even", so a
+            // start at the very beginning of the sample is stored as 0001.
+            const SliceStarts& starts = slicesOf(ctx, instrument_);
+            const int low = slicePoint(p, starts, slice_ - 1);
+            const int high = slicePoint(p, starts, slice_ + 1);
+            const int now = slicePoint(p, starts, slice_);
+            const int next = std::clamp(now + sign * step, low, std::max(low, high));
+            ctx.doc.edit(setSliceStart(ctx.doc.song(), instrument_, slice_, static_cast<std::uint16_t>(std::max(1, next))));
+        }
+        break;
     default: break;
     }
 }
@@ -119,6 +173,8 @@ void SampleScreen::reset(ScreenContext& ctx)
     case F::Normalise: write8(ctx, instrument_, sp::kNormalise, 0); break;
     case F::Slices: write8(ctx, instrument_, sp::kSlices, 0); break;
     case F::Zoom: zoom_ = 0; break;
+    case F::Slice: slice_ = 1; break;
+    case F::SliceStart: ctx.doc.edit(setSliceStart(ctx.doc.song(), instrument_, slice_, 0)); break; // back to even
     default: break;
     }
 }
@@ -126,10 +182,26 @@ void SampleScreen::reset(ScreenContext& ctx)
 void SampleScreen::handle(const Action& a, ScreenContext& ctx)
 {
     const bool isSample = current(ctx, instrument_).type == InstrumentType::Sample;
+    const SampleParams now = engine::readSampleParams(current(ctx, instrument_));
+    // SLICE and SL ST exist only while SLICES is on (an undo or another instrument can turn it off).
+    if (field_ >= F::Slice && !sliced(now)) {
+        field_ = F::Slices;
+    }
+    slice_ = std::clamp(slice_, 1, std::max(1, now.slices - 1));
     switch (a.type) {
     case ActionType::Move:
-        if (a.dir == Direction::Up && field_ != F::Start && field_ != F::Reverse) {
+        if (field_ >= F::Slice) {
+            if (a.dir == Direction::Up) {
+                field_ = field_ == F::SliceStart ? F::Slice : F::LoopStart;
+            } else if (a.dir == Direction::Down && field_ == F::Slice) {
+                field_ = F::SliceStart;
+            } else if (a.dir == Direction::Right) {
+                field_ = F::Slices;
+            }
+        } else if (a.dir == Direction::Up && field_ != F::Start && field_ != F::Reverse) {
             --field_;
+        } else if (a.dir == Direction::Down && field_ == F::LoopStart && sliced(now)) {
+            field_ = F::Slice;
         } else if (a.dir == Direction::Down && field_ != F::LoopStart && field_ != F::Zoom) {
             ++field_;
         } else if (a.dir == Direction::Right && !rightColumn(field_)) {
@@ -203,7 +275,11 @@ void SampleScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     fb.rectOutline({kWaveX - 1, top - 1, kWaveW + 2, h + 2}, Colour::Grid);
     fb.hline(kWaveX, mid, kWaveW, Colour::Grid);
     const std::int64_t visible = kFull >> zoom_;
-    const std::int64_t focus = focusPoint(field_, p);
+    const SliceStarts& starts = slicesOf(ctx, instrument_);
+    const bool slicing = sliced(p);
+    const int field = field_ >= F::Slice && !slicing ? static_cast<int>(F::Slices) : field_;
+    const int slice = std::clamp(slice_, 1, std::max(1, p.slices - 1));
+    const std::int64_t focus = focusPoint(field, p, starts, slice);
     const std::int64_t viewStart = std::clamp<std::int64_t>(focus - visible / 2, 0, kFull - visible);
     auto xOf = [&](std::int64_t point) { return static_cast<int>((point - viewStart) * kWaveW / visible); };
     auto visibleX = [&](std::int64_t point) { const int x = xOf(point); return x >= 0 && x < kWaveW; };
@@ -228,12 +304,17 @@ void SampleScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
             const bool inside = f0 >= regionFrom && f0 < regionTo;
             fb.vline(kWaveX + x, yTop, std::max(1, yBot - yTop + 1), inside ? Colour::Text : Colour::Empty);
         }
-        // Slice lines inside the region.
-        if (p.slices >= 2 && regionTo > regionFrom) {
+        // Slice lines inside the region, where the voice cuts them; the one SL ST moves is solid.
+        if (slicing && regionTo > regionFrom) {
             for (int k = 1; k < p.slices; ++k) {
-                const std::uint64_t f = regionFrom + static_cast<std::uint64_t>(regionTo - regionFrom) * static_cast<std::uint64_t>(k) / p.slices;
+                const std::uint64_t f = engine::sliceStartFrame(regionFrom, regionTo, p.slices, k, &starts, frames);
                 const std::int64_t u = static_cast<std::int64_t>(f * kFull / frames);
-                if (visibleX(u)) {
+                if (!visibleX(u)) {
+                    continue;
+                }
+                if (k == slice && field >= F::Slice) {
+                    fb.vline(kWaveX + xOf(u), top, h, Colour::Title);
+                } else {
                     for (int y = top; y < top + h; y += 3) {
                         fb.set(kWaveX + xOf(u), y, Colour::Accent);
                     }
@@ -272,20 +353,41 @@ void SampleScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         std::snprintf(values[F::Slices], 12, "OFF");
     }
     std::snprintf(values[F::Zoom], 12, "%dX", 1 << zoom_);
+    std::snprintf(values[F::Slice], 12, "%02X OF %02X", static_cast<unsigned>(slice), static_cast<unsigned>(std::max(0, p.slices - 1)));
+    std::snprintf(values[F::SliceStart], 12, "%04X", static_cast<unsigned>(slicePoint(p, starts, slice)));
     for (int f = 0; f < F::FieldCount; ++f) {
+        if (f >= F::Slice && !slicing) {
+            continue; // only while SLICES is on
+        }
         drawTextAt(fb, rightColumn(f) ? kRightLabel : kLeftLabel, rowOf(f), kLabels[f], f == field_ ? Colour::Text : Colour::Label);
         const bool off = (f == F::LoopStart && p.loop == LoopMode::Off) ||
                          ((f == F::Reverse || f == F::Normalise || f == F::Slices || f == F::Loop) && values[f][1] == 'F');
-        drawTextAt(fb, valueCol(f), rowOf(f), values[f], off ? Colour::Empty : f == F::Loop ? Colour::Name : Colour::Value);
+        const bool evenStart = f == F::SliceStart && starts.at(slice) == 0;
+        drawTextAt(fb, valueCol(f), rowOf(f), values[f], off || evenStart ? Colour::Empty : f == F::Loop ? Colour::Name : Colour::Value);
+        if (f == F::SliceStart) {
+            drawTextAt(fb, valueCol(f) + 5, rowOf(f), evenStart ? "EVEN" : "MOVED", evenStart ? Colour::Empty : Colour::Label);
+        }
     }
-    drawCursor(fb, valueCol(field_), rowOf(field_), values[field_]);
+    drawCursor(fb, valueCol(field), rowOf(field), field == F::Slice ? std::string_view(values[field], 2) : std::string_view(values[field]));
 
     // Decode line.
-    switch (field_) {
+    switch (field) {
+    case F::Slice: {
+        const auto note = noteText(static_cast<std::uint8_t>(std::min(119, p.rootNote + slice)));
+        std::snprintf(text, sizeof(text), "SLICE %02X PLAYS ON %.*s  A+L/R: ANOTHER", static_cast<unsigned>(slice),
+                      static_cast<int>(note.view().size()), note.view().data());
+        break;
+    }
+    case F::SliceStart: {
+        const std::uint32_t frame = engine::sliceStartFrame(regionFrom, regionTo, p.slices, slice, &starts, frames);
+        std::snprintf(text, sizeof(text), "%s FRAME %u  %.3f S", starts.at(slice) == 0 ? "EVEN," : "B+A EVEN,", static_cast<unsigned>(frame),
+                      data ? static_cast<double>(frame) / data->sampleRate : 0.0);
+        break;
+    }
     case F::Start:
     case F::End:
     case F::LoopStart: {
-        const std::uint16_t point = focusPoint(field_, p);
+        const std::uint16_t point = focusPoint(field, p, starts, slice);
         const std::uint32_t frame = engine::pointToFrame(point, frames);
         std::snprintf(text, sizeof(text), "FRAME %u OF %u  %.3f S", static_cast<unsigned>(frame), static_cast<unsigned>(frames),
                       data ? static_cast<double>(frame) / data->sampleRate : 0.0);
@@ -313,7 +415,7 @@ void SampleScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         break;
     default: std::snprintf(text, sizeof(text), "ZOOM %dX  A+L/R STEPS %d", 1 << zoom_, pointStep(zoom_)); break;
     }
-    drawTextAt(fb, 0, kDecodeRow, std::string_view(text).substr(0, static_cast<std::size_t>(kCols)), data || field_ == F::Zoom ? Colour::Text : Colour::Warn);
+    drawTextAt(fb, 0, kDecodeRow, text, data || field == F::Zoom ? Colour::Text : Colour::Warn);
 }
 
 } // namespace tracker::ui

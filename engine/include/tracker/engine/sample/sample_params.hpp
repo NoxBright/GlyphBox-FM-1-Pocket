@@ -59,10 +59,17 @@ inline constexpr int kResampler = 11;
 inline constexpr int kReverse = 24;
 inline constexpr int kNormalise = 25;
 inline constexpr int kSlices = 26;
-inline constexpr int kMaxSlices = 64;
+inline constexpr int kMaxSlices = model::kSliceCount;
 } // namespace sample_param
 
 SampleParams readSampleParams(const model::Instrument& inst) noexcept;
+
+// Where slice `k` (0 to n) of the region [startFrame, endFrame) of an n-slice sample begins (k = n:
+// where the last one ends). A slice start of 0000 (or none: `starts` null) is where n equal
+// slices would put it; a set one is a point into the sample's `frames`. Starts never go back
+// before the previous one or past the end (decision 0056).
+std::uint32_t sliceStartFrame(std::uint32_t startFrame, std::uint32_t endFrame, int n, int k,
+                              const model::SliceStarts* starts, std::uint32_t frames) noexcept;
 void writeSampleParams(model::Instrument& inst, const SampleParams& p) noexcept;
 
 // A Sample instrument with default settings, playing `slot`.

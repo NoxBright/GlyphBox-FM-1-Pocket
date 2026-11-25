@@ -21,6 +21,7 @@ constexpr std::uint32_t kRacks = offsetof(Song, racks);
 constexpr std::uint32_t kSamples = offsetof(Song, samples);
 constexpr std::uint32_t kMixerAt = offsetof(Song, mixer);
 constexpr std::uint32_t kWavesAt = offsetof(Song, waves);
+constexpr std::uint32_t kSlicesAt = offsetof(Song, slices);
 
 const std::uint8_t* bytesOf(const Song& s) noexcept { return reinterpret_cast<const std::uint8_t*>(&s); }
 std::uint8_t* bytesOf(Song& s) noexcept { return reinterpret_cast<std::uint8_t*>(&s); }
@@ -238,6 +239,15 @@ EditOp setTempo(const Song& s, std::uint16_t bpm) noexcept
     return editValue(s, kProject + offsetof(ProjectSettings, tempo), bpm);
 }
 
+EditOp setSliceStart(const Song& s, int instrument, int k, std::uint16_t point) noexcept
+{
+    if (!inRange(instrument, kInstrumentCount) || k < 1 || k >= kSliceCount) {
+        return {};
+    }
+    const std::uint8_t bytes[2] = {static_cast<std::uint8_t>(point & 0xFF), static_cast<std::uint8_t>(point >> 8)};
+    return makeEdit(s, at(kSlicesAt, instrument, sizeof(SliceStarts)) + static_cast<std::uint32_t>(2 * k), bytes);
+}
+
 EditOp setProjectTranspose(const Song& s, std::int8_t semitones) noexcept
 {
     return editValue(s, kProject + offsetof(ProjectSettings, transpose), semitones);
@@ -308,7 +318,8 @@ EditTarget classify(std::uint32_t offset) noexcept
         {kRacks, kSamples, sizeof(Rack), Pool::Racks},
         {kSamples, kMixerAt, sizeof(SampleSlot), Pool::Samples},
         {kMixerAt, kWavesAt, sizeof(RackSlot), Pool::Mixer},
-        {kWavesAt, static_cast<std::uint32_t>(sizeof(Song)), sizeof(DrawnWave), Pool::Waves},
+        {kWavesAt, kSlicesAt, sizeof(DrawnWave), Pool::Waves},
+        {kSlicesAt, static_cast<std::uint32_t>(sizeof(Song)), sizeof(SliceStarts), Pool::Instruments}, // an instrument's slices
     };
     for (const Range& r : kRanges) {
         if (offset >= r.begin && offset < r.end) {

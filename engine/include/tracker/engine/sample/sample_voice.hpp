@@ -44,8 +44,10 @@ public:
     // A null or empty sample, or an empty region, leaves the voice silent.
     // `offset` 0-255 starts that many 256ths into the region (command 0S).
     // `env` is the instrument's envelope (the default changes nothing).
+    // `slices`: the instrument's slice starts (decision 0056); null plays equal slices.
     void start(const SampleData* data, const SampleParams& params, std::uint8_t note, float gain,
-               int outputRate, std::uint8_t offset = 0, const EnvelopeParams& env = {}) noexcept;
+               int outputRate, std::uint8_t offset = 0, const EnvelopeParams& env = {},
+               const model::SliceStarts* slices = nullptr) noexcept;
 
     void setPitch(double semitones) noexcept;
     void setNote(std::uint8_t note) noexcept;

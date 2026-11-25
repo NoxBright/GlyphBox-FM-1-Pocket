@@ -868,7 +868,7 @@ void Engine::handleEvent(const StepEvent& e) noexcept
             const SampleData* data = p.sampleSlot < model::kSampleSlots ? samples_[p.sampleSlot] : nullptr;
             tv.instrumentGain = volumeGain(p.volume);
             tv.main().startSample(data, p, e.note, tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_,
-                                e.sampleOffset, readEnvelope(inst));
+                                e.sampleOffset, readEnvelope(inst), &mirror_->slices[e.instrument]);
         } else if (isChip(inst.type)) {
             const ChipParams p = readChipParams(inst);
             tv.instrumentGain = volumeGain(p.volume);
