@@ -1020,10 +1020,14 @@ void Engine::renderVoices(int from, int to) noexcept
     }
     // Every track's voices first, then every track's rack: a DUCK on any track hears its
     // source's voices for these very samples, whichever of the two comes first (decision 0064).
+    // Whether each track's note was sounding is taken before it renders: a click can end
+    // inside this stretch, and a FOLLOW resonator still has to hear its note.
+    std::array<bool, model::kTrackCount> sounding{};
     for (std::size_t t = 0; t < voices_.size(); ++t) {
         TrackVoices& tv = voices_[t];
         float* buf = trackBuffers_[t].data() + static_cast<std::ptrdiff_t>(from) * 2;
         float* key = duckKeys_[t].data() + from;
+        sounding[t] = tv.main().active();
         if (tv.main().active() || tv.tail().active()) {
             tv.soundedThisBlock = true; // checked before rendering: a voice may finish inside
             tv.main().render(buf, to - from);
@@ -1050,7 +1054,7 @@ void Engine::renderVoices(int from, int to) noexcept
                 }
                 case model::EffectType::Tremolo: static_cast<Tremolo*>(e)->setBeatFrames(sequencer_.beatFrames()); break;
                 case model::EffectType::Resonator:
-                    static_cast<Resonator*>(e)->setTrackNote(tv.main().active() && tv.note < model::kNoteCount ? tv.note : -1);
+                    static_cast<Resonator*>(e)->setTrackNote(sounding[t] && tv.note < model::kNoteCount ? tv.note : -1);
                     break;
                 default: break;
                 }

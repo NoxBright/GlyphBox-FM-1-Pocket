@@ -5,6 +5,8 @@
 #include "tracker/engine/rack/effect_info.hpp"
 #include "tracker/engine/rack/effects.hpp"
 #include "tracker/engine/render/offline.hpp"
+#include "tracker/engine/sample/sample_data.hpp"
+#include "tracker/engine/sample/sample_params.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
 
 #include <doctest.h>
@@ -161,6 +163,50 @@ TEST_CASE("resonator: an impulse rings at NOTE, or at the track's note with FOLL
     const std::vector<float> before = z;
     dry->process(z.data(), 4800);
     CHECK(z == before);
+}
+
+TEST_CASE("resonator FOLLOW: a click too short to outlast its first stretch still tunes it")
+{
+    // A 64-frame click played at A-5: it ends within the first render stretch, before the
+    // rack runs. The resonator must still take its note (880 Hz), not keep its default.
+    auto s = std::make_unique<Song>();
+    auto put = [&](const EditOp& op) { REQUIRE(apply(*s, op)); };
+    std::vector<float> click(64, 0.0f);
+    click[0] = 1.0f;
+    SampleBank bank{};
+    bank[0] = makeSample(click, 1, kRate, "CLICK");
+    for (const EditOp& op : setSampleFile(*s, 0, "CLICK")) {
+        put(op);
+    }
+    for (const EditOp& op : setInstrument(*s, 0, makeSampleInstrument(0, "CLICK"))) {
+        put(op);
+    }
+    put(setRackEffect(*s, 0, 1, EffectType::Resonator));
+    put(setRackParam(*s, 0, 1, 1, 0xFF)); // FOLLOW
+    put(setRackParam(*s, 0, 1, 2, 0xFF)); // DECAY: long
+    put(setRackParam(*s, 0, 1, 3, 0xFF)); // TONE: bright
+    put(setRackParam(*s, 0, 1, 4, 0xFF)); // MIX: all wet
+    PhraseStep step;
+    step.note = 69;
+    step.instrument = 0;
+    put(setPhraseStep(*s, 0, 0, step));
+    put(setChainStep(*s, 0, 0, ChainStep{0, 0}));
+    put(setSongCell(*s, 0, 0, 0));
+
+    const RenderResult r = renderSong(*s, bank, kRate, 24000);
+    int best = 0;
+    double bestScore = -1.0;
+    for (int lag = 20; lag <= 400; ++lag) {
+        double score = 0.0;
+        for (int i = 2000; i < 20000; ++i) {
+            score += static_cast<double>(r.stereo[static_cast<std::size_t>(2 * i)]) * r.stereo[static_cast<std::size_t>(2 * (i + lag))];
+        }
+        if (score > bestScore) {
+            bestScore = score;
+            best = lag;
+        }
+    }
+    CHECK(static_cast<double>(kRate) / best == doctest::Approx(880.0).epsilon(0.015));
 }
 
 TEST_CASE("phaser: PHASER and FLANGER change the sound, each its own way, finite; MIX 0 is the dry sound")

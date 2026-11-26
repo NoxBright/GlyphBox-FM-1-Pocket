@@ -1,5 +1,6 @@
 #include "tracker/ui/screens/rack_screen.hpp"
 
+#include "tracker/engine/clamp.hpp"
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/rack/effect_info.hpp"
 #include "tracker/ui/fx_text.hpp"
@@ -60,7 +61,7 @@ void RackScreen::setType(ScreenContext& ctx, EffectType type)
 void RackScreen::settle(const ScreenContext& ctx) noexcept
 {
     const EffectInfo& now = slotInfo(ctx.doc.song().racks[static_cast<std::size_t>(track_)], slot_);
-    param_ = std::clamp(param_, 0, std::max(0, now.paramCount - 1));
+    param_ = engine::clampTo(param_, 0, now.paramCount - 1);
     if (now.paramCount == 0) {
         onParams_ = false;
     }
@@ -76,7 +77,7 @@ void RackScreen::handle(const Action& a, ScreenContext& ctx)
         if (a.dir == Direction::Up) {
             onParams_ ? param_ = std::max(0, param_ - 1) : slot_ = std::max(0, slot_ - 1);
         } else if (a.dir == Direction::Down) {
-            onParams_ ? param_ = std::min(std::max(0, info.paramCount - 1), param_ + 1)
+            onParams_ ? param_ = engine::clampTo(param_ + 1, 0, info.paramCount - 1)
                       : slot_ = std::min(kRackSlots, slot_ + 1);
         } else if (a.dir == Direction::Right) {
             onParams_ = info.paramCount > 0;

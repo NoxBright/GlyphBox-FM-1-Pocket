@@ -1,5 +1,6 @@
 #include "tracker/ui/screens/file_screen.hpp"
 
+#include "tracker/engine/clamp.hpp"
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/sample/sample_params.hpp"
 #include "tracker/ui/font.hpp"
@@ -74,7 +75,7 @@ bool FileScreen::hasParent() const
 
 void FileScreen::setRow(int row) noexcept
 {
-    row_ = std::clamp(row, 0, std::max(0, count() - 1));
+    row_ = engine::clampTo(row, 0, count() - 1);
     if (row_ < top_) {
         top_ = row_;
     } else if (row_ >= top_ + kVisibleRows) {

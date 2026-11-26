@@ -1,5 +1,6 @@
 #include "tracker/ui/command_text.hpp"
 
+#include "tracker/engine/clamp.hpp"
 #include "tracker/engine/model/commands.hpp"
 #include "tracker/engine/model/constants.hpp"
 #include "tracker/ui/framebuffer.hpp"
@@ -155,7 +156,7 @@ void drawCommandChooser(Framebuffer& fb, std::uint8_t current, int decodeRow)
     constexpr int kWidth = 15; // "0S SAMPLE START"
     const int count = static_cast<int>(kCommands.size());
     const int at = std::max(0, commandIndex(current));
-    const int first = std::clamp(at - kShown / 2, 0, std::max(0, count - kShown));
+    const int first = engine::clampTo(at - kShown / 2, 0, count - kShown);
     const Rect box{layout::cellX(kCol) - 2, layout::cellY(kTop) - 2, kWidth * layout::kCellW + 4,
                            std::min(kShown, count) * layout::kCellH + 3};
     fb.fillRect(box, Colour::Panel);

@@ -1,5 +1,7 @@
 #include "tracker/engine/sample/sample_params.hpp"
 
+#include "tracker/engine/clamp.hpp"
+
 #include <algorithm>
 #include <cstring>
 
@@ -72,7 +74,7 @@ std::uint32_t sliceStartFrame(std::uint32_t startFrame, std::uint32_t endFrame, 
         const auto even = startFrame + static_cast<std::uint32_t>(length * static_cast<std::uint64_t>(i) / static_cast<std::uint64_t>(n));
         const std::uint16_t set = starts != nullptr ? starts->at(i) : std::uint16_t{0};
         const std::uint32_t at = set != 0 ? pointToFrame(set, frames) : even;
-        previous = std::clamp(at, previous, std::max(previous, endFrame));
+        previous = clampTo(at, previous, endFrame);
     }
     return previous;
 }

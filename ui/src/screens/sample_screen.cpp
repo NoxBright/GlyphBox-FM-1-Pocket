@@ -1,5 +1,6 @@
 #include "tracker/ui/screens/sample_screen.hpp"
 
+#include "tracker/engine/clamp.hpp"
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/model/note.hpp"
 #include "tracker/engine/sample/sample_params.hpp"
@@ -74,7 +75,7 @@ std::uint16_t slicePoint(const SampleParams& p, const SliceStarts& starts, int k
     for (int i = 1; i <= k; ++i) {
         const int even = p.start + length * i / n;
         const int set = starts.at(i);
-        previous = std::clamp(set != 0 ? set : even, previous, std::max(previous, static_cast<int>(p.end)));
+        previous = engine::clampTo(set != 0 ? set : even, previous, static_cast<int>(p.end));
     }
     return static_cast<std::uint16_t>(previous);
 }
@@ -162,7 +163,7 @@ void SampleScreen::change(ScreenContext& ctx, int sign, bool big)
             const int low = slicePoint(p, starts, slice_ - 1);
             const int high = slicePoint(p, starts, slice_ + 1);
             const int now = slicePoint(p, starts, slice_);
-            const int next = std::clamp(now + sign * step, low, std::max(low, high));
+            const int next = engine::clampTo(now + sign * step, low, high);
             ctx.doc.edit(setSliceStart(ctx.doc.song(), instrument_, slice_, static_cast<std::uint16_t>(std::max(1, next))));
         }
         break;
