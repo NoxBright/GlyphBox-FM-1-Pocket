@@ -39,6 +39,7 @@ struct Settings {
     int scale = 0;          // whole-number window scale; 0 = the largest that fits
     bool fullscreen = false;
     int palette = 0;        // index into builtInPalettes()
+    int font = 0;           // FontFace: 0 Torrent, 1 the local font (in builds that have it; decision 0068)
     // Projects (M4.5).
     int autosaveSeconds = 10; // 0 = off
     // Export (M5.D5): WAV format, 32 (float, as before), 24 or 16 (with TPDF dither); stems or the mix alone.

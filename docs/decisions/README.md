@@ -71,3 +71,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0065](0065-wav-audition.md) | START auditions a WAV on the File screen, in a slot no song can name | accepted |
 | [0066](0066-linux-build.md) | Linux and Steam Deck build: ALSA MIDI, a Linux package, Linux CI | accepted |
 | [0067](0067-rack-effects-and-beat-repeat.md) | TREM, GATE, RESO and PHASER in the rack; 0B beat repeat; the command list runs bottom to top | accepted |
+| [0068](0068-second-font-local-only.md) | A FONT setting, with District Digital as a local-only second font | accepted |

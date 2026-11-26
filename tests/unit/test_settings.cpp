@@ -52,6 +52,7 @@ Settings sample()
     s.scale = 3;
     s.fullscreen = true;
     s.palette = 1;
+    s.font = 1;
     s.autosaveSeconds = 30;
     return s;
 }

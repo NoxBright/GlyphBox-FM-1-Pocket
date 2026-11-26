@@ -1,6 +1,7 @@
 #include "app_settings.hpp"
 
 #include "tracker/platform/files.hpp"
+#include "tracker/ui/font.hpp"
 #include "tracker/platform/midi.hpp"
 
 #include <algorithm>
@@ -238,6 +239,7 @@ void AppSettings::start(std::vector<std::string>& log)
     if (hooks_.palette != nullptr) {
         *hooks_.palette = ui::builtInPalette(session_.palette);
     }
+    ui::setFontFace(static_cast<ui::FontFace>(session_.font)); // decision 0068: Torrent if this build lacks it
     // Device lists wait until the Settings screen asks for them.
 }
 
@@ -301,6 +303,9 @@ ui::StoreResult AppSettings::apply(const ui::Settings& next)
     if (next.palette != old.palette && hooks_.palette != nullptr) {
         *hooks_.palette = ui::builtInPalette(next.palette);
     }
+    if (next.font != old.font) {
+        ui::setFontFace(static_cast<ui::FontFace>(next.font));
+    }
     if (next.autosaveSeconds != old.autosaveSeconds && hooks_.session != nullptr) {
         hooks_.session->setAutosaveInterval(next.autosaveSeconds);
     }
@@ -328,6 +333,7 @@ ui::StoreResult AppSettings::apply(const ui::Settings& next)
     TRACKER_TAKE(scale)
     TRACKER_TAKE(fullscreen)
     TRACKER_TAKE(palette)
+    TRACKER_TAKE(font)
     TRACKER_TAKE(autosaveSeconds)
     TRACKER_TAKE(exportBits)
     TRACKER_TAKE(exportStems)

@@ -1,6 +1,7 @@
 #include "tracker/ui/screens/settings_screen.hpp"
 
 #include "tracker/ui/layout.hpp"
+#include "tracker/ui/font.hpp"
 #include "tracker/ui/palette.hpp"
 #include "tracker/ui/text.hpp"
 
@@ -23,11 +24,11 @@ constexpr int kValueCol = 16;
 constexpr int kValueWidth = kCols - kValueCol;
 constexpr int kInUseRow = 3;
 
-constexpr int kFieldRow[SettingsScreen::FieldCount] = {1, 2, 5, 6, 7, 8, 10, 11, 12, 14, 15, 16, 18, 20, 21, 22};
-constexpr const char* kFieldLabel[SettingsScreen::FieldCount] = {"OUTPUT", "BUFFER",  "OUT",      "CLOCK",  "IN",
-                                                                 "OFFSET", "FACE",    "STICK",    "KEYS",   "SCALE",
-                                                                 "SCREEN", "COLOURS", "AUTOSAVE", "FORMAT", "STEMS",
-                                                                 "WHERE"};
+constexpr int kFieldRow[SettingsScreen::FieldCount] = {1, 2, 5, 6, 7, 8, 10, 11, 12, 14, 15, 16, 17, 18, 20, 21, 22};
+constexpr const char* kFieldLabel[SettingsScreen::FieldCount] = {"OUTPUT", "BUFFER",  "OUT",  "CLOCK",    "IN",
+                                                                 "OFFSET", "FACE",    "STICK", "KEYS",    "SCALE",
+                                                                 "SCREEN", "COLOURS", "FONT", "AUTOSAVE", "FORMAT",
+                                                                 "STEMS",  "WHERE"};
 struct Group {
     int row;
     const char* name;
@@ -126,6 +127,12 @@ void SettingsScreen::change(ScreenContext& ctx, int direction, bool toEnd)
     case Colours:
         next.palette = toEnd ? (direction > 0 ? kPaletteCount - 1 : 0) : std::clamp(next.palette + direction, 0, kPaletteCount - 1);
         break;
+    case Font: {
+        // The faces this build has, in order (the second only where it was built in).
+        const int last = fontFaceAvailable(FontFace::Local) ? 1 : 0;
+        next.font = toEnd ? (direction > 0 ? last : 0) : std::clamp(next.font + direction, 0, last);
+        break;
+    }
     case Autosave: next.autosaveSeconds = stepChoice(kAutosaveChoices, next.autosaveSeconds, direction, toEnd); break;
     case ExportBits: {
         // 32 float, 24, 16: Right goes towards fewer bits.
@@ -172,6 +179,7 @@ void SettingsScreen::reset(ScreenContext& ctx)
     case Scale: next.scale = defaults.scale; break;
     case Display: next.fullscreen = defaults.fullscreen; break;
     case Colours: next.palette = defaults.palette; break;
+    case Font: next.font = defaults.font; break;
     case Autosave: next.autosaveSeconds = defaults.autosaveSeconds; break;
     case ExportBits: next.exportBits = defaults.exportBits; break;
     case ExportStems: next.exportStems = defaults.exportStems; break;
@@ -352,6 +360,11 @@ void SettingsScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
             break;
         case Display: value = shown.fullscreen ? "FULL" : "WINDOW"; colour = Colour::Name; break;
         case Colours: value = paletteName(shown.palette); colour = Colour::Name; break;
+        case Font:
+            value = std::string(fontFaceName(fontFaceAvailable(static_cast<FontFace>(shown.font)) ? static_cast<FontFace>(shown.font)
+                                                                                                  : FontFace::Torrent));
+            colour = Colour::Name;
+            break;
         case Autosave:
             if (shown.autosaveSeconds == 0) {
                 value = "OFF";
@@ -432,6 +445,7 @@ void SettingsScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         case Scale: decode = "AUTO: THE LARGEST THAT FITS"; break;
         case Display: decode = "F11 OR ALT+ENTER SWITCH IT TOO"; break;
         case Colours: decode = "PAPER IS LIGHT, FOR DAYLIGHT"; break;
+        case Font: decode = fontFaceAvailable(FontFace::Local) ? "THE LETTERS ON SCREEN" : "ONE FONT IN THIS BUILD"; break;
         case Autosave: decode = now.autosaveSeconds == 0 ? "A CRASH LOSES EVERYTHING UNSAVED" : "AT MOST THIS MUCH WORK IS AT RISK"; break;
         case ExportBits:
             decode = now.exportBits == 32 ? "EXACT; FOR A DAW OR MORE MIXING"

@@ -3,6 +3,9 @@
 #include "tracker/ui/layout.hpp"
 #include "torrent_6x7.h"
 #include "torrent_glyphs.h"
+#if TRACKER_LOCAL_FONT
+#include "local_font_6x7.h" // generated into the build tree, never committed (decision 0068)
+#endif
 
 #include <cstddef>
 
@@ -81,18 +84,65 @@ bool hasGlyph(std::uint8_t code) noexcept
            (code >= kFirstSetGlyph && code < kFirstSetGlyph + kSetGlyphCount);
 }
 
+namespace {
+
+using AsciiTable = std::array<GlyphRows, kAsciiLast - kAsciiFirst + 1>;
+
+// Copy a generated C array into GlyphRows once (no type punning).
+template <class Source>
+AsciiTable asciiFrom(const Source& source) noexcept
+{
+    AsciiTable t{};
+    for (std::size_t g = 0; g < t.size(); ++g) {
+        for (std::size_t r = 0; r < static_cast<std::size_t>(kGlyphH); ++r) {
+            t[g][r] = source[g][r];
+        }
+    }
+    return t;
+}
+
+FontFace gFace = FontFace::Torrent;
+
+const AsciiTable& asciiTable() noexcept
+{
+    static const AsciiTable torrent = asciiFrom(kTorrentGlyphs);
+#if TRACKER_LOCAL_FONT
+    static const AsciiTable local = asciiFrom(kLocalFontGlyphs);
+    if (gFace == FontFace::Local) {
+        return local;
+    }
+#endif
+    return torrent;
+}
+
+} // namespace
+
+bool fontFaceAvailable(FontFace face) noexcept
+{
+#if TRACKER_LOCAL_FONT
+    return face == FontFace::Torrent || face == FontFace::Local;
+#else
+    return face == FontFace::Torrent;
+#endif
+}
+
+void setFontFace(FontFace face) noexcept { gFace = fontFaceAvailable(face) ? face : FontFace::Torrent; }
+
+FontFace fontFace() noexcept { return gFace; }
+
+std::string_view fontFaceName(FontFace face) noexcept
+{
+#if TRACKER_LOCAL_FONT
+    if (face == FontFace::Local) {
+        return kLocalFontName;
+    }
+#endif
+    return face == FontFace::Torrent ? std::string_view("TORRENT") : std::string_view("NOT IN THIS BUILD");
+}
+
 const GlyphRows& glyphRows(std::uint8_t code) noexcept
 {
-    // Copy the generated C array into GlyphRows once (no type punning).
-    static const auto ascii = [] {
-        std::array<GlyphRows, kAsciiLast - kAsciiFirst + 1> t{};
-        for (std::size_t g = 0; g < t.size(); ++g) {
-            for (std::size_t r = 0; r < static_cast<std::size_t>(kGlyphH); ++r) {
-                t[g][r] = kTorrentGlyphs[g][r];
-            }
-        }
-        return t;
-    }();
+    const AsciiTable& ascii = asciiTable();
     static const auto set = [] {
         std::array<GlyphRows, kSetGlyphCount> t{};
         for (std::size_t g = 0; g < t.size(); ++g) {

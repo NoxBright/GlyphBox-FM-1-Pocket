@@ -16,6 +16,7 @@
 //   VIEW   SCALE    window scale: AUTO or 1X up to what fits
 //          SCREEN   WINDOW or FULL
 //          COLOURS  the palette
+//          FONT     TORRENT, or the second font in builds that have it (decision 0068)
 //   SAVE   AUTOSAVE OFF or every 5-120 s
 //   EXPORT FORMAT   32-BIT FLOAT, 24-BIT or 16-BIT (dithered) WAVs (M5.D5)
 //          STEMS    ON: the mix and a file per track and send; OFF: the mix alone
@@ -40,7 +41,7 @@ namespace tracker::ui {
 class SettingsScreen : public Screen {
 public:
     enum Field : int {
-        Output = 0, Buffer, MidiOut, Clock, MidiIn, Offset, Face, Stick, Keys, Scale, Display, Colours, Autosave,
+        Output = 0, Buffer, MidiOut, Clock, MidiIn, Offset, Face, Stick, Keys, Scale, Display, Colours, Font, Autosave,
         ExportBits, ExportStems, ExportWhere, FieldCount
     };
 

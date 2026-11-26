@@ -11,6 +11,7 @@
 // and Dot stay hand-drawn (ui/src/font.cpp). Any other code shows a hollow box.
 
 #include <array>
+#include <string_view>
 #include <cstdint>
 
 namespace tracker::ui {
@@ -62,6 +63,16 @@ inline constexpr int kFirstSetGlyph = 0x90; // the glyph set
 inline constexpr int kSetGlyphCount = 74;
 
 const GlyphRows& glyphRows(std::uint8_t code) noexcept;
+
+// The FONT setting (decision 0068): which table letters, digits and punctuation (0x20-0x7E) come
+// from. Torrent always; a second, local font only in builds that have it (it may not be
+// redistributed). The UI's own glyphs (arrows, icons, the glyph set) are Torrent's either way.
+// UI thread only, like drawing.
+enum class FontFace : int { Torrent = 0, Local, Count };
+void setFontFace(FontFace face) noexcept;     // an unavailable face falls back to Torrent
+FontFace fontFace() noexcept;
+bool fontFaceAvailable(FontFace face) noexcept;
+std::string_view fontFaceName(FontFace face) noexcept; // "TORRENT", or the local font's name
 
 // True if `code` has a real glyph (not the missing box).
 bool hasGlyph(std::uint8_t code) noexcept;

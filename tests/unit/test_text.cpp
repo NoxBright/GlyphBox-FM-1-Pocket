@@ -5,6 +5,7 @@
 #include <doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <string_view>
 
 using namespace tracker::ui;
@@ -119,4 +120,44 @@ TEST_CASE("hex2 formats bytes as two uppercase digits")
     CHECK(hex2(0x5E).view() == "5E");
     CHECK(hex2(0xFF).view() == "FF");
     CHECK(hex2(0x0A).view() == "0A");
+}
+
+TEST_CASE("FONT (decision 0068): Torrent always; the second font only where it was built in, and back again")
+{
+    REQUIRE(fontFace() == FontFace::Torrent);
+    CHECK(fontFaceAvailable(FontFace::Torrent));
+    CHECK(fontFaceName(FontFace::Torrent) == "TORRENT");
+    const GlyphRows torrentA = glyphRows('A');
+    std::array<GlyphRows, 95> torrent{};
+    for (int c = 0x20; c <= 0x7E; ++c) {
+        torrent[static_cast<std::size_t>(c - 0x20)] = glyphRows(static_cast<std::uint8_t>(c));
+    }
+    const GlyphRows torrentCaret = glyphRows('^');
+    const GlyphRows torrentGrave = glyphRows('`');
+    const GlyphRows torrentArrow = glyphRows(static_cast<std::uint8_t>(kFirstExtraGlyph + 1));
+
+    setFontFace(FontFace::Local);
+    if (fontFaceAvailable(FontFace::Local)) {
+        CHECK(fontFace() == FontFace::Local);
+        CHECK(fontFaceName(FontFace::Local) != "TORRENT");
+        int differ = 0; // its own letters and digits (some, like A, happen to match Torrent's)...
+        for (int c = 0x20; c <= 0x7E; ++c) {
+            differ += glyphRows(static_cast<std::uint8_t>(c)) != torrent[static_cast<std::size_t>(c - 0x20)] ? 1 : 0;
+        }
+        CHECK(differ > 20);
+        CHECK(glyphRows('^') == torrentCaret);      // ...but Torrent's ^ and ` (the font has an arrow and a pound there)
+        CHECK(glyphRows('`') == torrentGrave);
+        CHECK(glyphRows(static_cast<std::uint8_t>(kFirstExtraGlyph + 1)) == torrentArrow); // the UI's glyphs stay
+        for (int c = 0x20; c <= 0x7E; ++c) {
+            CAPTURE(c);
+            for (std::uint8_t row : glyphRows(static_cast<std::uint8_t>(c))) {
+                CHECK((row & 0x03) == 0); // six columns wide, like the grid
+            }
+        }
+    } else {
+        CHECK(fontFace() == FontFace::Torrent); // not in this build: Torrent stays
+    }
+    setFontFace(FontFace::Torrent);
+    CHECK(glyphRows('A') == torrentA);
+    CHECK(glyphRows('3') == torrent[static_cast<std::size_t>('3' - 0x20)]);
 }

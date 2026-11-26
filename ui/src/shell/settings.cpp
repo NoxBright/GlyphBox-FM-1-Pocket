@@ -126,10 +126,12 @@ std::string formatSettings(const Settings& s)
         o << "key." << kPadKeys[static_cast<std::size_t>(b)] << " = " << s.keys[static_cast<std::size_t>(b)] << "\n";
     }
     o << "\n# Display: the window's whole-number scale (0: the largest that fits), fullscreen, and\n"
-         "# the colour palette by number (0: default, 1: high contrast, 2: amber, 3: moss, 4: paper).\n";
+         "# the colour palette by number (0: default, 1: high contrast, 2: amber, 3: moss, 4: paper),\n"
+         "# and the font (0: Torrent, 1: the second font, in builds that have it).\n";
     o << "display.scale = " << s.scale << "\n";
     o << "display.fullscreen = " << onOff(s.fullscreen) << "\n";
-    o << "display.palette = " << s.palette << "\n\n";
+    o << "display.palette = " << s.palette << "\n";
+    o << "display.font = " << s.font << "\n\n";
     o << "# Autosave of unsaved work, every this many seconds (0: off).\n";
     o << "project.autosave_seconds = " << s.autosaveSeconds << "\n\n";
     o << "# Export: WAV sample format (32: float, 24, or 16 with dither) and whether stems are written.\n";
@@ -202,6 +204,8 @@ Settings parseSettings(std::string_view text, std::vector<std::string>& warnings
             ok = parseBool(value, s.fullscreen);
         } else if (key == "display.palette") {
             ok = parseInt(value, 0, 255, s.palette);
+        } else if (key == "display.font") {
+            ok = parseInt(value, 0, 1, s.font);
         } else if (key == "project.autosave_seconds") {
             ok = parseInt(value, 0, 3600, s.autosaveSeconds);
         } else if (key == "export.bits") {

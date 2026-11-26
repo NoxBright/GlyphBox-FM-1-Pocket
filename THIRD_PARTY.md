@@ -11,6 +11,12 @@ Add a row in the same change that brings anything in. Code copied from a referen
 | Torrent pixel font | `assets/fonts/Torrent.ttf`, generated `assets/fonts/torrent_6x7.h` | NoxBright | CC0 |
 | Torrent Glyphs | `assets/fonts/Torrent Glyphs.ttf`, generated `assets/fonts/torrent_glyphs.h` (M5.1) | NoxBright | CC0 |
 
+## Local only: never in the repository or a release
+
+| What | Where | Author | Licence |
+|---|---|---|---|
+| District Digital (ZX Origins), the FONT setting's second font (decision 0068) | `District Digital/` beside the source, git-ignored; converted by `tools/zx_font_to_header.py` into the build tree at configure time | Damien Guard (DamienG), <https://damieng.com/zx-origins> | Free to use in an app; **not to be redistributed as a font**, so it is not MIT-compatible and stays out of the repository, CI and released packages. Credit: "District Digital font by DamienG https://damieng.com/zx-origins" |
+
 ## Dependencies (fetched at build time, pinned versions)
 
 | What | Version | How | Used by | Licence |
