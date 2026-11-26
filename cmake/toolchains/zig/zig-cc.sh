@@ -1,0 +1,3 @@
+#!/bin/sh
+# Zig as the R36S C/C++ compiler: aarch64 Linux, glibc 2.28, tuned for the RK3326 (Cortex-A35).
+exec "${ZIG:-zig}" cc -target aarch64-linux-gnu.2.28 -mcpu=cortex_a35 "$@"

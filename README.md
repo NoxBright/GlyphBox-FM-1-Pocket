@@ -61,9 +61,20 @@ cmake --build --preset ninja-debug
 ctest --preset ninja-debug
 ```
 
+**R36S and other RK3326 handhelds** (decision 0071), cross-built on Windows, macOS or Linux with [Zig](https://ziglang.org/) on the PATH (Ninja and Python too):
+
+```sh
+python tools/r36s_sysroot.py            # once: the display and sound headers, from Debian arm64 packages
+cmake --preset r36s
+cmake --build --preset r36s
+cpack --config build/r36s/CPackConfig.cmake   # GlyphBox-<version>-R36S.zip, for the card's ports folder
+```
+
+It makes a 64-bit ARM Linux `GlyphBox` that needs nothing newer than glibc 2.28 and only ALSA beside it, so one build runs on ArkOS, dArkOS and ROCKNIX. The tests are not built for it (they run here, not on the handheld).
+
 The executable is `build/<preset>/app/<Config>/GlyphBox` (`.exe` on Windows; on macOS the app bundle `GlyphBox.app`).
 
-**Packaging:** after a Release build, `cpack --config build/<preset>/CPackConfig.cmake -C Release` makes `GlyphBox-<version>-<system>.zip`: on Windows `GlyphBox.exe` with its runtime DLLs, on macOS `GlyphBox.app` (not signed), on Linux the `GlyphBox` executable (x86-64, which the Steam Deck runs), each with `glyphbox-render`, the demo songs and the documents. CI builds all three and keeps them as artifacts.
+**Packaging:** after a Release build, `cpack --config build/<preset>/CPackConfig.cmake -C Release` makes `GlyphBox-<version>-<system>.zip`: on Windows `GlyphBox.exe` with its runtime DLLs, on macOS `GlyphBox.app` (not signed), on Linux the `GlyphBox` executable (x86-64, which the Steam Deck runs), for the R36S `GlyphBox.sh` and a `GlyphBox` folder (64-bit ARM), each with `glyphbox-render`, the demo songs and the documents. CI builds all three and keeps them as artifacts.
 
 **Controls** (gamepad: SELECT is also the X button and START also the Y button; keyboard: A = X, B = Z, L = A key, R = S, SELECT = Shift, START = Return):
 

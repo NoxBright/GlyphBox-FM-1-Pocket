@@ -1,6 +1,7 @@
 // Decision 0049: the app keeps its data beside itself, and exports go where the settings say.
 
 #include "app_settings.hpp"
+#include "quit_chord.hpp"
 #include "session.hpp"
 
 #include "tracker/engine/document.hpp"
@@ -161,4 +162,25 @@ TEST_CASE("folders: a folder that only ends in .app is not a bundle; the write p
     REQUIRE(platform::isWritableFolder(t.path));
     REQUIRE(platform::isWritableFolder(t.path));
     CHECK(fs::is_empty(t.path));
+}
+
+TEST_CASE("quit chord: L + R + SELECT + START held for a second quits, once; anything less does not")
+{
+    using tracker::app::QuitChord;
+    QuitChord q;
+    const PadBits all = QuitChord::kButtons;
+    const PadBits playChord = padBit(PadButton::Select) | padBit(PadButton::Start); // plays: not a quit
+    for (int i = 0; i < 200; ++i) {
+        CHECK_FALSE(q.update(playChord));
+    }
+    for (int i = 1; i < QuitChord::kFrames; ++i) {
+        CHECK_FALSE(q.update(all | padBit(PadButton::A))); // other buttons may be held too
+    }
+    CHECK(q.update(all));        // the 60th frame
+    CHECK_FALSE(q.update(all));  // once
+    CHECK_FALSE(q.update(0));    // let go: it starts again
+    for (int i = 1; i < QuitChord::kFrames; ++i) {
+        CHECK_FALSE(q.update(all));
+    }
+    CHECK(q.update(all));
 }

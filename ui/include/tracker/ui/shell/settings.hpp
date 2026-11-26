@@ -10,6 +10,12 @@
 
 #include <array>
 #include <string>
+
+// The first run's audio buffer, in frames: 256 on a desktop; a build for a slower handheld can
+// start larger (the R36S's toolchain sets 1024, decision 0071). It must be one of kBufferChoices.
+#ifndef TRACKER_DEFAULT_AUDIO_BUFFER
+#define TRACKER_DEFAULT_AUDIO_BUFFER 256
+#endif
 #include <string_view>
 #include <vector>
 
@@ -24,7 +30,7 @@ enum class ExportLocation : int { AppFolder = 0, Music, Documents, Desktop, Cust
 struct Settings {
     // Audio: the output device by name ("" = the system default) and the buffer asked for.
     std::string audioDevice;
-    int bufferFrames = 256;
+    int bufferFrames = TRACKER_DEFAULT_AUDIO_BUFFER;
     // MIDI (M4.2, M4.3): ports by name ("" = none).
     std::string midiOut;
     bool clockOut = true;   // with a MIDI out port: send clock as well as notes
@@ -55,6 +61,9 @@ inline constexpr std::array<int, 3> kExportBitChoices = {32, 24, 16};
 
 // The choices the screen steps through.
 inline constexpr std::array<int, 6> kBufferChoices = {64, 128, 256, 512, 1024, 2048};
+static_assert(TRACKER_DEFAULT_AUDIO_BUFFER == 64 || TRACKER_DEFAULT_AUDIO_BUFFER == 128 || TRACKER_DEFAULT_AUDIO_BUFFER == 256 ||
+                  TRACKER_DEFAULT_AUDIO_BUFFER == 512 || TRACKER_DEFAULT_AUDIO_BUFFER == 1024 || TRACKER_DEFAULT_AUDIO_BUFFER == 2048,
+              "the default buffer is one of the choices");
 inline constexpr std::array<int, 7> kAutosaveChoices = {0, 5, 10, 20, 30, 60, 120};
 inline constexpr int kMaxMidiOffsetMs = 100;
 

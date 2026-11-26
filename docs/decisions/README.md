@@ -74,3 +74,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0068](0068-second-font-local-only.md) | A FONT setting, with District Digital as a local-only second font | accepted |
 | [0069](0069-glyphbox-0.5-beta.md) | GlyphBox, without the hyphen; version 0.5, ready for beta | accepted |
 | [0070](0070-design-stands-alone.md) | DESIGN.md stands on its own: no open decisions, no other applications | accepted |
+| [0071](0071-r36s-port.md) | The R36S and other RK3326 handhelds: an aarch64 Linux build with Zig, run as a Port | proposed |

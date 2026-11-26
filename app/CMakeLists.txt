@@ -65,12 +65,18 @@ tracker_set_warnings(tracker_render)
 
 # Packaging (M5.4): `cpack --config build/<preset>/CPackConfig.cmake -C Release` makes
 # GlyphBox-<version>-<system>.zip with the app, glyphbox-render, the demos and the documents.
+# The R36S (decision 0071): GlyphBox.sh and a GlyphBox/ folder, for the card's ports folder.
+set(TRACKER_PACKAGE_DIR .)
+if(TRACKER_R36S)
+    set(TRACKER_PACKAGE_DIR GlyphBox)
+    install(PROGRAMS ${CMAKE_CURRENT_SOURCE_DIR}/r36s/GlyphBox.sh DESTINATION .)
+endif()
 if(APPLE)
     install(TARGETS tracker BUNDLE DESTINATION .) # the demos are inside the bundle
     install(TARGETS tracker_render RUNTIME DESTINATION .)
 else()
-    install(TARGETS tracker tracker_render RUNTIME DESTINATION .)
-    install(DIRECTORY ${PROJECT_SOURCE_DIR}/assets/demos DESTINATION .)
+    install(TARGETS tracker tracker_render RUNTIME DESTINATION ${TRACKER_PACKAGE_DIR})
+    install(DIRECTORY ${PROJECT_SOURCE_DIR}/assets/demos DESTINATION ${TRACKER_PACKAGE_DIR})
 endif()
 install(FILES
     ${PROJECT_SOURCE_DIR}/README.md
@@ -78,4 +84,4 @@ install(FILES
     ${PROJECT_SOURCE_DIR}/THIRD_PARTY.md
     ${PROJECT_SOURCE_DIR}/AI_TRANSPARENCY.md
     ${PROJECT_SOURCE_DIR}/docs/MANUAL.md
-    DESTINATION .)
+    DESTINATION ${TRACKER_PACKAGE_DIR})

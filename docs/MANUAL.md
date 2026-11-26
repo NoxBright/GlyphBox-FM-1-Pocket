@@ -8,7 +8,7 @@ GlyphBox is a music tracker played with a game controller. Everything works with
 
 ## 1. Getting started
 
-Start `tracker`. A new project opens on the **Phrase** screen with a starter kit loaded: instruments 00–04 are KICK, SNARE, HAT, BASS and LEAD, so you can make sound straight away.
+Start `GlyphBox`. A new project opens on the **Phrase** screen with a starter kit loaded: instruments 00–04 are KICK, SNARE, HAT, BASS and LEAD, so you can make sound straight away.
 
 1. Press **A** on step 0: a `C-4` with instrument `00` appears.
 2. Hold **A** and press **Left/Right** to change the note by a semitone, or **Up/Down** to change it by an octave.
@@ -28,6 +28,20 @@ To hear what it can do first, open a demo song: from the Song screen press **SEL
 | START | Return or Space | also the **Y** face button |
 
 On a gamepad, A and B are found by the labels printed on the buttons, so Xbox and Nintendo layouts both feel right. **F11** or **Alt+Enter** toggles fullscreen. **SELECT + B + A**, a gamepad's **Share** button or **F12** takes a screenshot; see *Screenshots* below.
+
+**Quitting:** close the window, or hold **L + R + SELECT + START** for a second. The second way works everywhere, and is the only one on a handheld.
+
+### On an R36S (and other RK3326 handhelds)
+
+GlyphBox runs on the R36S as a *Port*, from the firmware on its SD card (ArkOS, dArkOS or ROCKNIX).
+
+1. Unpack `GlyphBox-<version>-R36S.zip` into the card's **ports** folder (on ArkOS and dArkOS, `EASYROMS/ports`). You get `GlyphBox.sh` and a `GlyphBox` folder beside it.
+2. On the handheld, open **Ports** and choose **GlyphBox**.
+3. Quit with **L + R + SELECT + START** held for a second.
+
+The built‑in buttons are the controls above: the D‑pad, A, B, L1/R1, SELECT and START (X and Y also work as SELECT and START). The screen shows GlyphBox at twice its size, with a band above and below. Projects, settings, exports and screenshots are kept in the `GlyphBox` folder; the File screen opens at the top of the card, so WAVs are easiest to find there. The audio buffer starts at 1024 frames (about 21 ms), as the handheld's processor is much slower than a computer's; **Settings → BUFFER** changes it. What GlyphBox printed while it ran is in `GlyphBox/log.txt`.
+
+If the buttons do nothing, the firmware has no controller list for its own pad: put a `gamecontrollerdb.txt` with a line for it (from PortMaster, for example) in the `GlyphBox` folder.
 
 ---
 
