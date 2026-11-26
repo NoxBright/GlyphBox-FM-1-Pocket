@@ -747,7 +747,7 @@ TEST_CASE("sample screen: SLICE and SL ST move one slice's start, never past its
     const std::vector<std::uint8_t> stale = centre();
     r.act(ActionType::Move, Direction::Right); // nothing to the right of SLICES: only settles the cursor
     REQUIRE(s.field() == S::Slices);
-    CHECK(stale == centre());
+    CHECK((stale == centre())); // in brackets: two screens of pixels, not printed when it passes
     CHECK(s.field() != S::Slice);
     CHECK(s.field() != S::SliceStart);
     // And B+Down in the left column stops at LOOP ST again (the cursor went to SLICES, on the right).

@@ -92,22 +92,26 @@ jobs:
             echo "== $config"
             "$exe" -s -tc="sample screen: SLICE*" 2>&1 | tail -n 40 || true
           done
-          # Windows: the crash's call stack, from the console debugger if the runner has it.
+
+      # Windows: the crash's call stack, from the console debugger, in a step of its own so
+      # nothing printed before it can hide it.
+      - name: Call stack at the crash (Windows, on failure)
+        if: failure() && runner.os == 'Windows'
+        shell: bash
+        run: |
+          set +e
           exe=build/ninja/tests/Release/tracker_unit_tests.exe
-          if [ -f "$exe" ]; then
-            cdb=""
-            for c in "/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe" "/c/Program Files/Windows Kits/10/Debuggers/x64/cdb.exe"; do
-              [ -f "$c" ] && cdb="$c" && break
-            done
-            if [ -n "$cdb" ]; then
-              echo "== call stack at the crash (Release), from $cdb"
-              "$cdb" -g -G -lines -y "$(dirname "$exe")" -c 'sxe -c "kP 30; q" av; g' "$exe" -tc="sample screen: SLICE*" 2>&1 | tail -n 80 || true
-            else
-              echo "== no cdb; debuggers found:"
-              ls "/c/Program Files (x86)/Windows Kits/10/" 2>&1 || true
-              ls "/c/Program Files (x86)/Windows Kits/10/Debuggers" 2>&1 || true
-            fi
+          cdb=""
+          for c in "/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe" "/c/Program Files/Windows Kits/10/Debuggers/x64/cdb.exe"; do
+            if [ -f "$c" ]; then cdb="$c"; break; fi
+          done
+          if [ -z "$cdb" ]; then
+            echo "no cdb; the Windows Kits hold:"
+            ls "/c/Program Files (x86)/Windows Kits/10/"
+            exit 0
           fi
+          "$cdb" -g -G -lines -y "$(dirname "$exe")" -c 'sxe -c "kP 30; q" av; g' "$exe" -tc="sample screen: SLICE*" > cdb.txt 2>&1
+          grep -v "^\s*$" cdb.txt | cut -c1-300 | tail -n 120
 
       # M5.4: the Release build as a zip (Windows: Glyph-Box.exe and its runtime; macOS: Glyph-Box.app).
       - name: Package
