@@ -42,6 +42,10 @@ std::filesystem::path userDataDir();
 // True if anything moved.
 bool adoptDataFolder(const std::filesystem::path& from, const std::filesystem::path& to);
 
+// Moves the earlier names' data folders beside `dir` into it, the most recent name first
+// (Glyph-Box, then Tracker), so a file both have comes from the newer one.
+void adoptEarlierDataFolders(const std::filesystem::path& dir);
+
 // The user's home folder (where the File screen starts by default). Empty if unknown.
 std::filesystem::path homeDir();
 

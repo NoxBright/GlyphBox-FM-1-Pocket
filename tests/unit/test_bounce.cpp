@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -312,4 +313,27 @@ TEST_CASE("bounce: how long it takes, a usual phrase and the longest one (report
     MESSAGE("bounce: usual " << usual.second << " s of audio in " << usual.first << " ms; longest " << longest.second
                              << " s in " << longest.first << " ms");
     CHECK(longest.second > 60.0);
+}
+
+TEST_CASE("BOUNCE with all 999 names taken fails and leaves every old bounce alone")
+{
+    TempDir dir;
+    Document doc;
+    SampleLibrary library;
+    app::ProjectSession session{doc, library, dir.path};
+    session.newProject();
+    REQUIRE(doc.edit(setPhraseStep(doc.song(), 0, 0, note(48, 0))));
+    const fs::path bounces = dir.path / "bounces";
+    fs::create_directories(bounces);
+    std::ofstream(bounces / "BOUNCE-P00.wav") << "old";
+    for (int n = 2; n <= 999; ++n) {
+        std::ofstream(bounces / ("BOUNCE-P00-" + std::to_string(n) + ".wav")) << "old";
+    }
+    const ui::Bounced b = session.bouncePhrase(0, 0);
+    CHECK_FALSE(b.result.ok);
+    CHECK(b.result.message == "BOUNCE FAILED: 999 BOUNCES OF P00 ALREADY");
+    std::ifstream last(bounces / "BOUNCE-P00-999.wav");
+    std::string text;
+    last >> text;
+    CHECK(text == "old");
 }

@@ -806,6 +806,17 @@ void Engine::captureScope(float mono) noexcept
     }
 }
 
+void Engine::idle() noexcept
+{
+    applyEdits();
+    applySampleSwaps();
+    applyEffectSwaps();
+    applyWaveSwaps();
+    Command c;
+    while (commands_.tryPop(c)) {
+    }
+}
+
 void Engine::process(float* out, int frames) noexcept
 {
     const ScopedFlushDenormals flush; // decaying tails never slow the CPU (M5.B3)

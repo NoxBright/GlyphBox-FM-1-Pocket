@@ -329,6 +329,10 @@ ui::Bounced ProjectSession::bouncePhrase(int track, int phrase)
     for (int n = 2; fs::exists(file, ec) && n < 1000; ++n) {
         file = where / (base + "-" + std::to_string(n) + ".wav");
     }
+    if (fs::exists(file, ec)) { // all 999 names taken: never over an old bounce (decision 0063)
+        out.result = {false, "BOUNCE FAILED: 999 BOUNCES OF P" + hexLabel(phrase) + " ALREADY"};
+        return out;
+    }
     std::string error;
     if (!platform::writeFileAtomic(file, wav, error)) {
         std::fprintf(stderr, "bounce %s: %s\n", toUtf8(file).c_str(), error.c_str());

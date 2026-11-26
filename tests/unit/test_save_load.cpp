@@ -767,3 +767,14 @@ TEST_CASE("paths with any characters: read, written and named in messages withou
     CHECK_FALSE(platform::readFile(file, got, error, 4));
     CHECK(error.find("too big") != std::string::npos);
 }
+
+TEST_CASE("screenshots: a folder that cannot be looked in says why, rather than FULL")
+{
+    TempDir dir;
+    std::string why;
+    CHECK(app::nextScreenshotPath(dir.path / "missing", &why).empty());
+    CHECK_FALSE(why.empty());
+    why.clear();
+    CHECK(app::nextScreenshotPath(dir.path, &why) == dir.path / "screenshot-001.png");
+    CHECK(why.empty());
+}

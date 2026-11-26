@@ -244,6 +244,10 @@ public:
 
     // --- Audio thread --------------------------------------------------------
     void process(float* interleavedStereo, int frames) noexcept;
+    // With no audio device (--no-audio, or a device that failed to reopen): the UI thread
+    // calls this once a frame instead. Edits and swaps are taken, so the queues never fill;
+    // playback commands are dropped, so none plays late if a device opens again.
+    void idle() noexcept;
 
     // The sample in a bank slot, as the audio thread sees it (null if none).
     // Audio thread, or tests while process() is not running.

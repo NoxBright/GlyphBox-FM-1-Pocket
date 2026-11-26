@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <utility>
 #include <vector>
 
@@ -51,10 +52,20 @@ struct Window::Impl {
     int logicalH = 0;
     bool vsync = false;
     bool videoInitialised = false;
-    std::vector<std::uint8_t> clipboardImage; // what the clipboard hands out, kept until the next copy
+    std::vector<std::uint8_t> clipboardPng; // what the clipboard hands out, kept until the next copy
+    std::vector<std::uint8_t> clipboardBmp;
+    bool clipboardOurs = false;
 
     ~Impl()
     {
+#ifndef _WIN32
+        // macOS, X11 and Wayland ask for the data only when something pastes, through a callback
+        // into this object: it must not outlive it. (Windows takes a copy when it is set, and
+        // keeps the picture on the clipboard after the app closes.)
+        if (clipboardOurs && videoInitialised) {
+            SDL_ClearClipboardData();
+        }
+#endif
         if (texture) SDL_DestroyTexture(texture);
         if (renderer) SDL_DestroyRenderer(renderer);
         if (window) SDL_DestroyWindow(window);
@@ -231,19 +242,30 @@ void Window::present(std::span<const std::uint8_t> indices, std::span<const std:
 
 void Window::setFullscreen(bool on) { SDL_SetWindowFullscreen(impl_->window, on); }
 
-bool Window::copyImageToClipboard(std::vector<std::uint8_t> bmp)
+bool Window::copyImageToClipboard(std::vector<std::uint8_t> png, std::vector<std::uint8_t> bmp)
 {
-    if (bmp.empty()) {
+    if (png.empty() && bmp.empty()) {
         return false;
     }
-    impl_->clipboardImage = std::move(bmp);
-    static const char* kMime[] = {"image/bmp"};
-    auto provide = [](void* userdata, const char* /*mime*/, size_t* size) -> const void* {
-        const auto* data = static_cast<const std::vector<std::uint8_t>*>(userdata);
-        *size = data->size();
-        return data->data();
+    impl_->clipboardPng = std::move(png);
+    impl_->clipboardBmp = std::move(bmp);
+    const char* mimes[2];
+    std::size_t count = 0;
+    if (!impl_->clipboardPng.empty()) {
+        mimes[count++] = "image/png"; // first: the format most programs outside Windows prefer
+    }
+    if (!impl_->clipboardBmp.empty()) {
+        mimes[count++] = "image/bmp";
+    }
+    auto provide = [](void* userdata, const char* mime, size_t* size) -> const void* {
+        const auto* impl = static_cast<const Impl*>(userdata);
+        const std::vector<std::uint8_t>& data =
+            mime != nullptr && std::strcmp(mime, "image/png") == 0 ? impl->clipboardPng : impl->clipboardBmp;
+        *size = data.size();
+        return data.empty() ? nullptr : data.data();
     };
-    return SDL_SetClipboardData(provide, nullptr, &impl_->clipboardImage, kMime, 1);
+    impl_->clipboardOurs = SDL_SetClipboardData(provide, nullptr, impl_.get(), mimes, count);
+    return impl_->clipboardOurs;
 }
 
 void Window::setScale(int scale)

@@ -206,3 +206,24 @@ TEST_CASE("File screen: auditions take turns between the two audition slots")
     CHECK(library.get(kAuditionSlot)->frames == 4800);
     CHECK(library.get(kAuditionSlot + 1)->frames == 9600);
 }
+
+TEST_CASE("with no audio device, idle() keeps the engine's queues drained and drops playback")
+{
+    Engine engine(kRate);
+    SampleLibrary library(&engine);
+    std::vector<float> tone(480, 0.25f);
+    // Far more sample swaps than may be in flight: each frame's idle() takes them, collect()
+    // frees the ones the engine handed back, and none is ever refused.
+    for (int i = 0; i < 200; ++i) {
+        REQUIRE(library.assign(1, makeSample(tone, 1, kRate, "t.wav")));
+        engine.idle();
+        library.collect();
+    }
+    CHECK(engine.sample(1) != nullptr);
+    // A Play while there is no device is dropped: a device opened later starts stopped.
+    engine.post({Command::Type::Play, 0.0f});
+    engine.idle();
+    std::vector<float> out(2 * Engine::kSubBlock);
+    engine.process(out.data(), Engine::kSubBlock);
+    CHECK_FALSE(engine.playPosition(0).playing);
+}

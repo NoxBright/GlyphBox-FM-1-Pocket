@@ -98,3 +98,16 @@ TEST_CASE("no old data folder: nothing happens")
     TempDir t;
     CHECK_FALSE(tracker::platform::adoptDataFolder(t.path / "Tracker", t.path / "GlyphBox"));
 }
+
+TEST_CASE("earlier names' folders: Glyph-Box is adopted before Tracker, so its copy of a file wins")
+{
+    TempDir t;
+    writeFile(t.path / "Tracker" / "settings.txt", "oldest");
+    writeFile(t.path / "Tracker" / "projects" / "only-in-tracker.trk", "a");
+    writeFile(t.path / "Glyph-Box" / "settings.txt", "newer");
+    const fs::path dir = t.path / "GlyphBox";
+    tracker::platform::adoptEarlierDataFolders(dir);
+    CHECK(readFile(dir / "settings.txt") == "newer");
+    CHECK(readFile(dir / "projects" / "only-in-tracker.trk") == "a");
+    CHECK(fs::exists(t.path / "Tracker" / "settings.txt")); // the older copy stays where it was
+}

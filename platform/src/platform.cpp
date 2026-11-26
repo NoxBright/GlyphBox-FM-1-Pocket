@@ -96,12 +96,17 @@ std::filesystem::path userDataDir()
     const std::string utf8(path);
     std::filesystem::path out(std::u8string(utf8.begin(), utf8.end())); // SDL paths are UTF-8
     SDL_free(path);
-    // Earlier names' folders sit beside it: <org>/Tracker (the working name, decision 0048)
-    // and <org>/Glyph-Box (before the hyphen went, decision 0069), next to <org>/GlyphBox.
-    const std::filesystem::path dir = out.has_filename() ? out : out.parent_path();
-    adoptDataFolder(dir.parent_path() / "Tracker", dir);
-    adoptDataFolder(dir.parent_path() / "Glyph-Box", dir);
+    adoptEarlierDataFolders(out.has_filename() ? out : out.parent_path());
     return out;
+}
+
+void adoptEarlierDataFolders(const std::filesystem::path& dir)
+{
+    // Earlier names' folders sit beside it: <org>/Glyph-Box (before the hyphen went, decision
+    // 0069) and <org>/Tracker (the working name, decision 0048). Newest first: a file both
+    // have comes from Glyph-Box, as nothing is moved over a file already there.
+    adoptDataFolder(dir.parent_path() / "Glyph-Box", dir);
+    adoptDataFolder(dir.parent_path() / "Tracker", dir);
 }
 
 std::filesystem::path appDir()

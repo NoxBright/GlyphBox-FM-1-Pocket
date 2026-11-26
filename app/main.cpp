@@ -235,8 +235,10 @@ bool saveScreenshot(const std::filesystem::path& path, const tracker::ui::Frameb
                     const tracker::ui::Palette& palette, int scale)
 {
     const std::vector<std::uint8_t> png = tracker::ui::encodePng(fb, palette, scale);
-    const bool ok = !png.empty() && writeFile(path, png.data(), png.size());
-    std::printf("  screenshot %s: %s\n", ok ? "saved" : "FAILED", tracker::platform::pathText(path).c_str());
+    std::string error = "nothing to encode";
+    const bool ok = !png.empty() && tracker::platform::writeFileAtomic(path, png, error); // never half a file
+    std::printf("  screenshot %s: %s%s%s\n", ok ? "saved" : "FAILED", tracker::platform::pathText(path).c_str(),
+                ok ? "" : ": ", ok ? "" : error.c_str());
     return ok;
 }
 
@@ -638,6 +640,9 @@ int main(int argc, char** argv)
         if (replaying && static_cast<std::uint32_t>(frames) >= replay.length() && opts.maxFrames < 0) {
             break;
         }
+        if (!audio) {
+            engine->idle(); // no device to run it: keep its queues drained
+        }
 
         PadBits held = 0;
         bool sharePressed = false;
@@ -726,8 +731,12 @@ int main(int argc, char** argv)
                 const std::filesystem::path folder = (data.empty() ? std::filesystem::path(".") : data) / "screenshots";
                 std::error_code ec;
                 std::filesystem::create_directories(folder, ec);
-                const std::filesystem::path path = app::nextScreenshotPath(folder);
-                if (path.empty()) {
+                std::string why;
+                const std::filesystem::path path = app::nextScreenshotPath(folder, &why);
+                if (path.empty() && !why.empty()) {
+                    std::printf("  screenshot: cannot use %s: %s\n", platform::pathText(folder).c_str(), why.c_str());
+                    shell.shotDone("FAILED");
+                } else if (path.empty()) {
                     std::printf("  screenshot: all 999 names in %s are used\n", platform::pathText(folder).c_str());
                     shell.shotDone("FULL");
                 } else if (saveScreenshot(path, shot, palette, 4)) {
@@ -739,7 +748,7 @@ int main(int argc, char** argv)
                 break;
             }
             case ui::AppShell::ShotChoice::Copy: {
-                const bool ok = window->copyImageToClipboard(ui::encodeBmp(shot, palette, 4));
+                const bool ok = window->copyImageToClipboard(ui::encodePng(shot, palette, 4), ui::encodeBmp(shot, palette, 4));
                 std::printf("  screenshot %s\n", ok ? "copied to the clipboard" : "NOT copied to the clipboard");
                 shell.shotDone(ok ? "COPIED" : "FAILED");
                 break;
