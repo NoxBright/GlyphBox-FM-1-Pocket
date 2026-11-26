@@ -450,6 +450,7 @@ void Engine::applyClockIn() noexcept
             if (f.playing) {
                 f.playing = false;
                 sequencer_.stop();
+                endRepeats();
             }
             break;
         }
@@ -647,6 +648,7 @@ void Engine::applyCommands() noexcept
             for (TrackVoices& tv : voices_) {
                 tv.main().release(); // also ends previews, which the sequencer does not own
             }
+            endRepeats();
             midiAllOff(framesRendered_);
             break;
         }
@@ -949,6 +951,19 @@ void Engine::handleEvent(const StepEvent& e) noexcept
 }
 
 // --- 0B, beat repeat (decision 0067) -------------------------------------------------------
+
+// Stop ends every 0B at once, a waiting one too; a track that was replaying fades its own
+// (releasing) sound back in rather than jump to it.
+void Engine::endRepeats() noexcept
+{
+    for (BeatRepeat& r : repeats_) {
+        const bool replaying = r.phase == BeatRepeat::Phase::Replay;
+        r.phase = BeatRepeat::Phase::Idle;
+        r.startAt = -1;
+        r.left = 0;
+        r.fadeIn = replaying ? 0 : kRepeatFade;
+    }
+}
 
 void Engine::startRepeat(int track, int frame, std::uint8_t value) noexcept
 {

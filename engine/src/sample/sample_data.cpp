@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 namespace tracker::engine {
 
@@ -36,13 +37,29 @@ std::shared_ptr<SampleData> buildSample(std::vector<float> interleaved, int chan
     return s;
 }
 
+// dr_wav sizes its metadata from the lengths the chunks claim, before reading them: a tiny
+// file whose LIST entry claims 4 GB would ask for 4 GB. Nothing honest in a file needs more
+// than a small multiple of the file's own size, so larger requests are refused.
+void* cappedMalloc(size_t size, void* cap) { return size <= *static_cast<const size_t*>(cap) ? std::malloc(size) : nullptr; }
+void* cappedRealloc(void* p, size_t size, void* cap)
+{
+    return size <= *static_cast<const size_t*>(cap) ? std::realloc(p, size) : nullptr;
+}
+void cappedFree(void* p, void*) { std::free(p); }
+
 } // namespace
 
 DecodeResult decodeWav(std::span<const std::uint8_t> bytes, std::string_view name)
 {
     DecodeResult result;
     drwav wav;
-    if (bytes.empty() || !drwav_init_memory_with_metadata(&wav, bytes.data(), bytes.size(), 0, nullptr)) {
+    // The metadata (cue markers, every name and note) is a few structs per chunk plus the
+    // chunks' own text: 64 times the file and 64 KB more is far beyond any real file.
+    size_t cap = bytes.size() * 64 + 65536;
+    const drwav_allocation_callbacks capped{&cap, &cappedMalloc, &cappedRealloc, &cappedFree};
+    // If the metadata is refused (a damaged or hostile chunk), the audio still loads, unmarked.
+    if (bytes.empty() || (!drwav_init_memory_with_metadata(&wav, bytes.data(), bytes.size(), 0, &capped) &&
+                          !drwav_init_memory(&wav, bytes.data(), bytes.size(), &capped))) {
         result.error = "not a readable WAV file";
         return result;
     }

@@ -464,6 +464,7 @@ private:
     static constexpr int kRepeatFade = 64; // frames each edge of a slice fades over: no clicks
     std::array<BeatRepeat, model::kTrackCount> repeats_{};
     void startRepeat(int track, int frame, std::uint8_t value) noexcept;
+    void endRepeats() noexcept; // Stop, from the transport or MIDI clock
     void applyRepeat(int track, float* stereo, int frames) noexcept;
     std::array<float, kSubBlock * 2> mix_{};
     std::atomic<std::uint64_t> eventsTotal_{0};

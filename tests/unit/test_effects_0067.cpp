@@ -1,11 +1,14 @@
 // Decision 0067: TREMOLO, GATE, RESONATOR and PHASER in the rack; 0B, beat repeat.
 
+#include "tracker/engine/document.hpp"
+#include "tracker/engine/engine.hpp"
 #include "tracker/engine/model/commands.hpp"
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/rack/effect_info.hpp"
 #include "tracker/engine/rack/effects.hpp"
 #include "tracker/engine/render/offline.hpp"
 #include "tracker/engine/sample/sample_data.hpp"
+#include "tracker/engine/sample/sample_library.hpp"
 #include "tracker/engine/sample/sample_params.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
 
@@ -309,4 +312,58 @@ TEST_CASE("0B's value: slice x, heard y times, and how the screen spells it")
     const CommandInfo* info = commandInfo(kCmdBeatRepeat);
     REQUIRE(info != nullptr);
     CHECK(std::string_view(info->code, 2) == "0B");
+}
+
+TEST_CASE("0B: Stop ends a beat repeat at once; it does not stutter on after the song stops")
+{
+    // Track 1: a held noise note with 0B 3F (heard 15 times: well over a second).
+    auto song = std::make_unique<Song>();
+    auto put = [&](const EditOp& op) { REQUIRE(apply(*song, op)); };
+    put(setTempo(*song, 125));
+    Instrument noise = makeChipInstrument(InstrumentType::Noise, "NOISE");
+    writeEnvelope(noise, EnvelopeParams{0, 0, 0xFF, 0});
+    for (const EditOp& op : setInstrument(*song, 0, noise)) {
+        put(op);
+    }
+    PhraseStep step;
+    step.note = 48;
+    step.instrument = 0;
+    step.cmd = kCmdBeatRepeat;
+    step.cmdValue = 0x3F;
+    put(setPhraseStep(*song, 0, 0, step));
+    put(setChainStep(*song, 0, 0, ChainStep{0, 0}));
+    put(setSongCell(*song, 0, 0, 0));
+
+    auto engine = std::make_unique<Engine>(kRate);
+    SampleLibrary library(engine.get());
+    Document doc(engine.get());
+    doc.replaceSong(*song);
+    std::vector<float> buf(4096 * 2);
+    do {
+        doc.flush();
+        engine->process(buf.data(), 64);
+    } while (doc.pending() > 0);
+
+    engine->post({Command::Type::Play, 0.0f});
+    for (int b = 0; b < 30; ++b) { // 0.3 s: the repeat is replaying
+        engine->process(buf.data(), 480);
+    }
+    float playing = 0.0f;
+    for (int f = 0; f < 480; ++f) {
+        playing = std::max(playing, std::fabs(buf[static_cast<std::size_t>(2 * f)]));
+    }
+    REQUIRE(playing > 0.01f);
+
+    engine->post({Command::Type::Stop});
+    for (int b = 0; b < 20; ++b) { // 0.2 s for the release and any fade
+        engine->process(buf.data(), 480);
+    }
+    float after = 0.0f;
+    for (int b = 0; b < 10; ++b) {
+        engine->process(buf.data(), 480);
+        for (int f = 0; f < 480; ++f) {
+            after = std::max(after, std::fabs(buf[static_cast<std::size_t>(2 * f)]));
+        }
+    }
+    CHECK(after < 1e-4f);
 }

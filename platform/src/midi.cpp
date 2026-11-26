@@ -103,7 +103,7 @@ namespace {
 void onMessage(double /*delta*/, std::vector<unsigned char>* message, void* data)
 {
     auto* impl = static_cast<MidiIn::Impl*>(data);
-    if (message != nullptr && !message->empty()) {
+    if (impl != nullptr && impl->callback != nullptr && message != nullptr && !message->empty()) {
         impl->callback(impl->user, message->data(), message->size());
     }
 }
@@ -115,8 +115,11 @@ MidiIn::MidiIn(std::unique_ptr<Impl> impl, std::string name) : impl_(std::move(i
 MidiIn::~MidiIn()
 {
     try {
-        impl_->port.cancelCallback();
+        // Close first: that stops RtMidi's input thread (ALSA joins it; CoreMIDI and WinMM
+        // stop calling back). Cancelling first only nulls the callback the running thread
+        // may be about to call.
         impl_->port.closePort();
+        impl_->port.cancelCallback();
     } catch (const RtMidiError&) {
     }
 }

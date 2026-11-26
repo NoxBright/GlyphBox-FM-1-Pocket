@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace tracker;
@@ -125,6 +126,35 @@ TEST_CASE("WAV markers: written as a cue chunk, read back on decode, kept in ord
     const DecodeResult plain = decodeWav(io::encodeWavFloat(pcm, 2, kRate), "plain.wav");
     REQUIRE(plain.sample);
     CHECK(plain.sample->cues.empty());
+}
+
+TEST_CASE("WAV metadata that claims gigabytes is refused, and the audio still loads")
+{
+    // A LIST/INFO entry that says it holds 4 GB, in a file of a few KB: dr_wav would ask for
+    // 4 GB before reading it. The capped allocator refuses; the audio loads without markers.
+    std::vector<float> pcm(2 * 1000, 0.25f);
+    std::vector<std::uint8_t> wav = io::encodeWavFloat(pcm, 2, kRate);
+    const auto u32 = [&](std::uint32_t v) {
+        for (int i = 0; i < 4; ++i) {
+            wav.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
+        }
+    };
+    for (char c : std::string_view("LIST")) {
+        wav.push_back(static_cast<std::uint8_t>(c));
+    }
+    u32(12);
+    for (char c : std::string_view("INFOINAM")) {
+        wav.push_back(static_cast<std::uint8_t>(c));
+    }
+    u32(0xFFFFFF00u);
+    const auto riff = static_cast<std::uint32_t>(wav.size() - 8);
+    for (int i = 0; i < 4; ++i) {
+        wav[static_cast<std::size_t>(4 + i)] = static_cast<std::uint8_t>(riff >> (8 * i));
+    }
+    const DecodeResult d = decodeWav(wav, "odd.wav");
+    REQUIRE(d.sample);
+    CHECK(d.sample->frames == 1000);
+    CHECK(d.sample->cues.empty());
 }
 
 TEST_CASE("a marker's point never lands after its frame, and at most a point before it (two in the last, as FFFF is the end)")
