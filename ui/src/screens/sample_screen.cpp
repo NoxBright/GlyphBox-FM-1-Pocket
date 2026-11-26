@@ -49,6 +49,15 @@ constexpr std::string_view kLabels[F::FieldCount] = {"START", "END", "LOOP", "LO
 
 bool sliced(const SampleParams& p) noexcept { return p.slices >= 2; }
 
+// The slice SLICE and SL ST can show: 1 to SLICES - 1 (1 while SLICES is off). Plain values, no
+// std::clamp/std::max of temporaries: MSVC 19.52's optimiser built a wild pointer from those here
+// when SLICES had just gone to 0 (Windows CI, Release only).
+int validSlice(int slice, const SampleParams& p) noexcept
+{
+    const int last = sliced(p) ? p.slices - 1 : 1;
+    return slice < 1 ? 1 : slice > last ? last : slice;
+}
+
 // Where slice k starts, in points (k = 0: START, k = n: END): set, or where equal slices would
 // put it, never before the slice before it. The voice works the same in frames (decision 0056).
 std::uint16_t slicePoint(const SampleParams& p, const SliceStarts& starts, int k) noexcept
@@ -142,7 +151,7 @@ void SampleScreen::change(ScreenContext& ctx, int sign, bool big)
     }
     case F::Slice:
         if (sliced(p)) {
-            slice_ = std::clamp(slice_ + sign * (big ? 8 : 1), 1, p.slices - 1);
+            slice_ = validSlice(slice_ + sign * (big ? 8 : 1), p);
         }
         break;
     case F::SliceStart:
@@ -187,7 +196,7 @@ void SampleScreen::handle(const Action& a, ScreenContext& ctx)
     if (field_ >= F::Slice && !sliced(now)) {
         field_ = F::Slices;
     }
-    slice_ = std::clamp(slice_, 1, std::max(1, now.slices - 1));
+    slice_ = validSlice(slice_, now);
     switch (a.type) {
     case ActionType::Move:
         if (field_ >= F::Slice) {
@@ -246,7 +255,7 @@ void SampleScreen::play(ScreenContext& ctx)
     if (field_ >= F::Slice && sliced(p)) {
         // On SLICE or SL ST: the slice being edited, which plays that many semitones above the
         // root; past B-9 the same slice an octave of slices lower (slices wrap every SLICES notes).
-        const int slice = std::clamp(slice_, 1, p.slices - 1);
+        const int slice = validSlice(slice_, p);
         note += slice;
         if (note >= engine::model::kNoteCount) {
             note -= p.slices;
@@ -293,7 +302,7 @@ void SampleScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     const SliceStarts& starts = slicesOf(ctx, instrument_);
     const bool slicing = sliced(p);
     const int field = field_ >= F::Slice && !slicing ? static_cast<int>(F::Slices) : field_;
-    const int slice = std::clamp(slice_, 1, std::max(1, p.slices - 1));
+    const int slice = validSlice(slice_, p);
     const std::int64_t focus = focusPoint(field, p, starts, slice);
     const std::int64_t viewStart = std::clamp<std::int64_t>(focus - visible / 2, 0, kFull - visible);
     auto xOf = [&](std::int64_t point) { return static_cast<int>((point - viewStart) * kWaveW / visible); };

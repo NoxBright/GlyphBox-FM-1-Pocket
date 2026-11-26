@@ -110,7 +110,7 @@ jobs:
             ls "/c/Program Files (x86)/Windows Kits/10/"
             exit 0
           fi
-          "$cdb" -g -G -lines -y "$(dirname "$exe")" -c 'sxe -c "kP 30; q" av; g' "$exe" -tc="sample screen: SLICE*" > cdb.txt 2>&1
+          "$cdb" -g -G -lines -y "$(dirname "$exe")" -c '.lines; kP 30; q' "$exe" -tc="sample screen: SLICE*" > cdb.txt 2>&1
           grep -v "^\s*$" cdb.txt | cut -c1-300 | tail -n 120
 
       # M5.4: the Release build as a zip (Windows: Glyph-Box.exe and its runtime; macOS: Glyph-Box.app).
