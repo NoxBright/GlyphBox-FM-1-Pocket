@@ -24,3 +24,6 @@ __pycache__/
 
 # Local reading material: kept on this machine, never committed
 /reference/
+
+# Local experiments: kept on this machine, never committed
+/experiments/
