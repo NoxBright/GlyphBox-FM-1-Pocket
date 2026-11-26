@@ -217,7 +217,7 @@ fs::path ProjectSession::exportPath() const
 
 std::string ProjectSession::exportFolder() const
 {
-    // The export root's own name and the project's folder in it: EXPORTS/NEW, GLYPH-BOX/SLOT-03.
+    // The export root's own name and the project's folder in it: EXPORTS/NEW, GLYPHBOX/SLOT-03.
     std::string name;
     for (const char8_t c : exportRoot().filename().u8string()) {
         const auto b = static_cast<unsigned char>(c);

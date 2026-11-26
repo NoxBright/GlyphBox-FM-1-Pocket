@@ -195,7 +195,7 @@ fs::path exportRootFor(const ui::Settings& s, const fs::path& appExports,
 {
     auto inUserFolder = [&](platform::UserFolder f) {
         const fs::path base = user ? user(f) : fs::path();
-        return base.empty() ? appExports : base / "Glyph-Box";
+        return base.empty() ? appExports : base / "GlyphBox";
     };
     switch (s.exportLocation) {
     case ui::ExportLocation::Music: return inUserFolder(platform::UserFolder::Music);

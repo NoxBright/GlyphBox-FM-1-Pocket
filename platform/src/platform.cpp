@@ -1,7 +1,7 @@
 #include "tracker/platform/platform.hpp"
 
 #include <SDL3/SDL.h>
-#define SDL_MAIN_HANDLED // Glyph-Box owns main(); SDL must not replace it
+#define SDL_MAIN_HANDLED // GlyphBox owns main(); SDL must not replace it
 #include <SDL3/SDL_main.h>
 
 #include <cstdio>
@@ -13,7 +13,7 @@ namespace tracker::platform {
 Runtime::Runtime()
 {
     SDL_SetMainReady();
-    SDL_SetAppMetadata("Glyph-Box", nullptr, "io.github.noxbright.glyph-box");
+    SDL_SetAppMetadata("GlyphBox", nullptr, "io.github.noxbright.glyphbox");
     if (!SDL_Init(SDL_INIT_EVENTS)) {
         error_ = SDL_GetError();
         return;
@@ -89,16 +89,18 @@ bool adoptDataFolder(const std::filesystem::path& from, const std::filesystem::p
 
 std::filesystem::path userDataDir()
 {
-    char* path = SDL_GetPrefPath("NoxBright", "Glyph-Box");
+    char* path = SDL_GetPrefPath("NoxBright", "GlyphBox");
     if (path == nullptr) {
         return {};
     }
     const std::string utf8(path);
     std::filesystem::path out(std::u8string(utf8.begin(), utf8.end())); // SDL paths are UTF-8
     SDL_free(path);
-    // The working name's folder sits beside it: <org>/Tracker next to <org>/Glyph-Box.
+    // Earlier names' folders sit beside it: <org>/Tracker (the working name, decision 0048)
+    // and <org>/Glyph-Box (before the hyphen went, decision 0069), next to <org>/GlyphBox.
     const std::filesystem::path dir = out.has_filename() ? out : out.parent_path();
     adoptDataFolder(dir.parent_path() / "Tracker", dir);
+    adoptDataFolder(dir.parent_path() / "Glyph-Box", dir);
     return out;
 }
 
@@ -139,7 +141,7 @@ bool isWritableFolder(const std::filesystem::path& folder)
     }
     std::error_code ec;
     std::filesystem::create_directories(folder, ec);
-    const std::filesystem::path probe = folder / ".glyph-box-write-test";
+    const std::filesystem::path probe = folder / ".glyphbox-write-test";
     std::FILE* f = nullptr;
 #ifdef _WIN32
     if (_wfopen_s(&f, probe.c_str(), L"wb") != 0) {

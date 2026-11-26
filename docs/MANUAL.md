@@ -1,8 +1,8 @@
-# Glyph-Box — Manual
+# GlyphBox — Manual
 
-*For v1.0 (M5). It describes what is built today; what is planned but not built is listed at the end.*
+*For version 0.5 (beta), on the way to 1.0 (M5). It describes what is built today; what is planned but not built is listed at the end.*
 
-Glyph-Box is a music tracker played with a game controller, in the spirit of LSDJ. Everything works with the D‑pad, A, B, SELECT, START and the L/R shoulders. A keyboard works too, as a stand‑in for the controller.
+GlyphBox is a music tracker played with a game controller, in the spirit of LSDJ. Everything works with the D‑pad, A, B, SELECT, START and the L/R shoulders. A keyboard works too, as a stand‑in for the controller.
 
 ---
 
@@ -115,7 +115,7 @@ App settings, not the project's: they are kept in `settings.txt` in the app's fo
 - **PAD:** FACE says which face button is A (BY LABEL, XBOX: bottom, NINTENDO: right). A new FACE shows in amber and waits for **A**, like OUTPUT, so the buttons never swap while you're holding one; STICK makes the left stick move like the D‑pad. KEYS shows whether the keyboard keeps its default keys. **A** on KEYS asks for the key of each button in turn (UP, DOWN, LEFT, RIGHT, A, B, SELECT, START, L, R): press one key for each; a key already given is refused; **Escape** or any pad button cancels and keeps the old keys. While it asks, nothing else reacts. `settings.txt` can also give a button several keys, separated by commas (`key.start = Return, Space`; the Comma key itself is written `,`). B+A puts every key back.
 - **VIEW:** SCALE is the window's whole‑number size (AUTO: the largest that fits); SCREEN is WINDOW or FULL (F11 and Alt+Enter still switch it, and SCREEN shows the change, but only SCREEN's own choice is saved); COLOURS chooses the theme: DEFAULT, HIGH CONTRAST, AMBER, MOSS (greens) or PAPER (light, for daylight); FONT chooses the letters and digits: TORRENT, or DISTRICT (District Digital by DamienG, <https://damieng.com/zx-origins>) in a build that has it. District Digital's licence does not allow passing the font on, so it is built in only where its files sit beside the source (see README); other builds show TORRENT alone. Icons and arrows are the same in both.
 - **SAVE:** AUTOSAVE is OFF or every 5–120 seconds.
-- **EXPORT:** FORMAT is 32‑BIT FLOAT (exact, the default), 24‑BIT or 16‑BIT (both dithered, for players that don't take float files); STEMS ON writes a file per track and send beside the mix, OFF only `mix.wav`. WHERE says where exports go: APP FOLDER (the `exports` folder beside the app, the default), MUSIC, DOCUMENTS or DESKTOP (a `Glyph-Box` folder in yours), or CUSTOM, which appears once `settings.txt` names a folder in `export.folder = ...`. The bottom line shows the whole path. A name in `settings.txt` that starts or ends with a space is written in quotes (`audio.device = "Speakers "`); one pair of quotes round a value is taken off when it is read.
+- **EXPORT:** FORMAT is 32‑BIT FLOAT (exact, the default), 24‑BIT or 16‑BIT (both dithered, for players that don't take float files); STEMS ON writes a file per track and send beside the mix, OFF only `mix.wav`. WHERE says where exports go: APP FOLDER (the `exports` folder beside the app, the default), MUSIC, DOCUMENTS or DESKTOP (a `GlyphBox` folder in yours), or CUSTOM, which appears once `settings.txt` names a folder in `export.folder = ...`. The bottom line shows the whole path. A name in `settings.txt` that starts or ends with a space is written in quotes (`audio.device = "Speakers "`); one pair of quotes round a value is taken off when it is read.
 - A+Left/Right changes a setting, A+Up/Down jumps to the first or last choice (OFFSET: 10 ms), B+A restores the default. A setting waiting for A shows in amber; moving away forgets it.
 
 ### Chain
@@ -373,16 +373,16 @@ The left panel, under the scope and meter, shows the tempo, the note each track 
 
 A project is a folder: `slot-NN/project.trk` plus `samples/`.
 
-**Where your files live.** Glyph-Box keeps everything in the folder it runs from, so a copy on a USB stick or in any folder takes its work with it:
+**Where your files live.** GlyphBox keeps everything in the folder it runs from, so a copy on a USB stick or in any folder takes its work with it:
 
 | Beside the app | What |
 |---|---|
 | `settings.txt` | the Settings screen's choices |
 | `projects/` | the slots (`slot-NN/`) and unsaved work (`autosave/`) |
 | `exports/` | exports, unless EXPORT WHERE says otherwise |
-| `demos/` | the demo songs (on macOS inside `Glyph-Box.app`) |
+| `demos/` | the demo songs (on macOS inside `GlyphBox.app`) |
 
-On macOS "beside the app" means next to `Glyph-Box.app`; keep it in its own folder (the zip unpacks into one). If that folder can't be written (the app is in Program Files, on a read-only drive, or macOS runs it from a quarantine copy until you move it), the files go to your user data folder instead: `%APPDATA%\NoxBright\Glyph-Box` on Windows, `~/Library/Application Support/NoxBright/Glyph-Box` on macOS, `~/.local/share/NoxBright/Glyph-Box` on Linux and the Steam Deck. The app prints where it keeps them when it starts (`data:`, `projects:`, `exports:`).
+On macOS "beside the app" means next to `GlyphBox.app`; keep it in its own folder (the zip unpacks into one). If that folder can't be written (the app is in Program Files, on a read-only drive, or macOS runs it from a quarantine copy until you move it), the files go to your user data folder instead: `%APPDATA%\NoxBright\GlyphBox` on Windows, `~/Library/Application Support/NoxBright/GlyphBox` on macOS, `~/.local/share/NoxBright/GlyphBox` on Linux and the Steam Deck. The app prints where it keeps them when it starts (`data:`, `projects:`, `exports:`).
 - **Saving** copies every sample the song uses into `samples/`, so the folder can be moved to another computer.
 - The starter kit's sounds (`KIT:` names) are made by the program and never stored.
 - If a sample is missing when you load, its slot stays silent and a warning tells you which file is missing.
@@ -413,7 +413,7 @@ Options override the Settings screen for that run only; they are never saved.
 | `--record FILE` / `--replay FILE` | record or replay the controller (`--realtime` replays at normal speed) |
 | `--screenshot FILE` / `--final-shot FILE` | save the first / last frame |
 
-**Headless rendering:** `glyph-box-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]` plays a saved project and writes a WAV, without a window. `glyph-box-render PROJECT.trk --export DIR [--mix-only] [--bits 32|24|16]` exports it like the Project screen does.
+**Headless rendering:** `glyphbox-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]` plays a saved project and writes a WAV, without a window. `glyphbox-render PROJECT.trk --export DIR [--mix-only] [--bits 32|24|16]` exports it like the Project screen does.
 
 ---
 

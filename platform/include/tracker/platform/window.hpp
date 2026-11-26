@@ -13,7 +13,7 @@
 namespace tracker::platform {
 
 struct WindowConfig {
-    std::string title = "Glyph-Box";
+    std::string title = "GlyphBox";
     int logicalWidth = 320;
     int logicalHeight = 180;
     int scale = 0;           // initial whole-number scale; 0 = largest that fits the display

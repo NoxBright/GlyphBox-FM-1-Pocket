@@ -113,7 +113,7 @@ jobs:
           "$cdb" -g -G -lines -y "$(dirname "$exe")" -c '.lines; kP 30; q' "$exe" -tc="sample screen: SLICE*" > cdb.txt 2>&1
           grep -v "^\s*$" cdb.txt | cut -c1-300 | tail -n 120
 
-      # M5.4: the Release build as a zip (Windows: Glyph-Box.exe and its runtime; macOS: Glyph-Box.app).
+      # M5.4: the Release build as a zip (Windows: GlyphBox.exe and its runtime; macOS: GlyphBox.app).
       - name: Package
         run: cpack --config build/ninja/CPackConfig.cmake -C Release -B build/package
 
@@ -122,20 +122,20 @@ jobs:
         run: |
           ls -l build/package
           if [ "$RUNNER_OS" = "macOS" ]; then
-            unzip -l build/package/*.zip | grep -q "Glyph-Box.app/Contents/Resources/demos/1-kit-groove.trk"
-            unzip -l build/package/*.zip | grep -q "Glyph-Box.app/Contents/MacOS/Glyph-Box"
+            unzip -l build/package/*.zip | grep -q "GlyphBox.app/Contents/Resources/demos/1-kit-groove.trk"
+            unzip -l build/package/*.zip | grep -q "GlyphBox.app/Contents/MacOS/GlyphBox"
           elif [ "$RUNNER_OS" = "Linux" ]; then
             unzip -l build/package/*.zip | grep -q "demos/1-kit-groove.trk"
-            unzip -l build/package/*.zip | grep -qE "Glyph-Box-[^/]+-Linux/Glyph-Box$"
+            unzip -l build/package/*.zip | grep -qE "GlyphBox-[^/]+-Linux/GlyphBox$"
           else
             unzip -l build/package/*.zip | grep -q "demos/1-kit-groove.trk"
-            unzip -l build/package/*.zip | grep -q "Glyph-Box.exe"
+            unzip -l build/package/*.zip | grep -q "GlyphBox.exe"
           fi
 
       - name: Upload the package
         uses: actions/upload-artifact@v7
         with:
-          name: glyph-box-${{ runner.os }}
+          name: glyphbox-${{ runner.os }}
           path: build/package/*.zip
           if-no-files-found: error
 

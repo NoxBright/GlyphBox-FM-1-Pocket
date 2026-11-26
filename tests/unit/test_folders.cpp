@@ -67,9 +67,9 @@ struct NoTransport : Transport {
 
 TEST_CASE("folders: the folder around a macOS app bundle; other paths stay as they are")
 {
-    const fs::path bundle = fs::path("/") / "Users" / "me" / "Glyph-Box-1.0" / "Glyph-Box.app" / "Contents" / "Resources";
-    CHECK(platform::folderAroundApp(bundle) == fs::path("/") / "Users" / "me" / "Glyph-Box-1.0");
-    const fs::path plain = fs::path("C:/") / "Music" / "Glyph-Box-1.0";
+    const fs::path bundle = fs::path("/") / "Users" / "me" / "GlyphBox-1.0" / "GlyphBox.app" / "Contents" / "Resources";
+    CHECK(platform::folderAroundApp(bundle) == fs::path("/") / "Users" / "me" / "GlyphBox-1.0");
+    const fs::path plain = fs::path("C:/") / "Music" / "GlyphBox-1.0";
     CHECK(platform::folderAroundApp(plain) == plain);
 }
 
@@ -86,7 +86,7 @@ TEST_CASE("folders: the export location in the settings file round-trips; a bad 
 {
     Settings s;
     s.exportLocation = ExportLocation::Custom;
-    s.exportFolder = "D:/Mixes/From Glyph-Box";
+    s.exportFolder = "D:/Mixes/From GlyphBox";
     std::vector<std::string> warnings;
     CHECK(parseSettings(formatSettings(s), warnings) == s);
     CHECK(warnings.empty());
@@ -102,9 +102,9 @@ TEST_CASE("folders: each export location resolves; unknown folders fall back to 
     Settings s;
     CHECK(app::exportRootFor(s, app, fakeUser) == app);
     s.exportLocation = ExportLocation::Music;
-    CHECK(app::exportRootFor(s, app, fakeUser) == fs::path("home") / "Music" / "Glyph-Box");
+    CHECK(app::exportRootFor(s, app, fakeUser) == fs::path("home") / "Music" / "GlyphBox");
     s.exportLocation = ExportLocation::Documents;
-    CHECK(app::exportRootFor(s, app, fakeUser) == fs::path("home") / "Documents" / "Glyph-Box");
+    CHECK(app::exportRootFor(s, app, fakeUser) == fs::path("home") / "Documents" / "GlyphBox");
     s.exportLocation = ExportLocation::Desktop; // no desktop folder known
     CHECK(app::exportRootFor(s, app, fakeUser) == app);
     s.exportLocation = ExportLocation::Custom; // no folder named
@@ -123,9 +123,9 @@ TEST_CASE("folders: the session exports into the root it is given, and names it 
     CHECK(session.exportPath() == t.path / "projects" / "exports" / "new"); // as before
     CHECK(session.exportFolder() == "EXPORTS/NEW");
 
-    session.setExportRoot(t.path / "Music" / "Glyph-Box");
-    CHECK(session.exportPath() == t.path / "Music" / "Glyph-Box" / "new");
-    CHECK(session.exportFolder() == "GLYPH-BOX/NEW");
+    session.setExportRoot(t.path / "Music" / "GlyphBox");
+    CHECK(session.exportPath() == t.path / "Music" / "GlyphBox" / "new");
+    CHECK(session.exportFolder() == "GLYPHBOX/NEW");
 }
 
 TEST_CASE("folders: WHERE on the Settings screen steps to DESKTOP, and to CUSTOM once a folder is named")

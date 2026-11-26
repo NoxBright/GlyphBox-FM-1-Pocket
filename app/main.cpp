@@ -1,4 +1,4 @@
-// Glyph-Box entry point.
+// GlyphBox entry point.
 // M1.7: a new project with the built-in starter kit opens on the Phrase screen.
 // Song, Chain, Phrase, Instrument and Project screens, edited with a controller
 // or keyboard, played through the audio engine; projects are saved to and loaded
@@ -60,7 +60,7 @@
 #include "app_settings.hpp"
 #include "midi_sync.hpp"
 #include "screenshots.hpp"
-#include "glyph_box_icon.h"
+#include "glyphbox_icon.h"
 #include "session.hpp"
 
 #include <algorithm>
@@ -365,7 +365,7 @@ int main(int argc, char** argv)
     }
 
     const std::string version(engine::versionString());
-    std::printf("Glyph-Box %s (SDL %s)\n", version.c_str(), platform::sdlVersion().c_str());
+    std::printf("GlyphBox %s (SDL %s)\n", version.c_str(), platform::sdlVersion().c_str());
 
     platform::Runtime runtime;
     if (!runtime.ok()) {
@@ -373,7 +373,7 @@ int main(int argc, char** argv)
         return 1;
     }
 
-    opts.window.title = "Glyph-Box " + version;
+    opts.window.title = "GlyphBox " + version;
     opts.window.icon32 = kGlyphBoxIcon32; // the designer's icon (decision 0060)
     opts.window.icon16 = kGlyphBoxIcon16;
     opts.window.logicalWidth = ui::layout::kScreenW;

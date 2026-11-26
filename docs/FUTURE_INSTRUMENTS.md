@@ -1,8 +1,8 @@
 # Future Synth Instruments
 
-Design notes and candidate specifications for post-v1 synthesizer instruments in Glyph-Box.
+Design notes and candidate specifications for post-v1 synthesizer instruments in GlyphBox.
 
-Every instrument here obeys Glyph-Box's core constraints ([DESIGN.md](../DESIGN.md)):
+Every instrument here obeys GlyphBox's core constraints ([DESIGN.md](../DESIGN.md)):
 - **Never glitch the audio:** zero heap allocations, locks, or syscalls on the audio thread; de-clicked transitions and smoothed modulation.
 - **Controller-first:** compact hex parameters (`00`–`FF`) that fit on the 39×25 Instrument screen with value bars and a live waveform preview — no deep sub-menus.
 - **Deterministic:** identical seed and state on play/export so offline renders remain bit-identical.
@@ -103,7 +103,7 @@ A 3-band parallel formant resonator inspired by Speak & Spell and SAM.
   - `RESO` (formant filter Q — smooth choir to sharp robotic talkbox)
   - `GLIDE` (formant smoothing rate)
   - `VIBRATO` (subtle built-in pitch modulation)
-- **Strengths:** Driving `VOWEL` from an instrument **Table** lets Glyph-Box sing robotic vocal hooks and choppy choir phrases in pure hex.
+- **Strengths:** Driving `VOWEL` from an instrument **Table** lets GlyphBox sing robotic vocal hooks and choppy choir phrases in pure hex.
 
 ---
 

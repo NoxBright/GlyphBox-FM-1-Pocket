@@ -103,7 +103,7 @@ ExportLocation lastExportLocation(const Settings& s) noexcept
 std::string formatSettings(const Settings& s)
 {
     std::ostringstream o;
-    o << "# Glyph-Box settings (M4.6). The Settings screen writes this file; you can also edit it\n"
+    o << "# GlyphBox settings (M4.6). The Settings screen writes this file; you can also edit it\n"
          "# while the app is closed. Lines are \"key = value\"; an empty value means the default.\n\n";
     o << "# Audio: the output device by name (empty: the system default) and the buffer in frames\n"
          "# (64, 128, 256, 512, 1024 or 2048; smaller is snappier, larger is safer).\n";
@@ -138,7 +138,7 @@ std::string formatSettings(const Settings& s)
     o << "export.bits = " << s.exportBits << "\n";
     o << "export.stems = " << onOff(s.exportStems) << "\n";
     o << "# Where exports go: app (an exports folder beside the app), music, documents or desktop (a\n"
-         "# Glyph-Box folder in yours), or custom: the folder given by export.folder.\n";
+         "# GlyphBox folder in yours), or custom: the folder given by export.folder.\n";
     o << "export.location = " << kLocationFile[static_cast<std::size_t>(s.exportLocation)] << "\n";
     o << "export.folder = " << quoted(s.exportFolder) << "\n";
     return o.str();

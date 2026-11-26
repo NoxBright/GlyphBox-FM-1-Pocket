@@ -1,4 +1,4 @@
-// The rename to Glyph-Box (decision 0048): the working name's data folder is
+// The renames (decisions 0048 and 0069): an earlier name's data folder is
 // merged into the new one, never over data already there.
 
 #include "tracker/platform/platform.hpp"
@@ -48,7 +48,7 @@ TEST_CASE("the old data folder moves into an empty new one")
 {
     TempDir t;
     const fs::path oldDir = t.path / "NoxBright" / "Tracker";
-    const fs::path newDir = t.path / "NoxBright" / "Glyph-Box";
+    const fs::path newDir = t.path / "NoxBright" / "GlyphBox";
     writeFile(oldDir / "settings.txt", "palette = 2\n");
     writeFile(oldDir / "projects" / "slot-00" / "project.trk", "song");
     fs::create_directories(newDir); // SDL_GetPrefPath has already made it
@@ -66,7 +66,7 @@ TEST_CASE("the old data folder never overwrites data in the new one")
 {
     TempDir t;
     const fs::path oldDir = t.path / "Tracker";
-    const fs::path newDir = t.path / "Glyph-Box";
+    const fs::path newDir = t.path / "GlyphBox";
     writeFile(oldDir / "settings.txt", "old\n");
     writeFile(newDir / "settings.txt", "new\n");
 
@@ -79,7 +79,7 @@ TEST_CASE("a move cut short finishes on a later start, merging folders")
 {
     TempDir t;
     const fs::path oldDir = t.path / "Tracker";
-    const fs::path newDir = t.path / "Glyph-Box";
+    const fs::path newDir = t.path / "GlyphBox";
     // Last time settings.txt moved but projects/ was locked; since then the new app made its own projects/.
     writeFile(newDir / "settings.txt", "palette = 2\n");
     writeFile(newDir / "projects" / "autosave" / "new.trk", "today");
@@ -96,5 +96,5 @@ TEST_CASE("a move cut short finishes on a later start, merging folders")
 TEST_CASE("no old data folder: nothing happens")
 {
     TempDir t;
-    CHECK_FALSE(tracker::platform::adoptDataFolder(t.path / "Tracker", t.path / "Glyph-Box"));
+    CHECK_FALSE(tracker::platform::adoptDataFolder(t.path / "Tracker", t.path / "GlyphBox"));
 }

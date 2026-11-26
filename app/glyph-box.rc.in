@@ -1,2 +1,0 @@
-// The Glyph-Box icon in the executable (decision 0060). Filled in by CMake.
-1 ICON "@TRACKER_ICON_FILE@"

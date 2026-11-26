@@ -146,7 +146,7 @@ TEST_CASE("bad files are rejected with a reason, and load nothing")
 
     auto notOurs = good;
     notOurs[0] = 'X';
-    CHECK(decodeProject(notOurs).error.find("not a Glyph-Box") != std::string::npos);
+    CHECK(decodeProject(notOurs).error.find("not a GlyphBox") != std::string::npos);
 
     auto newer = good;
     newer[4] = 2;

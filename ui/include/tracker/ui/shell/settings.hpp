@@ -18,7 +18,7 @@ namespace tracker::ui {
 enum class FaceSetting : int { ByLabel = 0, Xbox, Nintendo, Count };
 
 // Where exports go (decision 0049): the app's own folder (the default), one of the
-// user's folders (in a Glyph-Box sub-folder), or a folder named in the settings file.
+// user's folders (in a GlyphBox sub-folder), or a folder named in the settings file.
 enum class ExportLocation : int { AppFolder = 0, Music, Documents, Desktop, Custom, Count };
 
 struct Settings {

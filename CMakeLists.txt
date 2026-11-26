@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(GlyphBox
-    VERSION 0.1.0
+    VERSION 0.5.0
     DESCRIPTION "LSDJ-inspired controller-driven music tracker"
     LANGUAGES C CXX)
 
@@ -32,7 +32,7 @@ add_subdirectory(platform)
 add_subdirectory(app)
 
 # Packaging (M5.4): one zip per platform (see app/CMakeLists.txt for what goes in).
-set(CPACK_PACKAGE_NAME Glyph-Box)
+set(CPACK_PACKAGE_NAME GlyphBox)
 set(CPACK_PACKAGE_VENDOR NoxBright)
 set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
 set(CPACK_GENERATOR ZIP)
@@ -43,7 +43,7 @@ elseif(WIN32)
 else()
     set(CPACK_SYSTEM_NAME Linux) # decision 0066: x86-64, which the Steam Deck runs too
 endif()
-set(CPACK_PACKAGE_FILE_NAME "Glyph-Box-${PROJECT_VERSION}-${CPACK_SYSTEM_NAME}")
+set(CPACK_PACKAGE_FILE_NAME "GlyphBox-${PROJECT_VERSION}-${CPACK_SYSTEM_NAME}")
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)
 # Windows: the Visual C++ runtime DLLs go beside tracker.exe, so it runs without installing them.
 set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION .)

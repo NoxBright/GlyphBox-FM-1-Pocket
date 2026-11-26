@@ -51,7 +51,7 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0045](0045-export-formats.md) | Export formats: 24- and 16-bit WAV, and the mix alone | accepted |
 | [0046](0046-envelope-repeat.md) | Envelope repeat | accepted |
 | [0047](0047-midi-program-command.md) | ZP: MIDI program change | accepted |
-| [0048](0048-name-glyph-box.md) | The app is named Glyph-Box | accepted |
+| [0048](0048-name-glyph-box.md) | The app is named Glyph-Box | superseded in spelling by 0069 |
 | [0049](0049-portable-folders.md) | Portable folders and the export location | accepted |
 | [0050](0050-typing-names.md) | Typing names with the pad | accepted |
 | [0051](0051-one-bit-crush.md) | 1-bit crush is two levels | accepted |
@@ -72,3 +72,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0066](0066-linux-build.md) | Linux and Steam Deck build: ALSA MIDI, a Linux package, Linux CI | accepted |
 | [0067](0067-rack-effects-and-beat-repeat.md) | TREM, GATE, RESO and PHASER in the rack; 0B beat repeat; the command list runs bottom to top | accepted |
 | [0068](0068-second-font-local-only.md) | A FONT setting, with District Digital as a local-only second font | accepted |
+| [0069](0069-glyphbox-0.5-beta.md) | GlyphBox, without the hyphen; version 0.5, ready for beta | accepted |

@@ -30,9 +30,10 @@ private:
 std::string sdlVersion();
 
 // The per-user folder for the app's data (projects, settings), e.g.
-// %APPDATA%/NoxBright/Glyph-Box on Windows, ~/Library/Application Support/... on
+// %APPDATA%/NoxBright/GlyphBox on Windows, ~/Library/Application Support/... on
 // macOS. Created if missing. Empty if the OS gives none. The first time, the data
-// of the working name's folder (NoxBright/Tracker) is moved into it (decision 0048).
+// of the earlier names' folders (NoxBright/Tracker, NoxBright/Glyph-Box) is moved into
+// it (decisions 0048 and 0069).
 std::filesystem::path userDataDir();
 
 // Moves everything in `from` into `to`, merging folders, but never over a file
@@ -49,7 +50,7 @@ std::filesystem::path homeDir();
 std::filesystem::path appDir();
 
 // The folder the user sees the app in (decision 0049): the executable's folder,
-// or on macOS the folder holding Glyph-Box.app. Empty if unknown.
+// or on macOS the folder holding GlyphBox.app. Empty if unknown.
 std::filesystem::path appFolder();
 // The same from a path: the parent of the outermost "*.app" folder in `exeDir`, else `exeDir`.
 std::filesystem::path folderAroundApp(const std::filesystem::path& exeDir);
