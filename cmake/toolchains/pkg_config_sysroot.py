@@ -72,9 +72,30 @@ def flags(fields, key):
     return [in_sysroot(t) for t in fields.get(key, "").split()]
 
 
+def requirements(fields, static):
+    """The module names in Requires (and Requires.private for --static), without versions."""
+    text = fields.get("Requires", "") + ("," + fields.get("Requires.private", "") if static else "")
+    names = []
+    for part in text.split(","):
+        words = re.split(r"\s+", part.strip())
+        i = 0
+        while i < len(words):
+            w = re.split(r"[<>=!]", words[i], maxsplit=1)[0]
+            if w and not re.match(r"^[0-9.]+$", w):
+                names.append(w)
+            if i + 1 < len(words) and re.match(r"^[<>=!]+$", words[i + 1]):
+                i += 3  # "name >= 1.2"
+            else:
+                i += 1
+    return names
+
+
 def main(argv):
     opts = [a for a in argv if a.startswith("--")]
-    mods = [a for a in argv if not a.startswith("--") and not re.match(r"^[<>=!]+$", a) and not re.match(r"^[0-9.]+$", a)]
+    # Modules, without any version condition ("libpipewire-0.3>=0.3.44" or "libpulse >= 5"):
+    # the packages in the sysroot are chosen to meet them.
+    words = [re.split(r"[<>=!]", a, maxsplit=1)[0].strip() for a in argv if not a.startswith("--")]
+    mods = [w for w in words if w and not re.match(r"^[0-9.]+$", w)]
     if "--version" in opts:
         print(VERSION)
         return 0
@@ -86,6 +107,24 @@ def main(argv):
                 print(f"Package {m} was not found in the pkg-config search path.", file=sys.stderr)
             return 1
         parsed.append(parse(pc))
+    # The flags of what they require go with them (libpipewire-0.3 needs libspa-0.2's headers);
+    # the versions asked for are not checked, only that the modules are there.
+    required = []
+    seen = set(mods)
+    queue = [r for _, f in parsed for r in requirements(f, "--static" in opts)]
+    while queue:
+        r = queue.pop(0)
+        if r in seen:
+            continue
+        seen.add(r)
+        pc = find_pc(r)
+        if pc is None:
+            if "--print-errors" in opts:
+                print(f"Package {r}, required, was not found in the pkg-config search path.", file=sys.stderr)
+            return 1
+        v, f = parse(pc)
+        required.append((v, f))
+        queue += requirements(f, "--static" in opts)
     if "--exists" in opts:
         return 0
     out = []
@@ -95,7 +134,7 @@ def main(argv):
             out += [in_sysroot(v.get(name, "")) for v, _ in parsed]
         elif opt == "--modversion":
             out += [f.get("Version", "") for _, f in parsed]
-    for v, f in parsed:
+    for v, f in parsed + required:
         cflags = flags(f, "Cflags")
         libs = flags(f, "Libs") + (flags(f, "Libs.private") if "--static" in opts else [])
         if "--cflags" in opts:

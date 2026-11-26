@@ -350,6 +350,13 @@ private:
 int main(int argc, char** argv)
 {
     using namespace tracker;
+    // Line by line even into a file (the R36S launcher's log.txt, decision 0071): a file is
+    // otherwise written in 4 KB blocks, and a crash or a kill loses the last of them, which is
+    // the part that says what went wrong.
+    // (Windows has no line buffering: _IOLBF there means whole blocks, so it is left alone.)
+#ifndef _WIN32
+    std::setvbuf(stdout, nullptr, _IOLBF, 1024);
+#endif
 
     Options opts;
     if (!parseOptions(argc, argv, opts)) {

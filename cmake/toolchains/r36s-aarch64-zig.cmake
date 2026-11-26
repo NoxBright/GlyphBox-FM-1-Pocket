@@ -44,16 +44,21 @@ set(_lib "${TRACKER_R36S_SYSROOT}/usr/lib/aarch64-linux-gnu")
 set(DRM_LIB "${_lib}/libdrm.so.2.4.0" CACHE FILEPATH "" FORCE)
 set(GBM_LIB "${_lib}/libgbm.so.1.0.0" CACHE FILEPATH "" FORCE)
 set(ASOUND_LIB "${_lib}/libasound.so.2.0.0" CACHE FILEPATH "" FORCE)
+set(PIPEWIRE_0.3_LIB "${_lib}/libpipewire-0.3.so.0.365.0" CACHE FILEPATH "" FORCE)
+set(PULSE_LIB "${_lib}/libpulse.so.0.24.2" CACHE FILEPATH "" FORCE)
 set(ALSA_LIBRARY "${_lib}/libasound.so.2.0.0" CACHE FILEPATH "" FORCE)
 set(ALSA_INCLUDE_DIR "${TRACKER_R36S_SYSROOT}/usr/include" CACHE PATH "" FORCE)
 
-# SDL: the screen through KMS/DRM with OpenGL ES (the handheld's Mali driver), sound through
-# ALSA; no desktop window systems. Its libraries load at run time.
+# SDL: the screen through KMS/DRM with OpenGL ES (the handheld's Mali driver); sound through
+# PipeWire (ROCKNIX), PulseAudio or ALSA (ArkOS, dArkOS), whichever is running; no desktop
+# window systems. Its libraries load at run time.
 set(SDL_KMSDRM ON CACHE BOOL "" FORCE)
 set(SDL_KMSDRM_SHARED ON CACHE BOOL "" FORCE)
-set(SDL_ALSA ON CACHE BOOL "" FORCE)
-set(SDL_ALSA_SHARED ON CACHE BOOL "" FORCE)
-foreach(_off SDL_X11 SDL_WAYLAND SDL_VULKAN SDL_OPENGL SDL_PULSEAUDIO SDL_PIPEWIRE SDL_JACK SDL_SNDIO SDL_LIBUDEV
+foreach(_on SDL_ALSA SDL_PIPEWIRE SDL_PULSEAUDIO)
+    set(${_on} ON CACHE BOOL "" FORCE)
+    set(${_on}_SHARED ON CACHE BOOL "" FORCE)
+endforeach()
+foreach(_off SDL_X11 SDL_WAYLAND SDL_VULKAN SDL_OPENGL SDL_JACK SDL_SNDIO SDL_LIBUDEV
              SDL_DBUS SDL_IBUS SDL_HIDAPI_LIBUSB SDL_LIBURING SDL_RPI SDL_ROCKCHIP)
     set(${_off} OFF CACHE BOOL "" FORCE)
 endforeach()

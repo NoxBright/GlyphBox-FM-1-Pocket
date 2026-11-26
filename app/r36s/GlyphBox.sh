@@ -23,9 +23,9 @@ for db in "$APP/gamecontrollerdb.txt" \
     fi
 done
 
-# No desktop: the screen through KMS/DRM, the sound through ALSA.
+# No desktop: the screen through KMS/DRM. The sound goes through whatever the firmware runs
+# (PipeWire, PulseAudio, or ALSA directly): SDL tries them in that order.
 export SDL_VIDEO_DRIVER=kmsdrm
-export SDL_AUDIO_DRIVER=alsa
 
 chmod +x ./GlyphBox 2>/dev/null
 # The File screen opens at the card's top folder (EASYROMS), where WAVs are easy to put.
