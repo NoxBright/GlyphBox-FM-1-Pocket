@@ -56,8 +56,9 @@ void drawTextAt(Framebuffer& fb, int col, int row, std::string_view text, Colour
 
 void drawCursor(Framebuffer& fb, int col, int row, std::string_view text) noexcept
 {
-    const int len = static_cast<int>(text.size());
-    if (len == 0) {
+    // The bar ends where drawTextAt stops drawing: at the centre panel's edge.
+    const int len = std::min(static_cast<int>(text.size()), layout::kCols - std::max(0, col));
+    if (len <= 0) {
         return;
     }
     fb.fillRect({layout::cellX(col) - 1, layout::cellY(row), len * kGlyphW + 1, kGlyphH}, Colour::Cursor);

@@ -6,6 +6,7 @@
 #include "tracker/engine/sample/starter_kit.hpp"
 #include "tracker/ui/framebuffer.hpp"
 #include "tracker/ui/fx_text.hpp"
+#include "tracker/ui/layout.hpp"
 #include "tracker/ui/shell/app_shell.hpp"
 #include "tracker/ui/text.hpp"
 
@@ -231,4 +232,52 @@ TEST_CASE("rack screen: A+Left/Right moves a stepped parameter a whole step (DUC
     CHECK(shown() == 8);
     r.act(ActionType::ValueChange, Direction::Left);
     CHECK(shown() == 7);
+}
+
+TEST_CASE("rack screen: a smaller effect put in the slot between frames shows the cursor where A will edit")
+{
+    // A: RESO's last parameter (4), then the slot becomes a TREM (four parameters, 0-3) by
+    // another route (an undo, a load). B: TREM's last parameter reached by hand. They must look
+    // the same: the cursor on parameter 3, not back on the slot list.
+    Rig r;
+    auto press = [&](RackScreen& s, ActionType t, Direction d, int times = 1) {
+        for (int i = 0; i < times; ++i) {
+            s.handle({t, d}, r.ctx);
+        }
+    };
+    RackScreen a;
+    a.open(0);
+    press(a, ActionType::Move, Direction::Down);
+    REQUIRE(r.doc.edit(setRackEffect(r.doc.song(), 0, 1, EffectType::Resonator)));
+    press(a, ActionType::Move, Direction::Right);
+    press(a, ActionType::Move, Direction::Down, 4);
+    REQUIRE(a.param() == 4);
+    REQUIRE(r.doc.edit(setRackEffect(r.doc.song(), 0, 1, EffectType::Tremolo)));
+    Framebuffer fa;
+    a.draw(fa, r.ctx);
+
+    RackScreen b;
+    b.open(0);
+    press(b, ActionType::Move, Direction::Down);
+    press(b, ActionType::Move, Direction::Right);
+    press(b, ActionType::Move, Direction::Down, 3);
+    REQUIRE(b.param() == 3);
+    Framebuffer fb;
+    b.draw(fb, r.ctx);
+    CHECK(std::equal(fa.pixels().begin(), fa.pixels().end(), fb.pixels().begin(), fb.pixels().end()));
+}
+
+TEST_CASE("the cursor bar ends at the centre panel's edge, as its text does")
+{
+    Framebuffer fb;
+    drawCursor(fb, layout::kCols - 3, 2, "A NAME FAR TOO LONG TO FIT");
+    const auto& px = fb.pixels();
+    long outside = 0;
+    for (int y = layout::kCentre.y; y < layout::kCentre.bottom(); ++y) {
+        for (int x = layout::kCentre.right(); x < layout::kScreenW; ++x) {
+            outside += px[static_cast<std::size_t>(y * layout::kScreenW + x)] == static_cast<std::uint8_t>(Colour::Cursor) ? 1 : 0;
+        }
+    }
+    CHECK(outside == 0);
+    CHECK(count(fb, Colour::Cursor) > 0);
 }

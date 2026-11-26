@@ -53,6 +53,14 @@ bool sliced(const SampleParams& p) noexcept { return p.slices >= 2; }
 // The slice SLICE and SL ST can show: 1 to SLICES - 1 (1 while SLICES is off). Plain values, no
 // std::clamp/std::max of temporaries: MSVC 19.52's optimiser built a wild pointer from those here
 // when SLICES had just gone to 0 (Windows CI, Release only).
+// The note that plays slice `slice`: that many semitones above the root, or past B-9 the
+// same slice SLICES notes lower (the voice takes (note - root) mod SLICES).
+int sliceNote(int slice, const SampleParams& p) noexcept
+{
+    const int note = p.rootNote + slice;
+    return note >= engine::model::kNoteCount && p.slices > 0 ? note - p.slices : note;
+}
+
 int validSlice(int slice, const SampleParams& p) noexcept
 {
     const int last = sliced(p) ? p.slices - 1 : 1;
@@ -256,11 +264,7 @@ void SampleScreen::play(ScreenContext& ctx)
     if (field_ >= F::Slice && sliced(p)) {
         // On SLICE or SL ST: the slice being edited, which plays that many semitones above the
         // root; past B-9 the same slice an octave of slices lower (slices wrap every SLICES notes).
-        const int slice = validSlice(slice_, p);
-        note += slice;
-        if (note >= engine::model::kNoteCount) {
-            note -= p.slices;
-        }
+        note = sliceNote(validSlice(slice_, p), p);
     }
     ctx.transport.previewNote(track_, instrument_, note);
 }
@@ -399,7 +403,7 @@ void SampleScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     // Decode line.
     switch (field) {
     case F::Slice: {
-        const auto note = noteText(static_cast<std::uint8_t>(std::min(119, p.rootNote + slice)));
+        const auto note = noteText(static_cast<std::uint8_t>(sliceNote(slice, p)));
         std::snprintf(text, sizeof(text), "SLICE %02X PLAYS ON %.*s  A+L/R: ANOTHER", static_cast<unsigned>(slice),
                       static_cast<int>(note.view().size()), note.view().data());
         break;

@@ -161,13 +161,17 @@ void RackScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
 
     // Parameters of the selected slot.
     const EffectInfo& info = slotInfo(rack, slot_);
+    // As settle() will leave them before the next input: an undo, a load or another track can
+    // put a smaller effect in this slot between frames, and the cursor shows what A will edit.
+    const bool onParams = onParams_ && info.paramCount > 0;
+    const int param = onParams ? std::clamp(param_, 0, info.paramCount - 1) : 0;
     const RackSlot& stored = slotOf(rack, slot_);
     const auto& live = ctx.telemetry.rack.values[static_cast<std::size_t>(track_)][static_cast<std::size_t>(slot_)];
     for (int p = 0; p < info.paramCount; ++p) {
         const int r = kFirstRow + p;
         const ParamInfo& pi = info.params[static_cast<std::size_t>(p)];
         const std::uint8_t v = stored.params[static_cast<std::size_t>(p)];
-        drawTextAt(fb, kParamCol, r, pi.name, onParams_ && p == param_ ? Colour::Text : Colour::Label);
+        drawTextAt(fb, kParamCol, r, pi.name, onParams && p == param ? Colour::Text : Colour::Label);
         drawTextAt(fb, kValueCol, r, hex2(v).view(), v == pi.defaultValue ? Colour::Text : Colour::Value);
         drawTextAt(fb, kTextCol, r, paramText(pi, v), Colour::Name);
         const std::uint8_t lv = live[static_cast<std::size_t>(p)];
@@ -182,8 +186,8 @@ void RackScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     }
 
     // Cursor.
-    if (onParams_ && param_ < info.paramCount) {
-        drawCursor(fb, kValueCol, kFirstRow + param_, hex2(stored.params[static_cast<std::size_t>(param_)]).view());
+    if (onParams) {
+        drawCursor(fb, kValueCol, kFirstRow + param, hex2(stored.params[static_cast<std::size_t>(param)]).view());
     } else {
         const bool empty = slot_ > 0 && info.type == EffectType::None;
         drawCursor(fb, kNameCol, kFirstRow + slot_, empty ? std::string_view("------") : info.name);
@@ -191,11 +195,11 @@ void RackScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
 
     // Decode line.
     fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);
-    if (onParams_ && param_ < info.paramCount) {
-        const ParamInfo& pi = info.params[static_cast<std::size_t>(param_)];
+    if (onParams) {
+        const ParamInfo& pi = info.params[static_cast<std::size_t>(param)];
         const std::string lo = paramText(pi, 0x00);
         const std::string hi = paramText(pi, 0xFF);
-        std::snprintf(text, sizeof(text), "FX %X%X: %s TO %s", slot_, param_, lo.c_str(), hi.c_str());
+        std::snprintf(text, sizeof(text), "FX %X%X: %s TO %s", slot_, param, lo.c_str(), hi.c_str());
         drawTextAt(fb, 0, kDecodeRow, text, Colour::Text);
     } else if (slot_ == 0) {
         drawTextAt(fb, 0, kDecodeRow, "CHANNEL STRIP: AFTER THE EFFECTS", Colour::Label);
