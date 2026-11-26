@@ -55,4 +55,4 @@ the list drew below the current one.
   sound is never heard again.
 - **`0B` in a table row** now repeats, as it does from a phrase step (the Table screen already
   showed it as working).
-- The instruments' and rack's 1-bit CRUSH silence fix is in decision 0051.
+- The rack CRUSH's fix for silence at 1 bit is recorded in decision 0051.
