@@ -13,4 +13,4 @@ We need a language and a platform layer for window, gamepad, audio and files on 
 C++20 with SDL3, built with CMake.
 
 ## Consequences
-Only the platform layer includes SDL; engine and UI stay portable and testable. The audio backend sits behind an interface so it can be replaced if latency demands. See DESIGN §8.
+Only the platform layer includes SDL; engine and UI stay portable and testable. The audio backend sits behind an interface so it can be replaced if latency demands. See DESIGN §7 (the tech stack; §8 before decision 0070).

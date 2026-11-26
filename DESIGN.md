@@ -1,9 +1,9 @@
 # GlyphBox — Design & Architecture Constraints (v0.1)
 
 Name: **GlyphBox** (decisions 0048 and 0069; the working name was Tracker, which the repo, the code namespaces and the `.trk` files keep).
-Goal: an LSDJ‑inspired music tracker for desktop, played with a game controller, built as a serious music‑production toy.
+Goal: a music tracker for desktop, played with a game controller, built as a serious music‑production toy.
 
-This document fixes the **constraints** — the rules later code must obey. Anything marked **OPEN** still needs your call. Anything marked **DEFAULT** is my recommendation and can be overridden cheaply now, expensively later.
+This document fixes the **constraints** — the rules later code must obey. Anything marked **DEFAULT** is a starting choice that can be changed cheaply now, expensively later.
 
 ---
 
@@ -13,7 +13,7 @@ When two goals conflict, the higher pillar wins.
 
 1. **Never glitch the audio.** A dropout or a click caused by editing is a bug, always.
 2. **Controller‑complete.** Every feature works with D‑pad + A/B + Select/Start (+ L/R). Keyboard and mouse are optional extras, never required.
-3. **Fast, not discoverable.** Like LSDJ: dense hex screens, muscle‑memory chords, no menus deeper than one level.
+3. **Fast, not discoverable.** Dense hex screens, muscle‑memory chords, no menus deeper than one level.
 4. **Deterministic.** The same project renders bit‑identical audio every time. This is what makes testing, export and undo trustworthy.
 5. **Small, fixed, hex‑indexed data.** Pools of 256 things addressed `00–FF`, not unbounded lists.
 
@@ -142,7 +142,7 @@ Physical sources (gamepad via SDL3 Gamepad API, keyboard, later MIDI controller)
 - Keyboard bindings are SDL scancode names, i.e. positions, so AZERTY and other layouts get the same physical arrangement. They live in the settings file (`key.a = X`, several per button), M4.6.
 - **No lost taps:** the held state is sampled once per frame, and key/button *press events* between two frames are latched and added to the next sample, so a tap shorter than a frame still reaches the grammar.
 
-### 3.2 Grammar (LSDJ‑derived)
+### 3.2 Grammar
 
 | Chord | Meaning |
 |---|---|
@@ -273,7 +273,7 @@ S▶NOT IN VL FX   CMD
 | Instrument | 2 | u8 | `00`–`7F`, blank = keep current |
 | Volume | 2 | u8 | `00`–`FF`, blank = no change |
 | FX | 4 | u8 address + u8 value | Sets one parameter in this track's rack (§4.2) |
-| CMD | 4 | u8 id + u8 value | Renoise‑style command (§4.3) |
+| CMD | 4 | u8 id + u8 value | two‑character command (§4.3) |
 
 The 18 spare cells leave room for a second CMD column later if needed, or a mini view of a neighbouring track.
 
@@ -294,12 +294,12 @@ So `0280` = channel strip, parameter 2 (the delay send, labelled DELAY), value 8
 - With the cursor on an FX cell, the bottom line of the centre panel decodes it: `S1 FILTER  CUTOFF = 2.1kHz`. While editing (A held), the line updates live. CMD cells get the same treatment (`0A ARPEGGIO +3 +7`).
 - The full detail lives on the **RACK screen** (§3.3): every slot, every parameter by name, its stored value and its live value.
 
-### 4.3 CMD column — DECIDED: Renoise style
+### 4.3 CMD column — DECIDED: two‑character codes
 
 Each command is 4 characters: a 2‑character code then 2 hex digits, e.g. `0A37` (arpeggio +3/+7), `0U04` (slide up), `0V48` (vibrato). Some commands split the value into two digits (x, y); others use the whole byte.
 
-- Codes follow Renoise's meanings where one exists, so Renoise users can read phrases straight away. Volume, pan and sends are *not* commands here — they belong to the Volume and FX columns.
-- Tracker‑specific commands (table, hop, groove, kill, retrigger, tempo…) use codes Renoise leaves free, listed in one command table.
+- Each code is a short mnemonic for what it does (`0A` arpeggio, `0V` vibrato, `0U` slide up). Volume, pan and sends are *not* commands here — they belong to the Volume and FX columns.
+- Sequencing commands (table, hop, groove, kill, retrigger, tempo…) sit in the same command table.
 - One CMD column per phrase row. When a step needs more, use a table (which has its own FX and CMD columns per tick).
 - Editing: A+L/R steps through codes alphabetically; A+U/D changes the value.
 
@@ -332,7 +332,7 @@ Each command is 4 characters: a 2‑character code then 2 hex digits, e.g. `0A37
 
 The CMD column shows the code; A + Left/Right steps through the codes in this order (A + Up/Down: 4 at a time); the decode line names the command and spells out its value (`CMD 0A37 ARPEGGIO +3 +7`). The sequencer resolves every command and hands voices only note on/off plus a pitch offset and a level, so every instrument type supports them all.
 
-**Timing model (matches LSDJ and MIDI clock):**
+**Timing model (matches MIDI clock):**
 - 24 ticks per beat (= MIDI 24 PPQN). Tick length = `60 / (BPM × 24)` s.
 - A phrase step lasts *N* ticks, *N* from the active groove (default 6 → 4 steps/beat → 1 phrase = 1 bar).
 - Ticks are scheduled with **sample accuracy** using a fractional accumulator; the engine splits render blocks at tick boundaries. Tempo never depends on the audio buffer size.
@@ -366,7 +366,7 @@ The CMD column shows the code; A + Left/Right steps through the codes in this or
 - **Enforced twice:** SDL is linked `PRIVATE` to `tracker_platform`, so other targets have no SDL include path and a stray `#include <SDL3/…>` fails to compile; and the `layer_rule` test (`tools/check_layers.py`) rejects forbidden includes between layers.
 - `engine` builds as a standalone static library with a command‑line renderer (`glyphbox-render song.trk out.wav`). If it can't run headless, the layering is broken.
 - **As built (M1.8):** `engine/render/offline.hpp` drives the same `Engine` without a device (song sent as edit ops, then `Play`, rendered in 1024‑frame blocks); `engine/io/wav_writer.hpp` writes 16‑bit PCM. `glyphbox-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]` links only the engine and the platform file helpers. Golden audio: a fixture song (`tests/audio/demo_song.hpp`) is written as a `.trk`, rendered by the real CLI and compared with `tests/audio/demo.wav` — bit‑exact expected on one platform, at most 2 LSB (16‑bit) allowed across compilers.
-- **No singletons, no global mutable state.** (LGPT's biggest structural problem.) Dependencies are passed in.
+- **No singletons, no global mutable state.** Dependencies are passed in.
 
 ### 5.2 Threads
 
@@ -397,7 +397,7 @@ The song is small POD (< 1 MB without audio). So:
 - **Undo — as built (M2.5, decision 0023):** the Document records every op in steps (the shell groups each user action; a held A + D‑pad run merges into one step). Undo applies a step's inverse ops newest first through the same path, so the mirror follows; redo re‑applies. At most 200,000 ops are kept. Load and New clear the history.
 - Large immutable data (sample PCM, wavetables) is shared by reference‑counted pointer; the engine never frees it, it hands it back.
 
-This avoids the data races LGPT and many trackers live with, gives undo/redo for free (ops are invertible), and makes "record a session, replay it" testing possible.
+This avoids data races between the UI and the audio thread, gives undo/redo for free (ops are invertible), and makes "record a session, replay it" testing possible.
 
 **As built (M1.2, decision 0012):**
 - An **edit op** is a byte patch: up to 8 bytes at an offset inside `Song`, carrying the bytes *before* and *after* (24 bytes, plain data). `invert()` swaps them. Ops are only built with typed helpers (`setPhraseStep`, `setSongCell`, `setRackParam`, …) that compute offsets and capture the current bytes; longer writes (names, file names) split into several ops. `classify(offset)` tells the engine which pool and entry an op touched.
@@ -457,15 +457,15 @@ Instruments are internal types, not external plugins. **No VST/CLAP in v1** (sco
 
 Any of the 8 tracks can use any instrument type. Instrument types, in build order:
 
-| Type | Milestone | Description | Primary reference |
-|---|---|---|---|
-| **Sample** | M1 | Load WAV/FLAC; start/end/loop points, slices, reverse, pitch, filter, bit‑crush | LGPT `SampleInstrument`, OpenMPT resampler & filter |
-| **Pulse** | M3 | Band‑limited pulse with duty (incl. 12.5/25/50/75 %), sweep, envelope | Own code; GB APU behaviour as reference |
-| **Wave** | M3 | Wavetable oscillator (DEFAULT 64 samples × 8‑bit per frame, up to 16 frames to morph through) | Own code |
-| **Noise** | M3 | LFSR noise (long/short modes) plus a filtered white‑noise option | Own code |
-| **MIDI out** | M4 | Sends notes/CC to external gear on a channel | LGPT `MidiInstrument` |
-| **CEPH** | M5 (decision 0052) | One instrument, 8 synthesis models (chord, fold, sync, supersaw, 2‑op FM, pluck, formant, ring) shaped by TIMBRE, COLOR and a MOD envelope | Own code; the macro‑synth idea from hardware synth modules |
-| *GB mode* | post‑v1 | Optional project setting restricting tracks 1–4 to an authentic emulated APU | libtrackerboy (fetch separately) |
+| Type | Milestone | Description |
+|---|---|---|
+| **Sample** | M1 | Load WAV/FLAC; start/end/loop points, slices, reverse, pitch, filter, bit‑crush |
+| **Pulse** | M3 | Band‑limited pulse with duty (incl. 12.5/25/50/75 %), sweep, envelope |
+| **Wave** | M3 | Wavetable oscillator (DEFAULT 64 samples × 8‑bit per frame, up to 16 frames to morph through) |
+| **Noise** | M3 | LFSR noise (long/short modes) plus a filtered white‑noise option |
+| **MIDI out** | M4 | Sends notes/CC to external gear on a channel |
+| **CEPH** | M5 (decision 0052) | One instrument, 8 synthesis models (chord, fold, sync, supersaw, 2‑op FM, pluck, formant, ring) shaped by TIMBRE, COLOR and a MOD envelope |
+| *GB mode* | post‑v1 | Optional project setting restricting tracks 1–4 to an authentic emulated APU |
 
 **Sample instrument — as built (M1.4, decision 0014):**
 - **Settings** live in the instrument's 48‑byte block: sample slot, volume, root note (plays the sample at its own speed; default C‑4), fine tune (1/128 semitone), start / end / loop start as **16‑bit fractions of the sample's length** (`0000`–`FFFF`), and loop mode (off / forward). Typed view: `engine/sample/sample_params.hpp`.
@@ -488,35 +488,13 @@ Constraints that follow from this choice:
 
 ---
 
-## 7. Reference projects — what to take
-
-All three are permissively licensed (LGPT BSD‑3, OpenMPT BSD‑3, Trackerboy MIT). Borrowed code keeps its copyright header, lives under `third_party/` or is noted in `THIRD_PARTY.md`.
-
-**Recommendation: new codebase. Use these as references and parts bins, not as a fork.**
-
-### LittleGPTracker (~19k lines app code) — the *design* reference
-Closest to the goal: song → chain → phrase → table, grooves, 8 channels, 4‑letter commands, sample + MIDI instruments, live mode.
-- **Take (port/adapt):** sequencing logic in `Player/Player.cpp` & `TablePlayback.cpp`, groove handling, command semantics (`Instruments/CommandList.h`), `SampleInstrument.cpp` rendering ideas, live‑mode queueing.
-- **Don't take:** the architecture — singletons everywhere, the audio thread reading the live model, TinyXML persistence, fixed‑point maths for 2005 handhelds, 17 platform adapters, the Observable UI framework.
-
-### OpenMPT (~111k lines in soundlib/sounddsp/common) — the *DSP* parts bin
-- **Take:** high‑quality resampling (`soundlib/Resampler.h`, windowed‑FIR/sinc tables), the resonant filter, DMO‑style effects (`soundlib/plugins/dmo/`: Echo, Chorus, Compressor, Distortion, ParamEq, reverbs), `sounddsp/` (EQ, Reverb, AGC). Later: libopenmpt or its loaders to import samples from .mod/.xm/.it.
-- **Don't take:** its playback engine or pattern model — different paradigm, heavy compatibility baggage.
-
-### Trackerboy (~24k lines, Qt6 UI) — the *app‑plumbing* reference
-Important: the actual Game Boy engine/APU is **libtrackerboy**, which its CMake fetches from GitHub. **It is not in this workspace.** What is here is the Qt editor.
-- **Take (as patterns):** audio render thread + ring buffer & underrun stats (`src/audio/Renderer.*`, `AudioStream`), undo command structure (`src/model/commands/`), clipboard/selection (`src/core/PatternSelection.hpp`, `src/clipboard/`), WAV export flow.
-- **If option 2/3 "GB mode" is chosen:** fetch libtrackerboy (MIT) separately.
-
----
-
-## 8. Tech stack — DECIDED
+## 7. Tech stack — DECIDED
 
 | Concern | Choice | Why |
 |---|---|---|
-| Language | **C++20** | All three references are C++; direct porting |
+| Language | **C++20** | Predictable real‑time performance with no garbage collector; one language from engine to UI |
 | Platform | **SDL3** | Window, gamepad (with controller DB), audio, filesystem in one dependency; Win/Mac/Linux/Steam Deck |
-| Build | **CMake** + presets, MSVC & Clang | Matches references |
+| Build | **CMake** + presets, MSVC & Clang | MSVC on Windows, Clang on macOS and Linux, from one build description |
 | Audio out | SDL3 audio stream behind `platform/AudioDevice` interface | Swappable for miniaudio/WASAPI‑exclusive later if latency demands it |
 | Tests | doctest or Catch2; golden‑WAV hashes; golden‑screenshot tests from scripted pad input | Enabled by pillars 2 & 4 |
 | Dependencies | Vendored or fetched by pinned version only | Reproducible builds |
@@ -525,7 +503,7 @@ Code rules: no allocation or locks on the audio thread (enforced by an allocatio
 
 ---
 
-## 9. Suggested directory layout
+## 8. Suggested directory layout
 
 ```
 Tracker/
@@ -539,29 +517,12 @@ Tracker/
   assets/       fonts/ (Torrent TTF + generated glyph header), palettes, default kit
   tools/        build-time asset scripts (ttf_to_glyphs.py)
   tests/
-  reference/    LittleGPTracker-master, openmpt-master, trackerboy-develop  (read-only, not built)
 ```
 
 ---
 
-## 10. Milestones
+## 9. Milestones
 
 Milestones, tasks, exit criteria, v1 scope and the rules for changing this document live in **[PLAN.md](PLAN.md)**. Parked ideas live in **[BACKLOG.md](BACKLOG.md)**.
 
 Any change to this document needs a decision record in `docs/decisions/` (PLAN §4).
-
----
-
-## 11. Open decisions (need your call)
-
-1. ~~Sound identity~~ — **decided: hybrid** (§6).
-2. ~~Centre panel size~~ — **decided: 234×175, ≈4:3, 39×25 cells of 6×7 px** (§2.3). ~~Font~~ — **decided: Torrent, CC0** (§2.2).
-3. ~~Track count~~ — **decided: 8 tracks** (§4).
-4. ~~Command display~~ — **decided: Renoise style, `0A37`** (§4).
-5. ~~Language/platform~~ — **decided: C++20 + SDL3** (§8).
-
-6. ~~Phrase row~~ — **decided: Note | Inst | Vol | FX | CMD**, FX = slot·param·value, full parameter detail on the RACK screen and the decode line (§4.1–4.2).
-
-7. ~~Screen structure~~ — **decided: single‑digit steps with inline ▶, per‑track ▶ in Song, colour‑role hierarchy, value bars, side‑panel contents and letter mini‑map** (decision 0009, §2.3–2.4, §3.3, §4.1).
-
-All v0.1 decisions are settled. From now on, new decisions are written as decision records (PLAN §4); this list is kept only as a summary.
