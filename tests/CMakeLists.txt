@@ -279,3 +279,8 @@ foreach(t app_smoke app_smoke_layout app_smoke_song app_screenshot app_replay ap
           export_capture_app app_midi_list app_midi_ports autosave_crash autosave_recover)
     set_property(TEST ${t} APPEND PROPERTY ENVIRONMENT ${TRACKER_TEST_SETTINGS})
 endforeach()
+# These open the window too: SDL's dummy video driver, so they run where there is no display
+# (Linux CI has none; decision 0066), as the smoke tests above already do.
+foreach(t export_capture_app app_midi_ports autosave_crash autosave_recover)
+    set_property(TEST ${t} APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=dummy")
+endforeach()
