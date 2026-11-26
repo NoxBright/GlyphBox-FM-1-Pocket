@@ -579,6 +579,11 @@ bool Sequencer::tickTable(const Song& song, Track& t, StepEvent& e) noexcept
         applyCommand(t, e, ts.cmd, ts.cmdValue);
         any = true;
         break;
+    case kCmdBeatRepeat: // 0B: the engine starts the repeat from this event (decision 0067)
+        e.cmd = ts.cmd;
+        e.cmdValue = ts.cmdValue;
+        any = true;
+        break;
     case kCmdTable:
         if (ts.cmdValue < kTableCount) {
             applyCommand(t, e, ts.cmd, ts.cmdValue); // switch tables: its row 0 plays next tick

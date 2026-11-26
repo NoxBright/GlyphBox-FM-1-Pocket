@@ -397,6 +397,7 @@ void Tremolo::reset(int rate, const std::uint8_t* params) noexcept
     depth_.setRate(rate_);
     phase_ = 0.0;
     softCoef_ = std::exp(-1.0f / (0.002f * static_cast<float>(rate_)));
+    modeStep_ = 1.0f / (0.005f * static_cast<float>(rate_)); // 5 ms out, 5 ms in
     for (int i = 0; i < 4; ++i) {
         setParam(i, params[i], true);
     }
@@ -407,7 +408,13 @@ void Tremolo::setParam(int index, std::uint8_t v, bool snap) noexcept
 {
     const float x = value(model::EffectType::Tremolo, index, v);
     switch (index) {
-    case 0: mode_ = static_cast<int>(x); break;
+    case 0:
+        pendingMode_ = static_cast<int>(x);
+        if (snap) {
+            mode_ = pendingMode_;
+            modeFade_ = 1.0f;
+        }
+        break;
     case 1: beats_ = kTremoloBeats[static_cast<std::size_t>(std::clamp(static_cast<int>(x), 0, kTremoloRates - 1))]; break;
     case 2: apply(depth_, x / 100.0f, snap); break;
     case 3: shape_ = static_cast<int>(x); break;
@@ -419,7 +426,17 @@ void Tremolo::process(float* stereo, int frames) noexcept
 {
     const double step = 1.0 / (static_cast<double>(beats_) * beatFrames_);
     for (int i = 0; i < frames; ++i) {
-        const float depth = depth_.next();
+        // A MODE change: the effect fades to nothing, switches, and fades back.
+        if (pendingMode_ != mode_) {
+            modeFade_ -= modeStep_;
+            if (modeFade_ <= 0.0f) {
+                modeFade_ = 0.0f;
+                mode_ = pendingMode_;
+            }
+        } else if (modeFade_ < 1.0f) {
+            modeFade_ = std::min(1.0f, modeFade_ + modeStep_);
+        }
+        const float depth = depth_.next() * modeFade_;
         soft_ = softCoef_ * soft_ + (1.0f - softCoef_) * tremoloShape(shape_, phase_);
         phase_ += step;
         phase_ -= std::floor(phase_);
@@ -453,10 +470,10 @@ void Gate::reset(int rate, const std::uint8_t* params) noexcept
     slowCoefDown_ = coef(250.0f);
     openCoef_ = coef(0.5f);
     fast_ = slow_ = 0.0f;
-    gate_ = 1.0f;
     for (int i = 0; i < 4; ++i) {
         setParam(i, params[i], true);
     }
+    gate_ = gateOn_ ? 0.0f : 1.0f; // a gate starts closed: nothing under THRESHOLD gets through
 }
 
 void Gate::setParam(int index, std::uint8_t v, bool snap) noexcept
@@ -488,10 +505,14 @@ void Gate::process(float* stereo, int frames) noexcept
             const float t = fast_ > 1e-9f ? std::clamp((fast_ - slow_) / fast_, 0.0f, 1.0f) : 0.0f; // 1 at an onset
             g = std::pow(10.0f, (attackDb * t + sustainDb * (1.0f - t)) / 20.0f);
         }
-        if (gateOn_) {
-            gate_ = fast_ >= threshold ? openCoef_ * gate_ + (1.0f - openCoef_) : releaseCoef_ * gate_;
-            g *= gate_;
+        // THRESHOLD 00 opens the gate the way a sound does, and the gate keeps following, so
+        // turning it off or on never jumps.
+        if (!gateOn_ || fast_ >= threshold) {
+            gate_ += (1.0f - gate_) * (1.0f - openCoef_); // exactly 1 once open
+        } else {
+            gate_ *= releaseCoef_;
         }
+        g *= gate_;
         stereo[2 * i] *= g;
         stereo[2 * i + 1] *= g;
     }
@@ -507,10 +528,14 @@ void Resonator::reset(int rate, const std::uint8_t* params) noexcept
     line_.setLength(static_cast<std::size_t>(rate_ / 16 + 16));
     mix_.setRate(rate_);
     lp_ = {};
+    trackNote_ = 48; // as a new one: the same start live and in an export
+    glide_ = 1.0f - std::exp(-1.0f / (0.005f * static_cast<float>(rate_))); // 5 ms
     for (int i = 0; i < 5; ++i) {
         setParam(i, params[i], true);
     }
     tune();
+    delay_ = delayTarget_;
+    feedback_ = feedbackTarget_;
 }
 
 void Resonator::setParam(int index, std::uint8_t v, bool snap) noexcept
@@ -546,25 +571,30 @@ void Resonator::tune() noexcept
     const double w = 6.283185307179586 * hz / rate_;
     const double pole = 1.0 - static_cast<double>(damp_);
     const double filterDelay = std::atan2(pole * std::sin(w), 1.0 - pole * std::cos(w)) / w;
-    delay_ = static_cast<float>(std::clamp(rate_ / hz - filterDelay, 2.0, static_cast<double>(line_.capacity() - 3)));
+    delayTarget_ = static_cast<float>(std::clamp(rate_ / hz - filterDelay, 2.0, static_cast<double>(line_.capacity() - 3)));
     // DECAY is the time the ring takes to fall 60 dB.
-    feedback_ = std::min(0.999f, static_cast<float>(std::pow(10.0, -3.0 / (hz * static_cast<double>(decayMs_) * 0.001))));
+    feedbackTarget_ = std::min(0.999f, static_cast<float>(std::pow(10.0, -3.0 / (hz * static_cast<double>(decayMs_) * 0.001))));
 }
 
 void Resonator::process(float* stereo, int frames) noexcept
 {
-    const float norm = 1.0f - feedback_; // unity at the resonance, so a long DECAY is no louder
     for (int i = 0; i < frames; ++i) {
         const float mix = mix_.next();
+        // A new note or DECAY glides in over 5 ms, so the loop never jumps.
+        delay_ += glide_ * (delayTarget_ - delay_);
+        feedback_ += glide_ * (feedbackTarget_ - feedback_);
+        // Scaled on the way in (unity at the resonance, so a long DECAY is no louder): what the
+        // loop already holds stays at the level it rang at when the feedback changes.
+        const float norm = 1.0f - feedback_;
         float wet[2];
         for (int c = 0; c < 2; ++c) {
             lp_[static_cast<std::size_t>(c)] += damp_ * (line_.read(c, delay_) - lp_[static_cast<std::size_t>(c)]);
             wet[c] = lp_[static_cast<std::size_t>(c)];
         }
-        line_.write(stereo[2 * i] + feedback_ * wet[0], stereo[2 * i + 1] + feedback_ * wet[1]);
+        line_.write(stereo[2 * i] * norm + feedback_ * wet[0], stereo[2 * i + 1] * norm + feedback_ * wet[1]);
         for (int c = 0; c < 2; ++c) {
             const float dry = stereo[2 * i + c];
-            stereo[2 * i + c] = dry * (1.0f - mix) + std::tanh(wet[c] * norm * 2.0f) * mix;
+            stereo[2 * i + c] = dry * (1.0f - mix) + std::tanh(wet[c] * 2.0f) * mix;
         }
     }
 }
@@ -583,6 +613,7 @@ void Phaser::reset(int rate, const std::uint8_t* params) noexcept
     lfo_ = 0.0;
     ap_ = {};
     last_ = {};
+    modeStep_ = 1.0f / (0.005f * static_cast<float>(rate_)); // 5 ms out, 5 ms in
     for (int i = 0; i < 5; ++i) {
         setParam(i, params[i], true);
     }
@@ -592,7 +623,13 @@ void Phaser::setParam(int index, std::uint8_t v, bool snap) noexcept
 {
     const float x = value(model::EffectType::Phaser, index, v);
     switch (index) {
-    case 0: mode_ = static_cast<int>(x); break;
+    case 0:
+        pendingMode_ = static_cast<int>(x);
+        if (snap) {
+            mode_ = pendingMode_;
+            modeFade_ = 1.0f;
+        }
+        break;
     case 1: apply(rateHz_, x, snap); break;
     case 2: apply(depth_, x / 100.0f, snap); break;
     case 3: apply(feedback_, x / 100.0f, snap); break;
@@ -605,9 +642,23 @@ void Phaser::process(float* stereo, int frames) noexcept
 {
     const float msToFrames = static_cast<float>(rate_) / 1000.0f;
     for (int i = 0; i < frames; ++i) {
+        // A MODE change: the wet sound fades out, the other mode starts from silence (none of
+        // the old one's state is heard again), and the wet sound fades back in.
+        if (pendingMode_ != mode_) {
+            modeFade_ -= modeStep_;
+            if (modeFade_ <= 0.0f) {
+                modeFade_ = 0.0f;
+                mode_ = pendingMode_;
+                ap_ = {};
+                last_ = {};
+                line_.clear();
+            }
+        } else if (modeFade_ < 1.0f) {
+            modeFade_ = std::min(1.0f, modeFade_ + modeStep_);
+        }
         const float depth = depth_.next();
         const float fb = feedback_.next();
-        const float mix = mix_.next();
+        const float mix = mix_.next() * modeFade_;
         lfo_ += static_cast<double>(rateHz_.next()) / rate_;
         lfo_ -= std::floor(lfo_);
         float wet[2];

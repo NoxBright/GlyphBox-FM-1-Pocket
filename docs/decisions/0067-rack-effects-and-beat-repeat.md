@@ -41,3 +41,18 @@ the list drew below the current one.
 - Tests: each effect's character (the cycle and the sides, the lifted onset and the closed gate, the ring in
   tune at NOTE and with FOLLOW, phaser and flanger different), their dry settings exact; `0B` repeating its
   slice exactly and letting the track go on; its value's meaning; the manual's tables.
+
+## Amendment (2026-11-26): fixes from a review
+
+- **RESONATOR** scales its input, not its output, by `1 - feedback`, and its delay and feedback
+  glide to a new note or DECAY over 5 ms. Scaled on the output, a ring built up at a high note
+  came out several times louder when the note dropped. `reset` also forgets the track's last
+  note, so a play starts the same live as in an export.
+- **GATE** starts closed, so nothing under THRESHOLD leaks through at the start of a play, and
+  THRESHOLD `00` opens the gate the way a sound does: switching it off and on glides.
+- **TREMOLO** and **PHASER**: a MODE change fades the effect out over 5 ms, switches, and fades
+  it back in. The phaser clears its stages and delay line at the switch, so the other mode's old
+  sound is never heard again.
+- **`0B` in a table row** now repeats, as it does from a phrase step (the Table screen already
+  showed it as working).
+- The instruments' and rack's 1-bit CRUSH silence fix is in decision 0051.

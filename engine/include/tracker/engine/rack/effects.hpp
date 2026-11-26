@@ -165,6 +165,8 @@ public:
 private:
     int rate_ = 48000;
     int mode_ = 0;
+    int pendingMode_ = 0; // a MODE change waits for the effect to fade out (no click)
+    float modeFade_ = 1.0f, modeStep_ = 0.0f;
     int shape_ = 0;
     float beats_ = 1.0f;
     Smoothed depth_;
@@ -216,7 +218,8 @@ private:
     float decayMs_ = 500.0f;
     float toneHz_ = 10000.0f;
     Smoothed mix_;
-    float feedback_ = 0.0f, damp_ = 1.0f, delay_ = 100.0f;
+    float feedback_ = 0.0f, damp_ = 1.0f, delay_ = 100.0f; // now, gliding to the targets
+    float feedbackTarget_ = 0.0f, delayTarget_ = 100.0f, glide_ = 1.0f;
     std::array<float, 2> lp_{};
     DelayLine line_;
 };
@@ -235,6 +238,8 @@ public:
 private:
     int rate_ = 48000;
     int mode_ = 0;
+    int pendingMode_ = 0; // a MODE change fades the wet sound out, clears, fades back in
+    float modeFade_ = 1.0f, modeStep_ = 0.0f;
     Smoothed rateHz_, depth_, feedback_, mix_;
     double lfo_ = 0.0;
     std::array<std::array<float, 6>, 2> ap_{}; // all-pass states

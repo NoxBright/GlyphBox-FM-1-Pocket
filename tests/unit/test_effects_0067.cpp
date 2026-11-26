@@ -367,3 +367,160 @@ TEST_CASE("0B: Stop ends a beat repeat at once; it does not stutter on after the
     }
     CHECK(after < 1e-4f);
 }
+
+namespace {
+
+// The largest change between two neighbouring samples of the left channel: a click shows up
+// as one big step.
+float largestStep(const std::vector<float>& x)
+{
+    float most = 0.0f;
+    for (std::size_t i = 2; i < x.size(); i += 2) {
+        most = std::max(most, std::fabs(x[i] - x[i - 2]));
+    }
+    return most;
+}
+
+} // namespace
+
+TEST_CASE("resonator: a new note or DECAY never bursts out of what the loop holds; reset starts it as new")
+{
+    // A tone at A-5 rings a FOLLOW resonator tuned to it (long DECAY), then the track's note
+    // drops two octaves. Scaled on the output, the loop's stored ring came out 4x louder.
+    auto r = made<Resonator>(EffectType::Resonator, {{1, 0xFF}, {2, 0xFF}, {3, 0xFF}, {4, 0xFF}});
+    r->setTrackNote(69);
+    std::vector<float> x(2 * 24000);
+    for (int i = 0; i < 24000; ++i) {
+        x[static_cast<std::size_t>(2 * i)] = x[static_cast<std::size_t>(2 * i + 1)] =
+            0.05f * std::sin(6.2831853f * 880.0f * static_cast<float>(i) / kRate);
+    }
+    r->process(x.data(), 24000);
+    float before = 0.0f;
+    for (int i = 20000; i < 24000; ++i) {
+        before = std::max(before, std::fabs(x[static_cast<std::size_t>(2 * i)]));
+    }
+    REQUIRE(before > 0.01f);
+    r->setTrackNote(45); // A-3
+    std::vector<float> y(2 * 2400, 0.0f);
+    r->process(y.data(), 2400);
+    float after = 0.0f;
+    for (float v : y) {
+        after = std::max(after, std::fabs(v));
+    }
+    CHECK(after < before * 1.5f);
+
+    // reset: the same as a new resonator, whatever note the track played before.
+    auto fresh = made<Resonator>(EffectType::Resonator, {{1, 0xFF}, {2, 0xFF}, {3, 0xFF}, {4, 0xFF}});
+    RackSlot slot = defaultSlot(EffectType::Resonator);
+    slot.params[1] = slot.params[2] = slot.params[3] = slot.params[4] = 0xFF;
+    r->reset(kRate, slot.params.data());
+    std::vector<float> a(2 * 4800, 0.0f), b(2 * 4800, 0.0f);
+    a[0] = a[1] = b[0] = b[1] = 1.0f;
+    r->process(a.data(), 4800);
+    fresh->process(b.data(), 4800);
+    CHECK(a == b);
+}
+
+TEST_CASE("gate: starts closed; turning THRESHOLD off and on glides instead of clicking")
+{
+    // THRESHOLD -24 dB, a quiet -40 dB tone: nothing gets through, from the first sample on.
+    auto gate = made<Gate>(EffectType::Gate, {{0, 0xAA}});
+    std::vector<float> quiet = constant(4800, 0.01f);
+    gate->process(quiet.data(), 4800);
+    for (int i = 0; i < 4800; ++i) {
+        REQUIRE(std::fabs(quiet[static_cast<std::size_t>(2 * i)]) < 1e-3f);
+    }
+    // Off (00): the gate opens over a moment; on again: it closes over its RELEASE.
+    std::vector<float> run = constant(3 * 4800, 0.01f);
+    gate->setParam(0, 0x00, false);
+    gate->process(run.data(), 4800);
+    CHECK(run[2 * 4799] == doctest::Approx(0.01f).epsilon(0.01));
+    gate->setParam(0, 0xAA, false);
+    gate->process(run.data() + 2 * 4800, 2 * 4800);
+    CHECK(largestStep(run) < 0.002f);
+    CHECK(std::fabs(run[2 * (3 * 4800 - 1)]) < 1e-3f);
+}
+
+TEST_CASE("tremolo and phaser: a MODE change fades over, and the phaser never replays old sound")
+{
+    // TREMOLO at the bottom of a LEVEL cycle (both sides near silence), switched to PAN (the
+    // left side whole there): it used to jump straight from one to the other.
+    auto t = made<Tremolo>(EffectType::Tremolo, {{1, stepByte(3, 12)}, {2, 0xFF}});
+    t->setBeatFrames(24000.0);
+    std::vector<float> x = constant(24000);
+    t->process(x.data(), 12000);
+    t->setParam(0, 0xFF, false); // PAN
+    t->process(x.data() + 2 * 12000, 12000);
+    CHECK(largestStep(x) < 0.02f);
+    CHECK(x[2 * 12600] > 0.4f); // PAN, 10 ms on: near the bottom of the cycle the left side is all there
+
+    // FLANGER on noise, PHASER over silence, FLANGER again: the flanger's old sound is gone.
+    std::vector<float> noise(2 * 4800);
+    std::uint32_t rng = 7;
+    for (float& v : noise) {
+        rng = rng * 1664525u + 1013904223u;
+        v = static_cast<float>(rng >> 8) / 16777216.0f - 0.5f;
+    }
+    auto ph = made<Phaser>(EffectType::Phaser, {{0, 0xFF}, {2, 0xFF}, {3, 0x80}, {4, 0xFF}});
+    ph->process(noise.data(), 4800);
+    std::vector<float> silence(2 * 4800, 0.0f);
+    ph->setParam(0, 0x00, false);
+    ph->process(silence.data(), 4800);
+    std::vector<float> later(2 * 4800, 0.0f);
+    ph->setParam(0, 0xFF, false);
+    ph->process(later.data(), 4800);
+    float most = 0.0f;
+    for (std::size_t i = 2 * 800; i < later.size(); ++i) {
+        most = std::max(most, std::fabs(later[i]));
+    }
+    CHECK(most < 1e-4f);
+}
+
+TEST_CASE("0B in a table row: the repeat plays, as from a phrase step")
+{
+    // Track 1: a noise note running table 0, whose row 0 is 0B 33 and row 1 holds (hop to 1).
+    auto s = std::make_unique<Song>();
+    auto put = [&](const EditOp& op) { REQUIRE(apply(*s, op)); };
+    put(setTempo(*s, 125)); // a step (1/16) is 5760 frames
+    Instrument noise = makeChipInstrument(InstrumentType::Noise, "NOISE");
+    writeEnvelope(noise, EnvelopeParams{0, 0, 0xFF, 0});
+    for (const EditOp& op : setInstrument(*s, 0, noise)) {
+        put(op);
+    }
+    TableStep repeat;
+    repeat.cmd = kCmdBeatRepeat;
+    repeat.cmdValue = 0x33;
+    put(setTableStep(*s, 0, 0, repeat));
+    TableStep hold;
+    hold.cmd = kCmdHop;
+    hold.cmdValue = 0x01;
+    put(setTableStep(*s, 0, 1, hold));
+    PhraseStep step;
+    step.note = 48;
+    step.instrument = 0;
+    step.cmd = kCmdTable;
+    step.cmdValue = 0x00;
+    put(setPhraseStep(*s, 0, 0, step));
+    put(setChainStep(*s, 0, 0, ChainStep{0, 0}));
+    put(setSongCell(*s, 0, 0, 0));
+
+    Stems sink;
+    ExportOptions o;
+    o.stems = true;
+    o.maxTailSeconds = 0.2;
+    exportSong(*s, SampleBank{}, kRate, o, sink);
+    const std::vector<float>& tr = sink.streams[1];
+    constexpr std::size_t L = 5760;
+    REQUIRE(tr.size() >= 2 * 4 * L);
+    auto same = [&](std::size_t a, std::size_t b) {
+        for (std::size_t f = 100; f < L - 100; ++f) {
+            if (tr[2 * (a + f)] != tr[2 * (b + f)]) {
+                return false;
+            }
+        }
+        return true;
+    };
+    CHECK(same(0, L));
+    CHECK(same(0, 2 * L));
+    CHECK_FALSE(same(0, 3 * L));
+}
