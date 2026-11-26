@@ -2,7 +2,7 @@
 
 *For version 0.5 (beta), on the way to 1.0 (M5). It describes what is built today; what is planned but not built is listed at the end.*
 
-GlyphBox is a music tracker played with a game controller, in the spirit of LSDJ. Everything works with the D‑pad, A, B, SELECT, START and the L/R shoulders. A keyboard works too, as a stand‑in for the controller.
+GlyphBox is a music tracker played with a game controller. Everything works with the D‑pad, A, B, SELECT, START and the L/R shoulders. A keyboard works too, as a stand‑in for the controller.
 
 ---
 

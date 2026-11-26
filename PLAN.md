@@ -52,7 +52,7 @@ Each of these is a reasonable idea, so each is written down to stop it sneaking 
 - FM or other new synthesis types
 - A sample editor beyond trim, loop, slice, reverse, normalise
 - Mouse‑driven UI
-- Importing .mod/.xm/.it/Renoise songs
+- Importing songs made in other trackers
 - Chasing FX/commands when starting playback mid‑song
 - Handheld tuning or mobile builds (the architecture keeps them possible; we just don't do them). Linux builds, the Steam Deck's included, arrived with decision 0066.
 - Online features of any kind
@@ -94,7 +94,7 @@ What we chose, in one sentence.
 What becomes easier, what becomes harder, what must change (docs, code, file format).
 ```
 
-**Seed records** (written in M0.1 so the history is complete): 0001 hybrid sound, 0002 C++20 + SDL3, 0003 8 tracks, 0004 Torrent font and the 39×25 layout, 0005 Renoise‑style CMD column, 0006 phrase row with FX column and per‑track rack, 0007 model mirroring with edit ops.
+**Seed records** (written in M0.1 so the history is complete): 0001 hybrid sound, 0002 C++20 + SDL3, 0003 8 tracks, 0004 Torrent font and the 39×25 layout, 0005 the two‑character CMD column, 0006 phrase row with FX column and per‑track rack, 0007 model mirroring with edit ops.
 
 ---
 
@@ -106,7 +106,7 @@ What becomes easier, what becomes harder, what must change (docs, code, file for
 - **Small commits** with messages that say *why*. One task ≈ one merge.
 - **CI** builds and runs the tests on Windows (MSVC) and macOS (Clang) for every merge. A red `main` is fixed before anything else.
 - **Third‑party code** is pinned to an exact version. Code borrowed from the reference projects keeps its licence header and is listed in `THIRD_PARTY.md`.
-- **Licence: MIT.** Every dependency and every piece of borrowed code must be MIT‑compatible: MIT, BSD, zlib, Boost, public domain/CC0 are fine (SDL3 is zlib; LGPT and OpenMPT are BSD‑3; Trackerboy is MIT; Torrent is CC0). **GPL/LGPL code is not allowed**, because it would force the whole project to change licence.
+- **Licence: MIT.** Every dependency and every piece of borrowed code must be MIT‑compatible: MIT, BSD, zlib, Boost, public domain/CC0 are fine (SDL3 is zlib; Torrent is CC0). **GPL/LGPL code is not allowed**, because it would force the whole project to change licence.
 
 ### 5.2 Definition of Done (every task)
 
@@ -186,7 +186,7 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 | M2.1 | CMD column + v1 command table (pitch, volume, timing, flow): implement, document, **freeze** — done (ids and meanings fixed; additions allowed until the end of M2) | L |
 | M2.2 | Tables (per‑tick, own Vol/Transpose/FX/CMD) + Table screen — done | M |
 | M2.3 | Grooves + Groove screen — done | S |
-| M2.4 | Selection, copy, paste, clone (LSDJ‑style deep/shallow) — done | M |
+| M2.4 | Selection, copy, paste, clone (deep and shallow) — done | M |
 | M2.5 | Undo/redo built on edit ops — done (B+L / B+R; exit test: 100 random sequences) | M |
 | M2.6 | Decode line for CMD cells; play modes (song / chain / phrase preview) — done | S |
 | M2.7 | File browser + sample import — done (projects stay in numbered slots) | M |
@@ -207,7 +207,7 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 | M3.3 | v1 effects: filter, drive, bit‑crush, EQ, compressor, chorus, short delay — done (zipper measured) | L |
 | M3.4 | FX column + decode line for FX cells + Rack screen — done | M |
 | M3.5 | Send busses (delay, reverb), master EQ + limiter, Mixer screen — done (M3 exit demo pinned as golden audio) | M |
-| M3.6 | Better resampler (windowed sinc, adapted from OpenMPT) as a sample‑instrument option — done (aliasing measured) | S |
+| M3.6 | Better resampler (windowed sinc) as a sample‑instrument option — done (aliasing measured) | S |
 | M3.7 | Wave and Sample screens (draw/choose waveforms; trim, loop, slice, reverse, normalise) — done (non‑destructive, decision 0032) | M |
 
 **Exit criteria**
@@ -223,7 +223,7 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 | M4.1 | Offline export: full mix + per‑track stems, faster than real time — done (export = live capture, bit for bit; decision 0033) | M |
 | M4.2 | MIDI clock in/out (24 PPQN), start/stop/continue — done (followed to 1 sample over 10 simulated minutes; real DAW test open; decision 0034) | M |
 | M4.3 | MIDI out instrument — done (notes, program, bend, CC timed with the clock; real synth test open; decision 0035) | S |
-| M4.4 | Live mode: per‑track chain queueing (adapted from LGPT) — done (Song screen L/R; changes at chain ends, idle tracks join on phrase starts; decision 0036) | M |
+| M4.4 | Live mode: per‑track chain queueing — done (Song screen L/R; changes at chain ends, idle tracks join on phrase starts; decision 0036) | M |
 | M4.5 | Autosave + rotating backups; crash‑recovery prompt — done (10 s autosave beside the slots, 5 backups per slot, RECOVER on the Project screen; a forced crash loses only the last interval; decision 0037) | S |
 | M4.6 | Settings screen: audio device and buffer, mapping, scale, palette — done (also MIDI ports and autosave; settings.txt; live device restart; decision 0038) | M |
 
@@ -278,23 +278,23 @@ Sizes are relative effort: **S** ≈ an evening or two, **M** ≈ a week of even
 
 | ID | Task | Size |
 |---|---|---|
-| M5.C1 | Instrument table: an instrument names a table (or none) that starts with every note, so the phrase's single CMD slot stays free; `0Z` on the step still overrides it. The only proposal scored 8 (Gemini 8, MiMo 5; from LGPT; was the backlog's M5 idea, decision 0020) — done (byte 37 of every type; `0Z 80`–`FF` on a note skips it; TABLE on the Instrument screen's right column; decision 0042) | M |
-| M5.C2 | Live mode: a playing track can change at its next phrase instead of at its chain's end. Pressing START a second time on a queued cell moves the change to the next phrase; a third press cancels. The mode is saved with the project (Gemini 6, Sol 6; from LGPT; decision 0036) — done, except the saved mode: with the choice made per press, a project setting was left out (decision 0043 says why); the owner confirmed on 2026‑11‑23 that press‑twice is enough | S |
+| M5.C1 | Instrument table: an instrument names a table (or none) that starts with every note, so the phrase's single CMD slot stays free; `0Z` on the step still overrides it. The only proposal scored 8 (Gemini 8, MiMo 5; was the backlog's M5 idea, decision 0020) — done (byte 37 of every type; `0Z 80`–`FF` on a note skips it; TABLE on the Instrument screen's right column; decision 0042) | M |
+| M5.C2 | Live mode: a playing track can change at its next phrase instead of at its chain's end. Pressing START a second time on a queued cell moves the change to the next phrase; a third press cancels. The mode is saved with the project (Gemini 6, Sol 6; decision 0036) — done, except the saved mode: with the choice made per press, a project setting was left out (decision 0043 says why); the owner confirmed on 2026‑11‑23 that press‑twice is enough | S |
 | M5.C3 | Undo shows what it undid: the HUD names the edit ("UNDO PASTE", "REDO NOTE") instead of only "UNDO" (Gemini; first step towards D7) — done: a second line names what changed, by place rather than by action (`PHR 05`, `RACK 3`, `PROJ`), since undo steps don't record which action made them | S |
 
 **Phase D: the owner decides, after making music with it.** Each was proposed by one reviewer only. The owner scores each one, as the human vote the pass rule needs, and builds or declines it. *On 2026‑11‑23 the owner chose to build all nine, and picked the export option for D5.*
 
 | ID | Task | Size |
 |---|---|---|
-| M5.D1 | Table rate: a table property for how fast it steps (default: one row per tick, as now), so modulation can run slower without copying rows (Sol 6; from LGPT; replaces the backlog's "groove‑paced tables") — done: RATE 01–10 on the Table screen's title row, in row 0's spare byte (decision 0044) | S |
-| M5.D2 | Command chooser: pick a CMD from a list with a one‑line description of each, reachable with the controller; direct entry stays (Sol 6; from Trackerboy) — done: while A is held on a CMD code (Phrase and Table screens), a list beside the grid and a description on the decode line | M |
-| M5.D3 | Rebind keys on the Settings screen ("press the key for A"), ahead of the chord grammar (Sol 6; from LGPT; was the backlog's M5 idea, decision 0038) — done: A on KEYS asks for each button's key; duplicates refused; Escape cancels | S |
-| M5.D4 | MIDI out: count held notes per channel and note, so one track's note‑off doesn't cut the same note still held by another track on that channel (Gemini 6; from OpenMPT) — done | S |
+| M5.D1 | Table rate: a table property for how fast it steps (default: one row per tick, as now), so modulation can run slower without copying rows (Sol 6; replaces the backlog's "groove‑paced tables") — done: RATE 01–10 on the Table screen's title row, in row 0's spare byte (decision 0044) | S |
+| M5.D2 | Command chooser: pick a CMD from a list with a one‑line description of each, reachable with the controller; direct entry stays (Sol 6) — done: while A is held on a CMD code (Phrase and Table screens), a list beside the grid and a description on the decode line | M |
+| M5.D3 | Rebind keys on the Settings screen ("press the key for A"), ahead of the chord grammar (Sol 6; was the backlog's M5 idea, decision 0038) — done: A on KEYS asks for each button's key; duplicates refused; Escape cancels | S |
+| M5.D4 | MIDI out: count held notes per channel and note, so one track's note‑off doesn't cut the same note still held by another track on that channel (Gemini 6) — done | S |
 | M5.D5 | Export: decide which gap matters, since all three reviewers wanted a different one: a chosen set of stems (Sol 5), 16/24‑bit WAV with dither and a mix‑only option (Gemini 6), or recording a live take while playing (MiMo 6) — done: the owner chose 16/24‑bit WAV with TPDF dither and a mix‑only option, both app settings under EXPORT (decision 0045); stem selection and live takes were not built | S–M |
-| M5.D6 | Groove normalise: an editor action that changes a groove's feel while keeping its cycle length, within whole ticks (Sol 5; from OpenMPT) — done: SELECT + A on the Groove screen scales the steps to average 6 ticks | S |
-| M5.D7 | Undo history: a read‑only screen listing the grouped edits (Sol 5; from Trackerboy; builds on C3) — done: the History screen, below Song (mini‑map `H`) | M |
-| M5.D8 | Envelope sustain loop: optional repeating stages; plain ADSR stays the default (Sol 5; from OpenMPT; needs bytes in the instrument block) — done as RPT: attack and decay cycle while held, byte 38 (decision 0046) | M |
-| M5.D9 | MIDI program‑change command, so a MIDI instrument can change program mid‑phrase, with note‑off ordering tested (Sol 5; from LGPT; adds to the frozen command table) — done as `ZP` (`0P` is Renoise's panning), id 14, lasting until the next play (decision 0047) | S |
+| M5.D6 | Groove normalise: an editor action that changes a groove's feel while keeping its cycle length, within whole ticks (Sol 5) — done: SELECT + A on the Groove screen scales the steps to average 6 ticks | S |
+| M5.D7 | Undo history: a read‑only screen listing the grouped edits (Sol 5; builds on C3) — done: the History screen, below Song (mini‑map `H`) | M |
+| M5.D8 | Envelope sustain loop: optional repeating stages; plain ADSR stays the default (Sol 5; needs bytes in the instrument block) — done as RPT: attack and decay cycle while held, byte 38 (decision 0046) | M |
+| M5.D9 | MIDI program‑change command, so a MIDI instrument can change program mid‑phrase, with note‑off ordering tested (Sol 5; adds to the frozen command table) — done as `ZP`, id 14, lasting until the next play (decision 0047) | S |
 
 **Then the rest of M5**
 

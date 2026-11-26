@@ -199,7 +199,7 @@ void AppShell::navigate(Direction d, ScreenContext& ctx)
     }
 }
 
-// Moving right follows the cursor (LSDJ-style): a song cell opens its chain on
+// Moving right follows the cursor: a song cell opens its chain on
 // that track; a chain step opens its phrase, previewing on the chain's track.
 // From an empty cell the next screen keeps what it showed, with the new track.
 void AppShell::navigateRight(const ScreenContext& ctx) noexcept

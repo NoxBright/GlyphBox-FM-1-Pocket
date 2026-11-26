@@ -63,7 +63,7 @@ private:
     int row_ = 0;
     int field_ = Note;
 
-    // Last values used, inserted by A on an empty field (LSDJ-style).
+    // Last values used, inserted by A on an empty field.
     std::uint8_t lastNote_ = 48; // C-4
     std::uint8_t lastInstrument_ = 0x00;
     std::uint8_t lastVolume_ = 0xC0;

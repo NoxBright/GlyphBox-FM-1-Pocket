@@ -4,8 +4,8 @@
 //
 // A CMD cell is stored as two bytes: a command id and a value. The id is the
 // file's representation and never changes meaning once the table is frozen
-// (end of M2); the 2-character code is how it is shown, Renoise style. Codes
-// keep Renoise's meaning where Renoise has one.
+// (end of M2); the 2-character code is how it is shown, a short mnemonic for
+// what the command does.
 //
 // Lifetime of an effect:
 //   step   - acts during the step it is on only (slides, fades, delay,

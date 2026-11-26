@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(GlyphBox
     VERSION 0.5.0
-    DESCRIPTION "LSDJ-inspired controller-driven music tracker"
+    DESCRIPTION "Controller-driven music tracker"
     LANGUAGES C CXX)
 
 if(PROJECT_SOURCE_DIR STREQUAL PROJECT_BINARY_DIR)

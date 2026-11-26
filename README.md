@@ -1,6 +1,6 @@
 # GlyphBox version 0.5 (ready for beta)
 
-An LSDJ‑inspired music tracker for desktop, played with a game controller. Part of the GlyphBox family of text-mode music tools by NoxBright.
+A music tracker for desktop, played with a game controller. Part of the GlyphBox family of text-mode music tools by NoxBright.
 8 tracks · samples and chip‑style instruments · per‑track effect racks · 320×180 pixel display.
 
 **Status:** version 0.5, ready for beta. Everything in v1.0's scope is built and tested by machine; hands‑on testing and the final milestone (M5) remain before 1.0. Sample, pulse, wave, noise and MIDI‑out instruments with envelopes and tables; commands, grooves and live mode; an effect rack per track, two send busses and a master; MIDI clock in and out; export to WAV (mix and stems, into a folder of your choice); everything kept beside the app, so it is portable; undo, autosave and crash recovery; three demo songs (Project screen → DEMO). Everything is played with a gamepad or the keyboard. The [manual](docs/MANUAL.md) covers it all.
@@ -28,7 +28,6 @@ tests/                          CTest tests
 assets/                         fonts, palettes, default kit
 tools/                          build-time asset scripts
 docs/                           decision records, manual
-reference/                      reference trackers (local only, not committed)
 ```
 
 ## Building

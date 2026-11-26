@@ -22,6 +22,5 @@ __pycache__/
 # local; the FONT setting builds it in when present (decision 0068).
 /District Digital/
 
-# Reference projects: kept locally, never committed (see reference/README.md)
-/reference/*
-!/reference/README.md
+# Local reading material: kept on this machine, never committed
+/reference/

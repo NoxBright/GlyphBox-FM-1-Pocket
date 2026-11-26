@@ -34,12 +34,6 @@ Planned, each to be added when its task lands:
 | What | Task | Licence |
 |---|---|---|
 
-## Code adapted from reference projects
+## Code adapted from other projects
 
-*(none yet)* When code is adapted from `reference/`, list it here as: our file → source file, project, licence.
-
-| Project | Licence | Copyright |
-|---|---|---|
-| LittleGPTracker | BSD‑3‑Clause | Discodirt |
-| OpenMPT | BSD‑3‑Clause | OpenMPT Project Developers and Contributors; Olivier Lapicque |
-| Trackerboy | MIT | stoneface |
+*(none)* GlyphBox contains no code from other music software. If any is ever adapted, it is listed here as: our file → source file, project, licence.

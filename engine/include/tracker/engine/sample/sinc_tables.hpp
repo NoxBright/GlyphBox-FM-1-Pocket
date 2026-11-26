@@ -1,9 +1,9 @@
 #pragma once
 
 // Windowed-sinc interpolation kernels for the sample instrument's SINC
-// resampler (M3.6, decision 0031). The approach follows OpenMPT's windowed-FIR
-// resampler (precomputed kernel tables, the cutoff lowered when a sample is
-// played faster than its own rate); the code is our own.
+// resampler (M3.6, decision 0031): a windowed-FIR resampler with precomputed
+// kernel tables, the cutoff lowered when a sample is played faster than its own
+// rate.
 //
 // - 32 taps, Kaiser window (beta 6.5): about -60 dB stop band.
 // - 256 phases per table plus a closing row, so a fractional position reads two
