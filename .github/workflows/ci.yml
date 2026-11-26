@@ -85,6 +85,7 @@ jobs:
         if: failure()
         shell: bash
         run: |
+          set +e # a diagnostic: every part runs, whatever an earlier one returned
           for config in Release Debug; do
             exe=build/ninja/tests/$config/tracker_unit_tests
             [ -x "$exe" ] || [ -x "$exe.exe" ] || continue
@@ -92,14 +93,19 @@ jobs:
             "$exe" -s -tc="sample screen: SLICE*" 2>&1 | tail -n 40 || true
           done
           # Windows: the crash's call stack, from the console debugger if the runner has it.
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            cdb="/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe"
-            exe=build/ninja/tests/Release/tracker_unit_tests.exe
-            if [ -x "$cdb" ] && [ -f "$exe" ]; then
-              echo "== call stack at the crash (Release)"
+          exe=build/ninja/tests/Release/tracker_unit_tests.exe
+          if [ -f "$exe" ]; then
+            cdb=""
+            for c in "/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe" "/c/Program Files/Windows Kits/10/Debuggers/x64/cdb.exe"; do
+              [ -f "$c" ] && cdb="$c" && break
+            done
+            if [ -n "$cdb" ]; then
+              echo "== call stack at the crash (Release), from $cdb"
               "$cdb" -g -G -lines -y "$(dirname "$exe")" -c 'sxe -c "kP 30; q" av; g' "$exe" -tc="sample screen: SLICE*" 2>&1 | tail -n 80 || true
             else
-              echo "no cdb on this runner"
+              echo "== no cdb; debuggers found:"
+              ls "/c/Program Files (x86)/Windows Kits/10/" 2>&1 || true
+              ls "/c/Program Files (x86)/Windows Kits/10/Debuggers" 2>&1 || true
             fi
           fi
 
