@@ -27,7 +27,7 @@ constexpr double kTwoPi = 6.283185307179586;
 } // namespace
 
 Engine::Engine(int sampleRate)
-    : sampleRate_(sampleRate > 0 ? sampleRate : 48000),
+    : sampleRate_(sampleRate > 0 ? usableSampleRate(sampleRate) : 48000),
       mirror_(std::make_unique<model::Song>()),
       sequencer_(sampleRate_)
 {
@@ -139,6 +139,7 @@ void Engine::resetForPlay() noexcept
         r.phase = BeatRepeat::Phase::Idle;
         r.startAt = -1;
         r.fadeIn = kRepeatFade;
+        r.liveOut = r.oldOut = 0;
     }
     returnA_ = Glide{};
     returnB_ = Glide{};
@@ -471,6 +472,9 @@ void Engine::applySampleSwaps() noexcept
         }
         const SampleData* old = samples_[swap.slot];
         samples_[swap.slot] = swap.data;
+        if (swap.slot >= kAuditionSlot && swap.data != nullptr) {
+            auditionSlot_ = swap.slot; // the next audition plays the newest
+        }
         if (old != nullptr) {
             for (TrackVoices& tv : voices_) { // nothing may play it once the UI can free it
                 tv.main().dropSample(old);
@@ -617,7 +621,7 @@ void Engine::applyCommands() noexcept
                 tv.tail().release();
             }
             tv.main().stop();
-            const SampleData* data = samples_[kAuditionSlot];
+            const SampleData* data = samples_[static_cast<std::size_t>(auditionSlot_)];
             if (data == nullptr) {
                 break;
             }
@@ -950,6 +954,17 @@ void Engine::handleEvent(const StepEvent& e) noexcept
     }
 }
 
+// The beat's length now: the running clock's while playing (tempo commands, MIDI clock in),
+// else the song's tempo, so a preview or an audition follows the tempo as set, not the last play's.
+double Engine::beatFrames() const noexcept
+{
+    if (sequencer_.playing()) {
+        return sequencer_.beatFrames();
+    }
+    const int bpm = std::max<int>(1, mirror_->project.tempo);
+    return static_cast<double>(sampleRate_) * 60.0 / bpm;
+}
+
 // --- 0B, beat repeat (decision 0067) -------------------------------------------------------
 
 // Stop ends every 0B at once, a waiting one too; a track that was replaying fades its own
@@ -961,6 +976,7 @@ void Engine::endRepeats() noexcept
         r.phase = BeatRepeat::Phase::Idle;
         r.startAt = -1;
         r.left = 0;
+        r.liveOut = r.oldOut = 0;
         r.fadeIn = replaying ? 0 : kRepeatFade;
     }
 }
@@ -969,7 +985,7 @@ void Engine::startRepeat(int track, int frame, std::uint8_t value) noexcept
 {
     BeatRepeat& r = repeats_[static_cast<std::size_t>(track)];
     const double ticks = model::kRepeatSliceTicks[static_cast<std::size_t>(model::repeatSlice(value))];
-    const double frames = ticks * sequencer_.beatFrames() / kTicksPerBeat;
+    const double frames = ticks * beatFrames() / kTicksPerBeat;
     r.nextLength = static_cast<int>(std::clamp(frames, static_cast<double>(2 * kRepeatFade),
                                                static_cast<double>(r.buffer.size() / 2)));
     r.nextTimes = model::repeatTimes(value);
@@ -981,12 +997,22 @@ void Engine::applyRepeat(int track, float* stereo, int frames) noexcept
     BeatRepeat& r = repeats_[static_cast<std::size_t>(track)];
     for (int f = 0; f < frames; ++f) {
         if (f == r.startAt) {
+            if (r.phase == BeatRepeat::Phase::Replay) {
+                // A new 0B mid-replay: the old replay fades out over the new recording. It
+                // reads ahead of where the recording writes, so it still hears its own slice.
+                r.oldPos = r.pos;
+                r.oldLength = r.length;
+                r.oldOut = kRepeatFade;
+            }
             r.phase = BeatRepeat::Phase::Record;
             r.length = r.nextLength;
             r.left = r.nextTimes - 1;
             r.pos = 0;
             r.startAt = -1;
-            r.fadeIn = kRepeatFade;
+            r.liveOut = 0;
+            if (r.oldOut > 0) {
+                r.fadeIn = 0; // the track's own sound fades in under the cut replay fading out
+            } // else a fade-in under way carries on, and none is needed from the track's sound
         }
         float* s = stereo + 2 * f;
         switch (r.phase) {
@@ -998,20 +1024,47 @@ void Engine::applyRepeat(int track, float* stereo, int frames) noexcept
                 ++r.fadeIn;
             }
             break;
-        case BeatRepeat::Phase::Record:
+        case BeatRepeat::Phase::Record: {
+            // What is recorded is the track's own sound, whole; what is heard fades it in if a
+            // replay was just cut, under that replay fading out.
             r.buffer[static_cast<std::size_t>(2 * r.pos)] = s[0];
             r.buffer[static_cast<std::size_t>(2 * r.pos + 1)] = s[1];
+            if (r.fadeIn < kRepeatFade) {
+                const float w = static_cast<float>(r.fadeIn) / kRepeatFade;
+                s[0] *= w;
+                s[1] *= w;
+                ++r.fadeIn;
+            }
+            if (r.oldOut > 0) {
+                const int at = r.oldPos + (kRepeatFade - r.oldOut);
+                if (at > r.pos && at < r.oldLength) {
+                    // Its own edge fades (as in Replay), times the fade out.
+                    const float w = static_cast<float>(r.oldOut) / kRepeatFade *
+                                    std::min({1.0f, static_cast<float>(at + 1) / kRepeatFade,
+                                              static_cast<float>(r.oldLength - at) / kRepeatFade});
+                    s[0] += r.buffer[static_cast<std::size_t>(2 * at)] * w;
+                    s[1] += r.buffer[static_cast<std::size_t>(2 * at + 1)] * w;
+                }
+                --r.oldOut;
+            }
             if (++r.pos >= r.length) {
                 r.phase = BeatRepeat::Phase::Replay;
                 r.pos = 0;
+                r.liveOut = kRepeatFade; // the first replay fades in over the track's own sound
             }
             break;
+        }
         case BeatRepeat::Phase::Replay: {
             // The slice again, in place of the track's sound, its edges faded.
             const float w = std::min({1.0f, static_cast<float>(r.pos + 1) / kRepeatFade,
                                       static_cast<float>(r.length - r.pos) / kRepeatFade});
-            s[0] = r.buffer[static_cast<std::size_t>(2 * r.pos)] * w;
-            s[1] = r.buffer[static_cast<std::size_t>(2 * r.pos + 1)] * w;
+            float live = 0.0f;
+            if (r.liveOut > 0) {
+                live = static_cast<float>(r.liveOut) / kRepeatFade;
+                --r.liveOut;
+            }
+            s[0] = r.buffer[static_cast<std::size_t>(2 * r.pos)] * w + s[0] * live;
+            s[1] = r.buffer[static_cast<std::size_t>(2 * r.pos + 1)] * w + s[1] * live;
             if (++r.pos >= r.length) {
                 r.pos = 0;
                 if (--r.left <= 0) {
@@ -1067,7 +1120,7 @@ void Engine::renderVoices(int from, int to) noexcept
                     duck->listen(duckKeys_[static_cast<std::size_t>(duck->source())].data() + from);
                     break;
                 }
-                case model::EffectType::Tremolo: static_cast<Tremolo*>(e)->setBeatFrames(sequencer_.beatFrames()); break;
+                case model::EffectType::Tremolo: static_cast<Tremolo*>(e)->setBeatFrames(beatFrames()); break;
                 case model::EffectType::Resonator:
                     static_cast<Resonator*>(e)->setTrackNote(sounding[t] && tv.note < model::kNoteCount ? tv.note : -1);
                     break;

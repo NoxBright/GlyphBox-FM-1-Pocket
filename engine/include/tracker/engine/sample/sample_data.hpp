@@ -17,7 +17,10 @@ namespace tracker::engine {
 // File screen auditions WAVs in (decision 0065). No song can name it: instruments read only
 // slots below model::kSampleSlots.
 inline constexpr int kAuditionSlot = 128;
-inline constexpr int kSampleBankSlots = kAuditionSlot + 1;
+// Auditions take turns between two slots: the one before can fade out while the next plays
+// (a sample is dropped, cut dead, only when its slot is filled again).
+inline constexpr int kAuditionSlots = 2;
+inline constexpr int kSampleBankSlots = kAuditionSlot + kAuditionSlots;
 // The largest WAV file read for a sample: 1 GB, about 93 minutes of 16-bit stereo at
 // 48 kHz. Decoding needs about three times the file in memory at once.
 inline constexpr std::uint64_t kMaxWavFileBytes = std::uint64_t{1} << 30;

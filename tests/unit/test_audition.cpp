@@ -149,3 +149,60 @@ TEST_CASE("File screen: START on a WAV auditions it on the instrument's track; o
     CHECK(transport.songs == 1);
     CHECK(transport.auditions == 1);
 }
+
+TEST_CASE("audition: the next WAV goes into the other slot, so the one playing fades out instead of stopping dead")
+{
+    Engine engine(kRate);
+    SampleLibrary library(&engine);
+    const auto toneAt = [](double hz) {
+        std::vector<float> t(4 * 4800);
+        for (std::size_t i = 0; i < t.size(); ++i) {
+            t[i] = 0.5f * static_cast<float>(std::sin(6.283185307179586 * hz * static_cast<double>(i) / kRate));
+        }
+        return makeSample(t, 1, kRate, "tone.wav");
+    };
+    std::vector<float> out(2 * Engine::kSubBlock), heard;
+    Command c{Command::Type::AuditionSample, 0.0f};
+    c.track = 2;
+    REQUIRE(library.assign(kAuditionSlot, toneAt(440.0)));
+    engine.process(out.data(), 0);
+    engine.post(c);
+    for (int b = 0; b < 10; ++b) {
+        engine.process(out.data(), Engine::kSubBlock);
+        heard.insert(heard.end(), out.begin(), out.end());
+    }
+    REQUIRE(library.assign(kAuditionSlot + 1, toneAt(330.0)));
+    engine.post(c);
+    for (int b = 0; b < 10; ++b) {
+        engine.process(out.data(), Engine::kSubBlock);
+        heard.insert(heard.end(), out.begin(), out.end());
+    }
+    float most = 0.0f;
+    for (std::size_t i = 2; i < heard.size(); i += 2) {
+        most = std::max(most, std::fabs(heard[i] - heard[i - 2]));
+    }
+    // A 0.5 sine at 440 Hz moves at most 0.03 a sample (times the instrument's volume): a cut
+    // from the middle of one would jump far more.
+    CHECK(most < 0.1f);
+    CHECK(peakOf(std::vector<float>(heard.end() - 2 * Engine::kSubBlock, heard.end())) > 0.05f); // the second plays
+}
+
+TEST_CASE("File screen: auditions take turns between the two audition slots")
+{
+    TempDir root, lib;
+    std::vector<float> pcm(4800, 0.25f);
+    std::string error;
+    REQUIRE(platform::writeFileAtomic(lib.path / "a.wav", io::encodeWav16(pcm, 1, kRate), error));
+    pcm.resize(9600, 0.25f);
+    REQUIRE(platform::writeFileAtomic(lib.path / "b.wav", io::encodeWav16(pcm, 1, kRate), error));
+    Document doc;
+    SampleLibrary library;
+    app::ProjectSession session{doc, library, root.path, kRate, lib.path};
+    session.newProject();
+    REQUIRE(session.loadAudition(lib.path.string(), "a.wav").ok);
+    REQUIRE(session.loadAudition(lib.path.string(), "b.wav").ok);
+    REQUIRE(library.get(kAuditionSlot) != nullptr);
+    REQUIRE(library.get(kAuditionSlot + 1) != nullptr);
+    CHECK(library.get(kAuditionSlot)->frames == 4800);
+    CHECK(library.get(kAuditionSlot + 1)->frames == 9600);
+}

@@ -56,3 +56,8 @@ the list drew below the current one.
 - **`0B` in a table row** now repeats, as it does from a phrase step (the Table screen already
   showed it as working).
 - The rack CRUSH's fix for silence at 1 bit is recorded in decision 0051.
+- **`0B` edges** crossfade: the first replay fades in over the track's own sound, and a new `0B`
+  arriving mid-replay fades that replay out while the track's sound fades back in. A replay
+  used to start at 1/64 of the level right after the full-level recording: a click.
+- **TREMOLO** (and `0B`'s slice length) take the beat from the song's tempo while stopped, so a
+  preview or audition follows the tempo as set, not the clock's from the last play.

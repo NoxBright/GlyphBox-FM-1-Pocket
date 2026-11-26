@@ -31,7 +31,10 @@ int blockStart(const Song& song, int row, int track) noexcept
 
 } // namespace
 
-Sequencer::Sequencer(int sampleRate) noexcept : sampleRate_(sampleRate), clock_(sampleRate, kDefaultTempo) {}
+Sequencer::Sequencer(int sampleRate) noexcept
+    : sampleRate_(sampleRate > 0 ? usableSampleRate(sampleRate) : 48000), clock_(sampleRate_, kDefaultTempo)
+{
+}
 
 // Clears every track's position, keeping note-on flags so sounding notes are
 // released at frame 0 of the next advance(), before any new note.

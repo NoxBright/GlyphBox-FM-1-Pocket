@@ -13,6 +13,12 @@ namespace tracker::engine {
 
 inline constexpr int kTicksPerBeat = 24; // = MIDI clock 24 PPQN
 
+// The lowest sample rate the engine runs at: a tick is then always many frames long (at
+// 999 BPM, 20), and every buffer sized from the rate is large enough. Lower rates (or 0) are
+// raised to it; no audio device or export offers less.
+inline constexpr int kMinSampleRate = 8000;
+constexpr int usableSampleRate(int rate) noexcept { return rate < kMinSampleRate ? kMinSampleRate : rate; }
+
 class TickClock {
 public:
     TickClock(int sampleRate, int bpm) noexcept { reset(sampleRate, bpm); }
@@ -20,7 +26,7 @@ public:
     // Restart at tick 0, with the next tick due immediately.
     void reset(int sampleRate, int bpm) noexcept
     {
-        sampleRate_ = sampleRate > 0 ? sampleRate : 48000;
+        sampleRate_ = sampleRate > 0 ? usableSampleRate(sampleRate) : 48000;
         setTempo(bpm);
         remainder_ = 0;
         untilTick_ = 0;

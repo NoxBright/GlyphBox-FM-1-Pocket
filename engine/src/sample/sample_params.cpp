@@ -83,7 +83,9 @@ model::Instrument makeSampleInstrument(std::uint8_t slot, std::string_view name)
 {
     model::Instrument inst;
     inst.type = model::InstrumentType::Sample;
-    std::memcpy(inst.name.data(), name.data(), std::min(name.size(), inst.name.size()));
+    if (!name.empty()) { // an empty string_view may hold a null pointer
+        std::memcpy(inst.name.data(), name.data(), std::min(name.size(), inst.name.size()));
+    }
     SampleParams p;
     p.sampleSlot = slot;
     writeSampleParams(inst, p);

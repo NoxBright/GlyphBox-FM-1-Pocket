@@ -855,10 +855,13 @@ ui::StoreResult ProjectSession::loadAudition(const std::string& folder, const st
     if (!d.sample) {
         return {false, screenText("CANNOT PLAY: " + d.error)};
     }
-    library_.collect(); // the last audition's sample, if the engine has let it go
-    if (!library_.assign(engine::kAuditionSlot, d.sample)) {
+    library_.collect(); // the audition before last, if the engine has let it go
+    // The other audition slot: the one playing now fades out instead of being cut.
+    const int slot = engine::kAuditionSlot + auditionTurn_;
+    if (!library_.assign(slot, d.sample)) {
         return {false, "BUSY: TRY AGAIN"};
     }
+    auditionTurn_ = (auditionTurn_ + 1) % engine::kAuditionSlots;
     const std::uint32_t seconds = d.sample->frames / static_cast<std::uint32_t>(std::max(1, d.sample->sampleRate));
     return {true, screenText("PLAYING " + plainName(file) + " " + std::to_string(seconds / 60) + ":" +
                              (seconds % 60 < 10 ? "0" : "") + std::to_string(seconds % 60))};

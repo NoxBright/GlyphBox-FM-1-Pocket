@@ -24,3 +24,9 @@ The owner asked to hear a WAV before importing it: START on a file in the File s
 - The last audition's sample stays in memory until the next one replaces it.
 - Tests: the engine plays the slot until Stop; START on a WAV loads it and auditions it on the right track
   without changing the song; START on a folder plays the song.
+
+## Amendment (2026-11-26)
+
+Auditions take turns between two slots (`kAuditionSlot` and the one after it). The next WAV
+goes into the slot not playing, so the one playing fades out as a new note would, instead of
+being cut dead when its slot is refilled. Each audition's sample is freed two auditions later.

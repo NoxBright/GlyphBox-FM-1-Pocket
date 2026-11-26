@@ -6,6 +6,7 @@
 #include "tracker/engine/model/edit.hpp"
 #include "tracker/engine/rack/effect_info.hpp"
 #include "tracker/engine/rack/effects.hpp"
+#include "tracker/engine/rack/rack_host.hpp"
 #include "tracker/engine/render/offline.hpp"
 #include "tracker/engine/sample/sample_data.hpp"
 #include "tracker/engine/sample/sample_library.hpp"
@@ -523,4 +524,118 @@ TEST_CASE("0B in a table row: the repeat plays, as from a phrase step")
     CHECK(same(0, L));
     CHECK(same(0, 2 * L));
     CHECK_FALSE(same(0, 3 * L));
+}
+
+namespace {
+
+// A song of one long 220 Hz sine on track 1 (a Sample instrument at its own pitch), with the
+// given commands on its first steps.
+std::unique_ptr<Song> sineSong(SampleBank& bank, std::initializer_list<std::pair<int, std::uint8_t>> repeats)
+{
+    auto s = std::make_unique<Song>();
+    auto put = [&](const EditOp& op) { REQUIRE(apply(*s, op)); };
+    put(setTempo(*s, 125)); // a step (1/16) is 5760 frames
+    std::vector<float> sine(static_cast<std::size_t>(kRate) * 3);
+    for (std::size_t i = 0; i < sine.size(); ++i) {
+        sine[i] = 0.5f * std::sin(6.2831853f * 220.0f * static_cast<float>(i) / kRate);
+    }
+    bank[0] = makeSample(sine, 1, kRate, "SINE");
+    for (const EditOp& op : setSampleFile(*s, 0, "SINE")) {
+        put(op);
+    }
+    const Instrument inst = makeSampleInstrument(0, "SINE");
+    for (const EditOp& op : setInstrument(*s, 0, inst)) {
+        put(op);
+    }
+    PhraseStep first;
+    first.note = readSampleParams(inst).rootNote;
+    first.instrument = 0;
+    put(setPhraseStep(*s, 0, 0, first));
+    for (const auto& [step, value] : repeats) {
+        PhraseStep ps = s->phrases[0].steps[static_cast<std::size_t>(step)];
+        ps.cmd = kCmdBeatRepeat;
+        ps.cmdValue = value;
+        put(setPhraseStep(*s, 0, step, ps));
+    }
+    put(setChainStep(*s, 0, 0, ChainStep{0, 0}));
+    put(setSongCell(*s, 0, 0, 0));
+    return s;
+}
+
+} // namespace
+
+TEST_CASE("0B: no clicks where a slice starts replaying, nor where a new 0B cuts a replay short")
+{
+    // 0B 33 on step 0 (recorded on step 0, heard on steps 1 and 2) and again on step 2,
+    // in the middle of a replay. Every edge should be no sharper than the sine itself.
+    SampleBank plainBank{}, bank{};
+    const auto plain = sineSong(plainBank, {});
+    const auto s = sineSong(bank, {{0, 0x33}, {2, 0x33}});
+    const RenderResult a = renderSong(*plain, plainBank, kRate, 6 * 5760);
+    const RenderResult b = renderSong(*s, bank, kRate, 6 * 5760);
+    const float natural = largestStep(a.stereo);
+    REQUIRE(natural > 0.001f);
+    CHECK(largestStep(b.stereo) < natural * 3.0f);
+    CHECK(b.stereo != a.stereo); // the repeats are there
+}
+
+TEST_CASE("TREMOLO while stopped follows the song's tempo, not the last play's")
+{
+    // TEMPO 60: a 1/4 tremolo on a held preview note is one cycle a second (48000 frames).
+    // The clock, never played, still runs at its default 128 BPM: half a cycle every 11250.
+    auto engine = std::make_unique<Engine>(kRate);
+    SampleLibrary library(engine.get());
+    Document doc(engine.get());
+    auto song = std::make_unique<Song>();
+    auto put = [&](const EditOp& op) { REQUIRE(apply(*song, op)); };
+    put(setTempo(*song, 60));
+    Instrument pulse = makeChipInstrument(InstrumentType::Pulse, "PULSE");
+    writeEnvelope(pulse, EnvelopeParams{0, 0, 0xFF, 0});
+    for (const EditOp& op : setInstrument(*song, 0, pulse)) {
+        put(op);
+    }
+    put(setRackEffect(*song, 0, 1, EffectType::Tremolo));
+    put(setRackParam(*song, 0, 1, 1, stepByte(3, 12))); // 1/4
+    put(setRackParam(*song, 0, 1, 2, 0xFF));            // DEPTH 100
+    doc.replaceSong(*song);
+    std::vector<float> buf(2 * 480);
+    do {
+        doc.flush();
+        engine->process(buf.data(), 64);
+    } while (doc.pending() > 0);
+    RackHost racks(engine.get());
+    racks.sync(doc.song());
+    engine->process(buf.data(), 64);
+
+    Command preview{Command::Type::PreviewNote, 48.0f, 0, 0x00};
+    engine->post(preview);
+    std::vector<float> peaks;
+    for (int b = 0; b < 60; ++b) { // 28800 frames, a peak per 480
+        engine->process(buf.data(), 480);
+        float p = 0.0f;
+        for (float v : buf) {
+            p = std::max(p, std::fabs(v));
+        }
+        peaks.push_back(p);
+    }
+    const float top = *std::max_element(peaks.begin(), peaks.end());
+    REQUIRE(top > 0.05f);
+    CHECK(peaks[11250 / 480] > 0.3f * top); // 60 BPM: still well up a quarter of a second in
+    CHECK(peaks[24000 / 480] < 0.1f * top); // half a second: the bottom of the cycle
+}
+
+TEST_CASE("a sample rate far too low is raised, so nothing hangs or overruns")
+{
+    // 999 BPM at 100 Hz would be ticks shorter than a frame; 0B's slice would be shorter than
+    // its fades. The engine runs at its lowest rate instead.
+    SampleBank bank{};
+    auto s = sineSong(bank, {{0, 0x00}});
+    REQUIRE(apply(*s, setTempo(*s, 999)));
+    const RenderResult r = renderSong(*s, bank, 100, 2000);
+    CHECK(r.stereo.size() == 2 * 2000);
+    CHECK(usableSampleRate(100) == kMinSampleRate);
+    CHECK(usableSampleRate(48000) == 48000);
+    // Names from an empty view: nothing copied from a null pointer.
+    CHECK(makeSampleInstrument(0, std::string_view{}).name[0] == '\0');
+    CHECK_FALSE(setInstrumentName(*s, 0, std::string_view{}).empty());
 }

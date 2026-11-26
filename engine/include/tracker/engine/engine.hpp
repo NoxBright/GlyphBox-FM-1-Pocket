@@ -319,7 +319,8 @@ private:
     std::atomic<float> limiterReduction_{0.0f};
 
     // Audio-thread state.
-    std::array<const SampleData*, kSampleBankSlots> samples_{}; // the song's slots, then the audition slot
+    std::array<const SampleData*, kSampleBankSlots> samples_{}; // the song's slots, then the audition slots
+    int auditionSlot_ = kAuditionSlot;                           // the one filled last
     std::array<const DrawnWaveTables*, model::kWaveCount> waves_{};
     // Racks as they play: the song's racks, changed by FX columns, reset on play.
     std::array<model::Rack, model::kTrackCount> live_{};
@@ -459,12 +460,20 @@ private:
         int pos = 0;
         int left = 0;       // replays still to come
         int fadeIn = kRepeatFade; // frames into the track's own sound coming back (kRepeatFade: done)
-        bool busy() const noexcept { return phase != Phase::Idle || startAt >= 0 || fadeIn < kRepeatFade; }
+        int liveOut = 0;    // frames the track's own sound still sounds under the first replay
+        int oldPos = 0;     // a replay cut short by a new 0B: where it was...
+        int oldLength = 0;
+        int oldOut = 0;     // ...and the frames it still fades out over
+        bool busy() const noexcept
+        {
+            return phase != Phase::Idle || startAt >= 0 || fadeIn < kRepeatFade || liveOut > 0 || oldOut > 0;
+        }
     };
     static constexpr int kRepeatFade = 64; // frames each edge of a slice fades over: no clicks
     std::array<BeatRepeat, model::kTrackCount> repeats_{};
     void startRepeat(int track, int frame, std::uint8_t value) noexcept;
     void endRepeats() noexcept; // Stop, from the transport or MIDI clock
+    double beatFrames() const noexcept; // a beat in frames, playing or not
     void applyRepeat(int track, float* stereo, int frames) noexcept;
     std::array<float, kSubBlock * 2> mix_{};
     std::atomic<std::uint64_t> eventsTotal_{0};

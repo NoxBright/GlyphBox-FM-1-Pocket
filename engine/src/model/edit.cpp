@@ -48,7 +48,9 @@ EditOp none() noexcept { return EditOp{}; } // length 0: invalid, apply() reject
 std::vector<EditOp> setText(const Song& s, std::uint32_t offset, std::size_t capacity, std::string_view text)
 {
     std::vector<std::uint8_t> bytes(capacity, 0);
-    std::memcpy(bytes.data(), text.data(), std::min(capacity, text.size()));
+    if (!text.empty()) { // an empty string_view may hold a null pointer: no memcpy from it
+        std::memcpy(bytes.data(), text.data(), std::min(capacity, text.size()));
+    }
     return makeEdits(s, offset, bytes);
 }
 

@@ -163,6 +163,7 @@ private:
     // The name each library slot holds; cleared wherever cache_ changes, so a name that now
     // means other audio (another project's kick.wav, a re-imported bounce) is assigned again.
     std::array<std::string, engine::model::kSampleSlots> synced_{};
+    int auditionTurn_ = 0; // which audition slot the next WAV goes into
     struct SavedName {
         std::filesystem::file_time_type time;
         std::uintmax_t size = 0;
