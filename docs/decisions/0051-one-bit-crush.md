@@ -26,3 +26,11 @@ level.
   and loud ones are 6 dB quieter with no gaps. No song shipped with the app uses 1 bit.
 - MIX still blends dry and crushed sound, so a lower MIX softens the change.
 - The chip instruments' own CRUSH parameter is a different thing and is unchanged.
+
+## Amendment (2026-11-26)
+
+Silence stays silent. The sign of exact silence was taken as positive, so a rack CRUSH at 1 bit
+put out a constant +0.5 whenever its track was quiet, and racks run on quiet tracks and while
+stopped: a DC offset in the mix, the sends, the limiter and every export. Below -100 dB the rack
+CRUSH now gives 0. The instruments' CRUSH F (decision 0053) is unchanged: it works inside a
+sounding voice, before its envelope and gain, so a silent voice already gives 0.

@@ -94,6 +94,32 @@ TEST_CASE("gate: a wire at its defaults; ATTACK lifts a sound's start; THRESHOLD
     CHECK(std::fabs(quiet[2 * 9599]) < 1e-4f);
 }
 
+TEST_CASE("gate: on a hit that decays, ATTACK shapes only its start and SUSTAIN the body after it")
+{
+    // A drum-like hit at frame 4800: 0.5, gone within a few tens of ms (a 10 ms time constant).
+    std::vector<float> hit(2 * 48000, 0.0f);
+    for (int i = 4800; i < 48000; ++i) {
+        const float v = 0.5f * std::exp(-static_cast<float>(i - 4800) / 480.0f);
+        hit[static_cast<std::size_t>(2 * i)] = hit[static_cast<std::size_t>(2 * i + 1)] = v;
+    }
+    const auto gain = [&](const std::vector<float>& y, int frame) {
+        return y[static_cast<std::size_t>(2 * frame)] / hit[static_cast<std::size_t>(2 * frame)];
+    };
+    // SUSTAIN -12 dB: the onset as it was, the tail 60 ms on down by about 12 dB.
+    auto body = made<Gate>(EffectType::Gate, {{2, 0x00}});
+    std::vector<float> a = hit;
+    body->process(a.data(), 48000);
+    CHECK(gain(a, 4800 + 24) > 0.7f);                   // 0.5 ms into the hit
+    CHECK(gain(a, 4800 + 2880) < 0.3f);                 // 60 ms on: the sustain's -12 dB (0.25)
+    CHECK(gain(a, 4800 + 2880) > 0.2f);
+    // ATTACK +12 dB: the onset lifted, the tail 60 ms on about as it was.
+    auto punch = made<Gate>(EffectType::Gate, {{1, 0xFF}});
+    std::vector<float> b = hit;
+    punch->process(b.data(), 48000);
+    CHECK(gain(b, 4800 + 24) > 2.5f);
+    CHECK(gain(b, 4800 + 2880) == doctest::Approx(1.0f).epsilon(0.1));
+}
+
 TEST_CASE("resonator: an impulse rings at NOTE, or at the track's note with FOLLOW; MIX 0 is the dry sound")
 {
     // The ring's period: the lag (20-400 frames) where the left channel best matches itself.

@@ -714,3 +714,33 @@ TEST_CASE("screenshots: the first free name in the folder, and never over an old
     }
     CHECK(app::nextScreenshotPath(dir.path).empty()); // all taken: none, rather than 999 again
 }
+
+TEST_CASE("projects whose samples share a name each play their own; a re-import replaces the audio")
+{
+    SessionRig r;
+    TempDir src;
+    const auto wav = [&](const char* sub, int frames) {
+        fs::create_directories(src.path / sub);
+        const std::vector<float> pcm(static_cast<std::size_t>(frames), 0.25f);
+        std::string error;
+        REQUIRE(platform::writeFileAtomic(src.path / sub / "kick.wav", engine::io::encodeWav16(pcm, 1, 48000), error));
+        return (src.path / sub).string();
+    };
+    REQUIRE(r.session.importSample(wav("a", 100), "kick.wav", 0x10).ok);
+    REQUIRE(r.session.save(1).ok);
+    r.session.newProject();
+    REQUIRE(r.session.importSample(wav("b", 200), "kick.wav", 0x10).ok);
+    REQUIRE(r.session.save(2).ok);
+
+    REQUIRE(r.session.load(1).ok);
+    REQUIRE(r.library.get(0x10) != nullptr);
+    CHECK(r.library.get(0x10)->frames == 100);
+    REQUIRE(r.session.load(2).ok); // the same name in the same slot: still the other file
+    REQUIRE(r.library.get(0x10) != nullptr);
+    CHECK(r.library.get(0x10)->frames == 200);
+
+    // The file edited and imported again under its name: the slot plays the new audio.
+    REQUIRE(r.session.importSample(wav("b", 300), "kick.wav", 0x10).ok);
+    REQUIRE(r.library.get(0x10) != nullptr);
+    CHECK(r.library.get(0x10)->frames == 300);
+}

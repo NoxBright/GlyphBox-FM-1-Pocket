@@ -460,6 +460,7 @@ ui::StoreResult ProjectSession::load(int slot)
     warnings_ = std::move(r.warnings);
     // A loaded project starts a fresh sample cache from its own samples/ folder.
     cache_.clear();
+    synced_.fill({}); // the same names may mean other audio now
     loadSamples(*r.song, {}, folder(slot) / "samples");
     doc_.replaceSong(*r.song);
     slot_ = slot;
@@ -529,6 +530,7 @@ ui::StoreResult ProjectSession::loadDemo(int index)
     // Like a new project: no slot, nothing unsaved; SAVE puts it in a slot of the user's.
     warnings_ = std::move(r.warnings);
     cache_.clear();
+    synced_.fill({}); // the same names may mean other audio now
     doc_.replaceSong(*r.song);
     slot_ = -1;
     sync();
@@ -545,6 +547,7 @@ ui::StoreResult ProjectSession::newProject()
         engine::model::apply(*song, op);
     }
     cache_.clear();
+    synced_.fill({}); // the same names may mean other audio now
     doc_.replaceSong(*song);
     slot_ = -1;
     sync();
@@ -708,6 +711,7 @@ ui::StoreResult ProjectSession::recover()
     }
     warnings_ = std::move(r.warnings);
     cache_.clear();
+    synced_.fill({}); // the same names may mean other audio now
     loadSamples(*r.song, info.sources, validSlot(info.slot) ? folder(info.slot) / "samples" : fs::path());
     doc_.replaceSong(*r.song);
     slot_ = validSlot(info.slot) ? info.slot : -1;
@@ -753,6 +757,11 @@ bool ProjectSession::decodeInto(const std::string& name, const fs::path& file, s
         return false;
     }
     cache_[name] = Cached{d.sample, file};
+    for (std::string& held : synced_) { // a slot already holding this name gets the new audio
+        if (held == name) {
+            held.clear();
+        }
+    }
     return true;
 }
 

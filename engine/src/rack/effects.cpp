@@ -160,8 +160,10 @@ void BitCrush::process(float* stereo, int frames) noexcept
             }
             // 1 bit is two levels, the sign (decision 0051): rounding would give -1, 0 and +1
             // and silence everything under half scale. Deeper settings round as before.
+            // Silence (under -100 dB) stays silence: the sign of nothing would be a constant
+            // +0.5, a DC offset in the mix, the sends and exports while the track is quiet.
             const float h = held_[static_cast<std::size_t>(c)];
-            const float wet = bits_ == 1 ? (h >= 0.0f ? 0.5f : -0.5f) : std::round(h * half) / half;
+            const float wet = bits_ == 1 ? (std::fabs(h) < 1e-5f ? 0.0f : h > 0.0f ? 0.5f : -0.5f) : std::round(h * half) / half;
             stereo[2 * i + c] = dry * (1.0f - mix) + wet * mix; // exact at 0 % and 100 %
         }
     }
@@ -444,8 +446,11 @@ void Gate::reset(int rate, const std::uint8_t* params) noexcept
     const auto coef = [&](float ms) { return std::exp(-1.0f / std::max(1.0f, ms * 0.001f * static_cast<float>(rate_))); };
     fastCoefUp_ = coef(0.3f);  // the fast follower catches a sound's start...
     slowCoefUp_ = coef(15.0f); // ...the slow one lags it: the gap between them is the transient
-    fastCoefDown_ = coef(60.0f);
-    slowCoefDown_ = coef(60.0f);
+    // The fast follower also falls faster: as a sound decays it drops below the slow one,
+    // and the gap is 0 (SUSTAIN) for the body. With one fall time for both, their ratio
+    // stayed where the onset left it, and ATTACK shaped the whole decay.
+    fastCoefDown_ = coef(25.0f);
+    slowCoefDown_ = coef(250.0f);
     openCoef_ = coef(0.5f);
     fast_ = slow_ = 0.0f;
     gate_ = 1.0f;

@@ -136,15 +136,24 @@ TEST_CASE("filter: a full-range cutoff sweep has no zipper (M3 exit criterion, m
     CHECK(smooth < 0.05f); // a 0.5-amplitude 440 Hz sine alone has a second difference of 0.0042
 }
 
-TEST_CASE("bit crush: 1 bit leaves two levels, the sign, however quiet; a low rate holds samples")
+TEST_CASE("bit crush: 1 bit leaves two levels, the sign, however quiet; silence stays silent; a low rate holds samples")
 {
     const auto x = sine(220.0, 4800, 0.9f);
     auto c = make(EffectType::BitCrush, {{0, 0x00}});
     const auto y = run(*c, x);
     for (std::size_t i = 0; i < y.size(); ++i) {
-        CHECK((y[i] == -0.5f || y[i] == 0.5f)); // decision 0051: never 0
-        CHECK((y[i] >= 0.0f) == (x[i] >= 0.0f));
+        if (std::fabs(x[i]) < 1e-5f) {
+            CHECK(y[i] == 0.0f); // the sine's own zero crossings
+            continue;
+        }
+        CHECK((y[i] == -0.5f || y[i] == 0.5f)); // decision 0051: two levels while there is sound
+        CHECK((y[i] > 0.0f) == (x[i] > 0.0f));
     }
+    // Silence in, silence out: no +0.5 DC on a quiet track.
+    auto s = make(EffectType::BitCrush, {{0, 0x00}});
+    const auto quietTrack = run(*s, std::vector<float>(2 * 4800, 0.0f));
+    CHECK(*std::max_element(quietTrack.begin(), quietTrack.end()) == 0.0f);
+    CHECK(*std::min_element(quietTrack.begin(), quietTrack.end()) == 0.0f);
     // A quiet signal (-14 dB, under half scale) still comes through as the same square wave.
     auto q = make(EffectType::BitCrush, {{0, 0x00}});
     const auto quiet = run(*q, sine(220.0, 4800, 0.2f));
