@@ -815,6 +815,9 @@ void Engine::idle() noexcept
     Command c;
     while (commands_.tryPop(c)) {
     }
+    ClockInEvent e;
+    while (clockIn_.tryPop(e)) {
+    }
 }
 
 void Engine::process(float* out, int frames) noexcept

@@ -529,6 +529,7 @@ int main(int argc, char** argv)
     std::unique_ptr<platform::AudioDevice> audio;
     auto openAudio = [&](const platform::AudioConfig& config, std::string& why) {
         audio.reset(); // the old device stops before the new one starts
+        audioUser.clock.clear(); // and its clock with it: MIDI clock in waits for the new one
         audio = platform::AudioDevice::create(config, &renderAudio, &audioUser, why);
         if (audio) {
             const auto s = audio->stats();
@@ -773,7 +774,7 @@ int main(int argc, char** argv)
         // Screenshots (decision 0058): SELECT+B+A, a gamepad's Share button or F12 capture the
         // frame just shown, before the SAVE / COPY menu is drawn over it.
         const bool shotAsked = shell.takeShotRequest() || events.screenshotRequested || sharePressed;
-        if (shotAsked && !shell.shotMenuOpen() && opts.screen != StartScreen::Layout) {
+        if (shotAsked && !shell.shotMenuOpen() && !shell.capturingKeys() && opts.screen != StartScreen::Layout) {
             shot = fb;
             shell.openShotMenu();
         }

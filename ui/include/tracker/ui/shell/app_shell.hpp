@@ -67,6 +67,9 @@ public:
     }
     void openShotMenu() noexcept;
     bool shotMenuOpen() const noexcept { return shotMenu_; }
+    // The Settings screen is taking key presses as new bindings (KEYS): a screenshot key or
+    // button is then just another key, not a screenshot.
+    bool capturingKeys() const { return active().capturingKeys(); }
     int shotCursor() const noexcept { return shotCursor_; }
     ShotChoice takeShotChoice() noexcept
     {

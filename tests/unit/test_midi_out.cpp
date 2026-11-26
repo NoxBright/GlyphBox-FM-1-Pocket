@@ -393,3 +393,19 @@ TEST_CASE("the MIDI out queue keeps taking events when some always wait to be se
     order.pop();
     CHECK(order.front().frame == 10);
 }
+
+TEST_CASE("audio clock: clear() forgets the stopped device until the next one publishes")
+{
+    app::AudioClock clock;
+    std::uint64_t frame = 0;
+    std::uint64_t ns = 0;
+    CHECK_FALSE(clock.read(frame, ns));
+    clock.publish(4800, 1'000'000);
+    REQUIRE(clock.read(frame, ns));
+    CHECK(frame == 4800);
+    clock.clear();
+    CHECK_FALSE(clock.read(frame, ns)); // a failed reopen: nothing is timed against the old device
+    clock.publish(0, 2'000'000);
+    REQUIRE(clock.read(frame, ns));
+    CHECK(ns == 2'000'000);
+}

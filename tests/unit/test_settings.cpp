@@ -587,3 +587,40 @@ TEST_CASE("settings file: a UTF-8 byte order mark (Notepad) does not hide the fi
     CHECK(s.bufferFrames == 512);
     CHECK(s.scale == 3);
 }
+
+TEST_CASE("settings screen: keys that work the screenshot menu during KEYS are not bound")
+{
+    engine::Document doc;
+    FakeHost host;
+    NoTransport transport;
+    Telemetry telemetry;
+    ScreenContext ctx{doc, transport, telemetry, nullptr, nullptr, &host};
+    AppShell shell;
+    shell.setScreen(AppShell::Settings);
+    auto frame = [&](std::vector<std::string> keys, ActionType t, Direction d = Direction::Up) {
+        host.keyPresses = std::move(keys);
+        ActionList l;
+        l.push({t, d});
+        shell.update(l, 0, ctx);
+    };
+    SettingsScreen& s = shell.settingsScreen();
+    for (int i = 0; i < SettingsScreen::FieldCount && s.field() != SettingsScreen::Keys; ++i) {
+        frame({}, ActionType::Move, Direction::Down);
+    }
+    frame({}, ActionType::Confirm);
+    REQUIRE(s.capturing() == 0);
+    CHECK(shell.capturingKeys());
+    // Say the menu was open anyway: Return closes it, and is not taken as the key for Up.
+    shell.openShotMenu();
+    frame({"Return"}, ActionType::Confirm);
+    CHECK_FALSE(shell.shotMenuOpen());
+    {
+        // The next frame: the input still holds whatever was pressed last until it is read.
+        ActionList l;
+        l.push({ActionType::Move, Direction::Down});
+        shell.update(l, 0, ctx);
+    }
+    CHECK(s.capturing() == 0); // still asking for Up
+    frame({"W"}, ActionType::Move, Direction::Down);
+    CHECK(s.capturing() == 1); // W for Up, from the keys pressed after the menu
+}

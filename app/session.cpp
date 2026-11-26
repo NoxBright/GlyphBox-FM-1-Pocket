@@ -676,7 +676,9 @@ void ProjectSession::scanRecovery()
     std::error_code ec;
     std::vector<fs::path> runs;
     for (fs::directory_iterator it(root_ / "autosave", ec), end; !ec && it != end; it.increment(ec)) {
-        if (it->is_directory(ec) && it->path() != autosaveDir_ && fs::is_regular_file(it->path() / "project.trk", ec)) {
+        // The iterator's own error ends the walk; an entry that cannot be checked is skipped.
+        std::error_code entry;
+        if (it->is_directory(entry) && it->path() != autosaveDir_ && fs::is_regular_file(it->path() / "project.trk", entry)) {
             runs.push_back(it->path());
         }
     }

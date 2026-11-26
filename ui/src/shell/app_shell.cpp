@@ -290,6 +290,9 @@ void AppShell::update(const ActionList& actions, PadBits held, ScreenContext& ct
     held_ = held;
     ctx.held = held;
     if (updateShotMenu(actions)) {
+        if (ctx.settings != nullptr && active().capturingKeys()) {
+            ctx.settings->takeKeyPress(); // the keys that work the menu are not new bindings
+        }
         return;
     }
     // Rebinding keys: the keys pressed are captured, not acted on. That includes the
