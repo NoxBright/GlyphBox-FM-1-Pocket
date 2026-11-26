@@ -251,12 +251,23 @@ bool Window::copyImageToClipboard(std::vector<std::uint8_t> png, std::vector<std
     impl_->clipboardBmp = std::move(bmp);
     const char* mimes[2];
     std::size_t count = 0;
+#ifdef _WIN32
+    // SDL's Windows clipboard puts only the first image type there: the DIB every Windows
+    // program pastes. (PNG is there for the other systems.)
+    if (!impl_->clipboardBmp.empty()) {
+        mimes[count++] = "image/bmp";
+    }
     if (!impl_->clipboardPng.empty()) {
-        mimes[count++] = "image/png"; // first: the format most programs outside Windows prefer
+        mimes[count++] = "image/png";
+    }
+#else
+    if (!impl_->clipboardPng.empty()) {
+        mimes[count++] = "image/png"; // first: the format most programs on macOS and Linux prefer
     }
     if (!impl_->clipboardBmp.empty()) {
         mimes[count++] = "image/bmp";
     }
+#endif
     auto provide = [](void* userdata, const char* mime, size_t* size) -> const void* {
         const auto* impl = static_cast<const Impl*>(userdata);
         const std::vector<std::uint8_t>& data =

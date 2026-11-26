@@ -468,7 +468,7 @@ ui::StoreResult ProjectSession::load(int slot)
     warnings_ = std::move(r.warnings);
     // A loaded project starts a fresh sample cache from its own samples/ folder.
     cache_.clear();
-    synced_.fill({}); // the same names may mean other audio now
+    synced_.fill(std::nullopt); // the same names may mean other audio now; an empty slot is emptied
     loadSamples(*r.song, {}, folder(slot) / "samples");
     doc_.replaceSong(*r.song);
     slot_ = slot;
@@ -538,7 +538,7 @@ ui::StoreResult ProjectSession::loadDemo(int index)
     // Like a new project: no slot, nothing unsaved; SAVE puts it in a slot of the user's.
     warnings_ = std::move(r.warnings);
     cache_.clear();
-    synced_.fill({}); // the same names may mean other audio now
+    synced_.fill(std::nullopt); // the same names may mean other audio now; an empty slot is emptied
     doc_.replaceSong(*r.song);
     slot_ = -1;
     sync();
@@ -555,7 +555,7 @@ ui::StoreResult ProjectSession::newProject()
         engine::model::apply(*song, op);
     }
     cache_.clear();
-    synced_.fill({}); // the same names may mean other audio now
+    synced_.fill(std::nullopt); // the same names may mean other audio now; an empty slot is emptied
     doc_.replaceSong(*song);
     slot_ = -1;
     sync();
@@ -721,7 +721,7 @@ ui::StoreResult ProjectSession::recover()
     }
     warnings_ = std::move(r.warnings);
     cache_.clear();
-    synced_.fill({}); // the same names may mean other audio now
+    synced_.fill(std::nullopt); // the same names may mean other audio now; an empty slot is emptied
     loadSamples(*r.song, info.sources, validSlot(info.slot) ? folder(info.slot) / "samples" : fs::path());
     doc_.replaceSong(*r.song);
     slot_ = validSlot(info.slot) ? info.slot : -1;
@@ -767,9 +767,9 @@ bool ProjectSession::decodeInto(const std::string& name, const fs::path& file, s
         return false;
     }
     cache_[name] = Cached{d.sample, file};
-    for (std::string& held : synced_) { // a slot already holding this name gets the new audio
+    for (std::optional<std::string>& held : synced_) { // a slot already holding this name gets the new audio
         if (held == name) {
-            held.clear();
+            held.reset();
         }
     }
     return true;
@@ -807,9 +807,9 @@ void ProjectSession::sync()
     const auto& slots = doc_.song().samples;
     for (int i = 0; i < engine::model::kSampleSlots; ++i) {
         const std::string want(slotName(slots[static_cast<std::size_t>(i)]));
-        std::string& have = synced_[static_cast<std::size_t>(i)];
-        if (want == have) {
-            continue;
+        std::optional<std::string>& have = synced_[static_cast<std::size_t>(i)];
+        if (have == want) {
+            continue; // nullopt never equals a name, not even "": an emptied slot is assigned too
         }
         if (!library_.assign(i, resolve(want))) {
             library_.collect(); // too many swaps in flight: this slot catches up next frame

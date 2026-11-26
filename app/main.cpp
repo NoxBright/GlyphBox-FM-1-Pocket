@@ -644,6 +644,7 @@ int main(int argc, char** argv)
         if (!audio) {
             engine->idle(); // no device to run it: keep its queues drained
         }
+        bool capturedKeys = false; // KEYS was taking key presses as this frame began
 
         PadBits held = 0;
         bool sharePressed = false;
@@ -723,6 +724,7 @@ int main(int argc, char** argv)
         if (opts.screen == StartScreen::Layout) {
             ui::drawLayoutTestScreen(fb);
         } else {
+            capturedKeys = shell.capturingKeys(); // before the input: the press that ends KEYS is KEYS's
             shell.update(grammar.update(held), held, ctx);
             // The screenshot menu's choice (decision 0058), for the panel to show this frame.
             switch (shell.takeShotChoice()) {
@@ -774,7 +776,7 @@ int main(int argc, char** argv)
         // Screenshots (decision 0058): SELECT+B+A, a gamepad's Share button or F12 capture the
         // frame just shown, before the SAVE / COPY menu is drawn over it.
         const bool shotAsked = shell.takeShotRequest() || events.screenshotRequested || sharePressed;
-        if (shotAsked && !shell.shotMenuOpen() && !shell.capturingKeys() && opts.screen != StartScreen::Layout) {
+        if (shotAsked && !shell.shotMenuOpen() && !capturedKeys && !shell.capturingKeys() && opts.screen != StartScreen::Layout) {
             shot = fb;
             shell.openShotMenu();
         }

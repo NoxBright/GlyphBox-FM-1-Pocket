@@ -810,3 +810,22 @@ TEST_CASE("review fixes: a long UTF-8 sample name is cut between characters; the
     r.session.setExportRoot(fs::path(platform::pathText(r.dir.path) + "/Mixes/"));
     CHECK(r.session.exportFolder() == "MIXES/NEW");
 }
+
+TEST_CASE("a slot empty in the project loaded next is emptied, not left with the last project's sample")
+{
+    SessionRig r;
+    TempDir src;
+    fs::create_directories(src.path / "a");
+    const std::vector<float> pcm(100, 0.25f);
+    std::string error;
+    REQUIRE(platform::writeFileAtomic(src.path / "a" / "kick.wav", engine::io::encodeWav16(pcm, 1, 48000), error));
+    REQUIRE(r.session.importSample(platform::pathText(src.path / "a"), "kick.wav", 0x10).ok);
+    REQUIRE(r.session.save(1).ok);
+    r.session.newProject();
+    REQUIRE(r.session.save(2).ok); // slot 10 empty here
+
+    REQUIRE(r.session.load(1).ok);
+    REQUIRE(r.library.get(0x10) != nullptr);
+    REQUIRE(r.session.load(2).ok);
+    CHECK(r.library.get(0x10) == nullptr);
+}

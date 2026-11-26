@@ -138,8 +138,8 @@ void Engine::resetForPlay() noexcept
     for (BeatRepeat& r : repeats_) {
         r.phase = BeatRepeat::Phase::Idle;
         r.startAt = -1;
-        r.fadeIn = kRepeatFade;
-        r.liveOut = r.oldOut = 0;
+        r.liveGain = 1.0f;
+        r.oldOut = 0;
     }
     returnA_ = Glide{};
     returnB_ = Glide{};
@@ -986,12 +986,14 @@ double Engine::beatFrames() const noexcept
 void Engine::endRepeats() noexcept
 {
     for (BeatRepeat& r : repeats_) {
-        const bool replaying = r.phase == BeatRepeat::Phase::Replay;
-        r.phase = BeatRepeat::Phase::Idle;
+        if (r.phase == BeatRepeat::Phase::Replay) {
+            r.oldPos = r.pos; // the slice playing fades out instead of stopping dead
+            r.oldLength = r.length;
+            r.oldOut = kRepeatFade;
+        }
+        r.phase = BeatRepeat::Phase::Idle; // the track's own (releasing) sound ramps back in
         r.startAt = -1;
         r.left = 0;
-        r.liveOut = r.oldOut = 0;
-        r.fadeIn = replaying ? 0 : kRepeatFade;
     }
 }
 
@@ -1009,11 +1011,15 @@ void Engine::startRepeat(int track, int frame, std::uint8_t value) noexcept
 void Engine::applyRepeat(int track, float* stereo, int frames) noexcept
 {
     BeatRepeat& r = repeats_[static_cast<std::size_t>(track)];
+    constexpr float kStep = 1.0f / kRepeatFade;
+    const auto edge = [](int at, int length) { // a slice's window: its first and last frames fade
+        return std::min({1.0f, static_cast<float>(at + 1) / kRepeatFade, static_cast<float>(length - at) / kRepeatFade});
+    };
     for (int f = 0; f < frames; ++f) {
         if (f == r.startAt) {
             if (r.phase == BeatRepeat::Phase::Replay) {
-                // A new 0B mid-replay: the old replay fades out over the new recording. It
-                // reads ahead of where the recording writes, so it still hears its own slice.
+                // A new 0B mid-replay: that replay fades out over the new recording. It reads
+                // ahead of where the recording writes, so it still hears its own slice.
                 r.oldPos = r.pos;
                 r.oldLength = r.length;
                 r.oldOut = kRepeatFade;
@@ -1023,72 +1029,49 @@ void Engine::applyRepeat(int track, float* stereo, int frames) noexcept
             r.left = r.nextTimes - 1;
             r.pos = 0;
             r.startAt = -1;
-            r.liveOut = 0;
-            if (r.oldOut > 0) {
-                r.fadeIn = 0; // the track's own sound fades in under the cut replay fading out
-            } // else a fade-in under way carries on, and none is needed from the track's sound
         }
         float* s = stereo + 2 * f;
+        const float live[2] = {s[0], s[1]};
+        // The track's own sound, toward whole (idle, recording) or nothing (replaying).
+        r.liveGain = r.phase == BeatRepeat::Phase::Replay ? std::max(0.0f, r.liveGain - kStep) : std::min(1.0f, r.liveGain + kStep);
+        float out[2] = {live[0] * r.liveGain, live[1] * r.liveGain};
         switch (r.phase) {
-        case BeatRepeat::Phase::Idle:
-            if (r.fadeIn < kRepeatFade) { // the track's own sound comes back without a click
-                const float w = static_cast<float>(r.fadeIn) / kRepeatFade;
-                s[0] *= w;
-                s[1] *= w;
-                ++r.fadeIn;
-            }
-            break;
-        case BeatRepeat::Phase::Record: {
-            // What is recorded is the track's own sound, whole; what is heard fades it in if a
-            // replay was just cut, under that replay fading out.
-            r.buffer[static_cast<std::size_t>(2 * r.pos)] = s[0];
-            r.buffer[static_cast<std::size_t>(2 * r.pos + 1)] = s[1];
-            if (r.fadeIn < kRepeatFade) {
-                const float w = static_cast<float>(r.fadeIn) / kRepeatFade;
-                s[0] *= w;
-                s[1] *= w;
-                ++r.fadeIn;
-            }
-            if (r.oldOut > 0) {
-                const int at = r.oldPos + (kRepeatFade - r.oldOut);
-                if (at > r.pos && at < r.oldLength) {
-                    // Its own edge fades (as in Replay), times the fade out.
-                    const float w = static_cast<float>(r.oldOut) / kRepeatFade *
-                                    std::min({1.0f, static_cast<float>(at + 1) / kRepeatFade,
-                                              static_cast<float>(r.oldLength - at) / kRepeatFade});
-                    s[0] += r.buffer[static_cast<std::size_t>(2 * at)] * w;
-                    s[1] += r.buffer[static_cast<std::size_t>(2 * at + 1)] * w;
-                }
-                --r.oldOut;
-            }
+        case BeatRepeat::Phase::Idle: break;
+        case BeatRepeat::Phase::Record:
+            // What is recorded is the track's own sound, whole, whatever is heard meanwhile.
+            r.buffer[static_cast<std::size_t>(2 * r.pos)] = live[0];
+            r.buffer[static_cast<std::size_t>(2 * r.pos + 1)] = live[1];
             if (++r.pos >= r.length) {
                 r.phase = BeatRepeat::Phase::Replay;
                 r.pos = 0;
-                r.liveOut = kRepeatFade; // the first replay fades in over the track's own sound
             }
             break;
-        }
         case BeatRepeat::Phase::Replay: {
             // The slice again, in place of the track's sound, its edges faded.
-            const float w = std::min({1.0f, static_cast<float>(r.pos + 1) / kRepeatFade,
-                                      static_cast<float>(r.length - r.pos) / kRepeatFade});
-            float live = 0.0f;
-            if (r.liveOut > 0) {
-                live = static_cast<float>(r.liveOut) / kRepeatFade;
-                --r.liveOut;
-            }
-            s[0] = r.buffer[static_cast<std::size_t>(2 * r.pos)] * w + s[0] * live;
-            s[1] = r.buffer[static_cast<std::size_t>(2 * r.pos + 1)] * w + s[1] * live;
+            const float w = edge(r.pos, r.length);
+            out[0] += r.buffer[static_cast<std::size_t>(2 * r.pos)] * w;
+            out[1] += r.buffer[static_cast<std::size_t>(2 * r.pos + 1)] * w;
             if (++r.pos >= r.length) {
                 r.pos = 0;
                 if (--r.left <= 0) {
-                    r.phase = BeatRepeat::Phase::Idle;
-                    r.fadeIn = 0;
+                    r.phase = BeatRepeat::Phase::Idle; // the slice's own end faded it out
                 }
             }
             break;
         }
         }
+        if (r.oldOut > 0) { // a replay cut short, fading out
+            const int at = r.oldPos + (kRepeatFade - r.oldOut);
+            const bool overwritten = r.phase == BeatRepeat::Phase::Record && at < r.pos;
+            if (at < r.oldLength && !overwritten) {
+                const float w = static_cast<float>(r.oldOut) / kRepeatFade * edge(at, r.oldLength);
+                out[0] += r.buffer[static_cast<std::size_t>(2 * at)] * w;
+                out[1] += r.buffer[static_cast<std::size_t>(2 * at + 1)] * w;
+            }
+            --r.oldOut;
+        }
+        s[0] = out[0];
+        s[1] = out[1];
     }
     if (r.startAt >= frames) {
         r.startAt = -1; // never past a sub-block (startRepeat keeps it inside one)

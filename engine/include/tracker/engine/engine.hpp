@@ -143,7 +143,13 @@ public:
 
     static constexpr std::size_t kEditQueueCapacity = 4096;
     static constexpr int kSubBlock = 256; // frames per internal render chunk (always rendered whole)
-    static constexpr int kMaxEventsPerSubBlock = 64; // 8 tracks x up to 3 ticks per chunk at 999 BPM, + 8 releases
+    // Every track's event on every tick a sub-block can hold, at the shortest tick (999 BPM at the
+    // lowest rate: 20 frames, so 13 or 14 ticks in 256), plus a release for each track.
+    static constexpr int kMaxEventsPerSubBlock = 128;
+    static_assert(kMaxEventsPerSubBlock >=
+                      (kSubBlock / (kMinSampleRate * 60 / (model::kMaxTempo * kTicksPerBeat)) + 1) * model::kTrackCount +
+                          model::kTrackCount,
+                  "a sub-block's events fit at the lowest rate and the highest tempo");
     static constexpr float kClipThreshold = 0.9f;    // safety clipper: unity below, soft curve to 1.0 above
 
     // Allocates the song mirror: construct on the UI thread, before audio starts.
@@ -463,15 +469,13 @@ private:
         int length = 0;
         int pos = 0;
         int left = 0;       // replays still to come
-        int fadeIn = kRepeatFade; // frames into the track's own sound coming back (kRepeatFade: done)
-        int liveOut = 0;    // frames the track's own sound still sounds under the first replay
-        int oldPos = 0;     // a replay cut short by a new 0B: where it was...
+        // The track's own sound: heard whole while idle or recording, not at all while a slice
+        // replays. It always ramps from where it is (1/64 a frame), so no change is a jump.
+        float liveGain = 1.0f;
+        int oldPos = 0;     // a replay cut short (a new 0B, or Stop): where it was...
         int oldLength = 0;
         int oldOut = 0;     // ...and the frames it still fades out over
-        bool busy() const noexcept
-        {
-            return phase != Phase::Idle || startAt >= 0 || fadeIn < kRepeatFade || liveOut > 0 || oldOut > 0;
-        }
+        bool busy() const noexcept { return phase != Phase::Idle || startAt >= 0 || liveGain < 1.0f || oldOut > 0; }
     };
     static constexpr int kRepeatFade = 64; // frames each edge of a slice fades over: no clicks
     std::array<BeatRepeat, model::kTrackCount> repeats_{};

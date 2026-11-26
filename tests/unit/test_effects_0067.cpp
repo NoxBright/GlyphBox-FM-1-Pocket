@@ -651,3 +651,70 @@ TEST_CASE("review fixes: TREMOLO's RATE runs slowest to fastest; GATE THRESHOLD 
     const ParamInfo& threshold = effectInfo(EffectType::Gate).params[0];
     CHECK(threshold.zeroText == "OFF");
 }
+
+TEST_CASE("0B: no click when a new 0B lands as a replay begins, nor when Stop cuts a replay")
+{
+    SampleBank plainBank{}, bank{};
+    const auto plain = sineSong(plainBank, {});
+    const float natural = largestStep(renderSong(*plain, plainBank, kRate, 4 * 5760).stereo);
+    REQUIRE(natural > 0.001f);
+
+    // 0B 33 on steps 0 and 1: the second arrives on the very frame the first starts replaying.
+    const auto twice = sineSong(bank, {{0, 0x33}, {1, 0x33}});
+    CHECK(largestStep(renderSong(*twice, bank, kRate, 6 * 5760).stereo) < natural * 3.0f);
+
+    // Stop in the middle of a replay.
+    SampleBank liveBank{};
+    const auto song = sineSong(liveBank, {{0, 0x33}});
+    auto engine = std::make_unique<Engine>(kRate);
+    SampleLibrary library(engine.get());
+    REQUIRE(library.assign(0, liveBank[0]));
+    Document doc(engine.get());
+    doc.replaceSong(*song);
+    std::vector<float> buf(2 * 480), heard;
+    do {
+        doc.flush();
+        engine->process(buf.data(), 64);
+    } while (doc.pending() > 0);
+    engine->post({Command::Type::Play, 0.0f});
+    for (int b = 0; b < 30; ++b) { // 14400 frames: in the first replay (5760..11520) and on
+        engine->process(buf.data(), 480);
+        heard.insert(heard.end(), buf.begin(), buf.end());
+    }
+    engine->post({Command::Type::Stop});
+    for (int b = 0; b < 10; ++b) {
+        engine->process(buf.data(), 480);
+        heard.insert(heard.end(), buf.begin(), buf.end());
+    }
+    CHECK(largestStep(heard) < natural * 3.0f);
+}
+
+TEST_CASE("at the lowest sample rate and the highest tempo, no sequencer event is dropped")
+{
+    // Every track plays a note on every step at 999 BPM: the same stretch of music has the
+    // same events at 8 kHz as at 48 kHz.
+    auto s = std::make_unique<Song>();
+    auto put = [&](const EditOp& op) { REQUIRE(apply(*s, op)); };
+    put(setTempo(*s, 999));
+    Instrument pulse = makeChipInstrument(InstrumentType::Pulse, "PULSE");
+    for (const EditOp& op : setInstrument(*s, 0, pulse)) {
+        put(op);
+    }
+    for (int step = 0; step < 16; ++step) {
+        PhraseStep ps;
+        ps.note = static_cast<std::uint8_t>(48 + step % 12);
+        ps.instrument = 0;
+        ps.cmd = kCmdArpeggio; // a new pitch every tick: an event from every track on every tick
+        ps.cmdValue = 0x47;
+        put(setPhraseStep(*s, 0, step, ps));
+    }
+    put(setChainStep(*s, 0, 0, ChainStep{0, 0}));
+    for (int t = 0; t < kTrackCount; ++t) {
+        put(setSongCell(*s, 0, t, 0));
+    }
+    // 1.024 s at both: whole 256-frame sub-blocks at either rate (8192 and 49152 frames).
+    static_assert(kRate == 6 * kMinSampleRate);
+    const RenderResult low = renderSong(*s, SampleBank{}, kMinSampleRate, 32 * 256);
+    const RenderResult high = renderSong(*s, SampleBank{}, kRate, 6 * 32 * 256);
+    CHECK(low.events == high.events);
+}

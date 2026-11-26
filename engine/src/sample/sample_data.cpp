@@ -55,8 +55,10 @@ static DecodeResult decodeUnguarded(std::span<const std::uint8_t> bytes, std::st
     DecodeResult result;
     drwav wav;
     // The metadata (cue markers, every name and note) is a few structs per chunk plus the
-    // chunks' own text: 64 times the file and 64 KB more is far beyond any real file.
-    size_t cap = bytes.size() * 64 + 65536;
+    // chunks' own text: 64 times the file and 64 KB more is far beyond any real file, and 16 MB
+    // is far beyond any real file's metadata however long its audio.
+    constexpr size_t kMetadataCeiling = size_t{16} << 20;
+    size_t cap = bytes.size() > (kMetadataCeiling - 65536) / 64 ? kMetadataCeiling : bytes.size() * 64 + 65536;
     const drwav_allocation_callbacks capped{&cap, &cappedMalloc, &cappedRealloc, &cappedFree};
     // If the metadata is refused (a damaged or hostile chunk), the audio still loads, unmarked.
     if (bytes.empty() || (!drwav_init_memory_with_metadata(&wav, bytes.data(), bytes.size(), 0, &capped) &&
