@@ -1,6 +1,6 @@
 # GlyphBox — Design & Architecture Constraints (v0.1)
 
-Name: **GlyphBox** (decision 0048; the working name was Tracker, which the repo, the code namespaces and the `.trk` files keep).
+Name: **GlyphBox** (decisions 0048 and 0069; the working name was Tracker, which the repo, the code namespaces and the `.trk` files keep).
 Goal: an LSDJ‑inspired music tracker for desktop, played with a game controller, built as a serious music‑production toy.
 
 This document fixes the **constraints** — the rules later code must obey. Anything marked **OPEN** still needs your call. Anything marked **DEFAULT** is my recommendation and can be overridden cheaply now, expensively later.

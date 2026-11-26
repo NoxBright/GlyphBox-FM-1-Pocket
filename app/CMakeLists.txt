@@ -27,7 +27,7 @@ if(WIN32)
 endif()
 tracker_set_warnings(tracker)
 
-# The app is GlyphBox (decision 0048): GlyphBox.exe on Windows, GlyphBox.app on macOS.
+# The app is GlyphBox (decisions 0048 and 0069): GlyphBox.exe on Windows, GlyphBox.app on macOS.
 # The CMake targets keep their working names (tracker, tracker_render).
 set_target_properties(tracker PROPERTIES OUTPUT_NAME GlyphBox)
 
