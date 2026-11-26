@@ -138,7 +138,7 @@ std::string_view commandHelp(std::uint8_t id) noexcept
     case kCmdKill: return "AT TICK XX: RELEASE, STOP EFFECTS";
     case kCmdChance: return "PLAY THE NOTE WITH CHANCE XX/FF";
     case kCmdTable: return "START TABLE XX WITH THE NOTE";
-    case kCmdHop: return "END THE PHRASE, NEXT FROM STEP X";
+    case kCmdHop: return "END THE PHRASE, NEXT FROM STEP Y";
     case kCmdGroove: return "USE GROOVE XX FROM THE NEXT STEP";
     case kCmdTempo: return "PLAY AT XX BPM (14-FF)";
     case kCmdProgram: return "MIDI: PROGRAM XX FOR THIS TRACK";

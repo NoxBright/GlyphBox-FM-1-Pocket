@@ -501,7 +501,7 @@ void PhraseScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         fb.hline(cellX(kColStep), cellY(kFirstStepRow + settings.steps()) - 1, cellX(kGroupTo[4] + 1) - cellX(kColStep),
                  Colour::Accent);
     }
-    if (settings != PhraseSettings{}) {
+    if (!settings.plain()) { // what they mean, not their bytes: LENGTH set back to 16 is plain again
         const std::string info = "LEN " + std::to_string(settings.steps()) + " BY " + std::to_string(settings.beatRows()) +
                                  (settings.cmd != kCmdNone ? " " + std::string(commandCode(settings.cmd)) : std::string());
         drawTextAt(fb, 10, 0, info, Colour::Label);

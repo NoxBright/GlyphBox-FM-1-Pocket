@@ -90,7 +90,7 @@ jobs:
             exe=build/ninja/tests/$config/tracker_unit_tests
             [ -x "$exe" ] || [ -x "$exe.exe" ] || continue
             echo "== $config"
-            "$exe" -s -tc="sample screen: SLICE*" 2>&1 | tail -n 40 || true
+            "$exe" --duration=true 2>&1 | tail -n 40 || true # each test as it finishes: the last one shown came before the stop
           done
 
       # Windows: the crash's call stack, from the console debugger, in a step of its own so
@@ -110,7 +110,7 @@ jobs:
             ls "/c/Program Files (x86)/Windows Kits/10/"
             exit 0
           fi
-          "$cdb" -g -G -lines -y "$(dirname "$exe")" -c '.lines; kP 30; q' "$exe" -tc="sample screen: SLICE*" > cdb.txt 2>&1
+          "$cdb" -g -G -lines -y "$(dirname "$exe")" -c '.lines; kP 30; q' "$exe" > cdb.txt 2>&1
           grep -v "^\s*$" cdb.txt | cut -c1-300 | tail -n 120
 
       # M5.4: the Release build as a zip (Windows: GlyphBox.exe and its runtime; macOS: GlyphBox.app).

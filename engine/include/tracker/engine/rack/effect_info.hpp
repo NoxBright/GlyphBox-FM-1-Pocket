@@ -35,6 +35,7 @@ struct ParamInfo {
     Curve curve = Curve::Linear;
     std::uint8_t defaultValue = 0;
     std::array<std::string_view, 12> steps{}; // names for a Stepped parameter's values, if any
+    std::string_view zeroText{};              // what 00 reads as when it turns the effect off ("OFF")
 };
 
 struct EffectInfo {
@@ -62,7 +63,8 @@ inline constexpr std::array<model::EffectType, 13> kEffectTypes = {
 
 // TREMOLO's RATE (decision 0067): the note value of one cycle, and its length in beats.
 inline constexpr int kTremoloRates = 12;
-inline constexpr std::array<float, kTremoloRates> kTremoloBeats = {4.0f,  2.0f,  1.5f, 1.0f, 2.0f / 3.0f, 0.75f,
+// Slowest to fastest, so A+Right always speeds it up.
+inline constexpr std::array<float, kTremoloRates> kTremoloBeats = {4.0f,  2.0f,  1.5f, 1.0f, 0.75f, 2.0f / 3.0f,
                                                                     0.5f, 1.0f / 3.0f, 0.25f, 1.0f / 6.0f, 0.125f, 0.0625f};
 
 // A parameter's value for byte `v`, in its unit (dB for Decibels).

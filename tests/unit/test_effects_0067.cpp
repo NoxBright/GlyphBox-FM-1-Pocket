@@ -639,3 +639,15 @@ TEST_CASE("a sample rate far too low is raised, so nothing hangs or overruns")
     CHECK(makeSampleInstrument(0, std::string_view{}).name[0] == '\0');
     CHECK_FALSE(setInstrumentName(*s, 0, std::string_view{}).empty());
 }
+
+TEST_CASE("review fixes: TREMOLO's RATE runs slowest to fastest; GATE THRESHOLD 00 reads OFF")
+{
+    for (std::size_t i = 1; i < kTremoloBeats.size(); ++i) {
+        CHECK(kTremoloBeats[i] < kTremoloBeats[i - 1]);
+    }
+    const ParamInfo& rate = effectInfo(EffectType::Tremolo).params[1];
+    CHECK(rate.steps[4] == "1/8.");
+    CHECK(rate.steps[5] == "1/4T");
+    const ParamInfo& threshold = effectInfo(EffectType::Gate).params[0];
+    CHECK(threshold.zeroText == "OFF");
+}

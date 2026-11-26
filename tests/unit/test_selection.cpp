@@ -603,3 +603,23 @@ TEST_CASE("phrase functions: above Phrase; length, beats, the phrase's CMD and t
     CHECK(r.shell.miniMap(r.ctx).cells[0][2].colour == Colour::Value);
     CHECK(r.shell.miniMap(r.ctx).cells[1][2].colour == Colour::Text);
 }
+
+TEST_CASE("review fixes: a phrase with settings of its own is not free; Undo clears a PASTED line")
+{
+    auto s = std::make_unique<Song>();
+    s->phraseSettings[0].length = 8; // empty steps, but LENGTH 8
+    CHECK(firstFreePhrase(*s) == 1);
+    s->phraseSettings[0].length = 16; // 16 is what 0 means: plain again
+    CHECK(s->phraseSettings[0].plain());
+    CHECK(firstFreePhrase(*s) == 0);
+
+    Rig r(AppShell::Song);
+    REQUIRE(r.doc.edit(setSongCell(r.doc.song(), 0, 0, 0x00)));
+    r.act(ActionType::SelectionStart);
+    r.act(ActionType::Back); // copy row 0
+    r.move(Direction::Down, 2);
+    r.act(ActionType::Paste);
+    REQUIRE_FALSE(r.shell.songScreen().status().empty());
+    r.act(ActionType::Undo);
+    CHECK(r.shell.songScreen().status().empty());
+}

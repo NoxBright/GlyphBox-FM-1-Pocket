@@ -409,3 +409,27 @@ TEST_CASE("audio clock: clear() forgets the stopped device until the next one pu
     REQUIRE(clock.read(frame, ns));
     CHECK(ns == 2'000'000);
 }
+
+TEST_CASE("MIDI out: 0G onto a note of another, non-MIDI instrument ends the MIDI note there")
+{
+    Rig r;
+    Instrument pulse = makeChipInstrument(InstrumentType::Pulse, "PULSE");
+    for (const EditOp& op : setInstrument(r.doc.song(), 1, pulse)) {
+        r.edit(op);
+    }
+    r.step(0, 48); // C-4 on the MIDI instrument
+    PhraseStep glide;
+    glide.note = 52;
+    glide.instrument = 1;
+    glide.cmd = kCmdGlide;
+    glide.cmdValue = 0x10;
+    r.edit(setPhraseStep(r.doc.song(), 0, 2, glide));
+    const std::uint64_t p = r.play(4 * kStep);
+    bool offAtGlide = false;
+    for (const Msg& m : r.messages()) {
+        if (m.bytes == B{0x81, 60, 0x40} && m.frame == p + 2 * kStep) {
+            offAtGlide = true;
+        }
+    }
+    CHECK(offAtGlide); // not left ringing under the pulse until Stop
+}

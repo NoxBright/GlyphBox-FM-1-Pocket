@@ -234,19 +234,19 @@ void Limiter::process(float* stereo, int frames) noexcept
     for (int i = 0; i < frames; ++i) {
         float l = stereo[2 * i];
         float r = stereo[2 * i + 1];
-        // The last stage before the speakers and the WAV: a NaN or infinity from
-        // anywhere becomes silence here, not a NaN gain that would stick.
-        if (!std::isfinite(l)) {
-            l = 0.0f;
-        }
-        if (!std::isfinite(r)) {
-            r = 0.0f;
-        }
         const float drive = drive_.next();
         const float ceiling = ceiling_.next();
         if (drive != 1.0f) {
             l *= drive;
             r *= drive;
+        }
+        // The last stage before the speakers and the WAV: a NaN or infinity from anywhere (the
+        // drive included) becomes silence here, not a NaN gain that would stick.
+        if (!std::isfinite(l)) {
+            l = 0.0f;
+        }
+        if (!std::isfinite(r)) {
+            r = 0.0f;
         }
         const float peak = std::max(std::fabs(l), std::fabs(r));
         const float target = peak > ceiling ? ceiling / peak : 1.0f;

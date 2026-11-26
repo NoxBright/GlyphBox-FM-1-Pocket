@@ -94,7 +94,11 @@ std::string fitName(const std::string& name, const std::string& suffix = {})
         return stem + suffix + ext;
     }
     const std::string mark = suffix.empty() ? std::string("~") : suffix;
-    return stem.substr(0, kMax - mark.size() - ext.size()) + mark + ext;
+    std::size_t cut = kMax - mark.size() - ext.size();
+    while (cut > 0 && (static_cast<unsigned char>(stem[cut]) & 0xC0) == 0x80) {
+        --cut; // never through the middle of a UTF-8 character
+    }
+    return stem.substr(0, cut) + mark + ext;
 }
 
 // A file's name as a slot name: characters that can't be one plain file name
@@ -215,7 +219,11 @@ std::string ProjectSession::exportFolder() const
 {
     // The export root's own name and the project's folder in it: EXPORTS/NEW, GLYPHBOX/SLOT-03.
     std::string name;
-    for (const char8_t c : exportRoot().filename().u8string()) {
+    fs::path root = exportRoot();
+    if (!root.has_filename()) {
+        root = root.parent_path(); // "D:/Mixes/": its name is Mixes
+    }
+    for (const char8_t c : root.filename().u8string()) {
         const auto b = static_cast<unsigned char>(c);
         name += b >= 0x20 && b < 0x7F ? static_cast<char>(std::toupper(b)) : '?';
     }

@@ -50,7 +50,9 @@ int firstFreeChain(const Song& s, std::span<const int> taken) noexcept
 int firstFreePhrase(const Song& s, std::span<const int> taken) noexcept
 {
     for (int p = 0; p < kPhraseCount; ++p) {
-        if (!isTaken(taken, p) && s.phrases[static_cast<std::size_t>(p)] == Phrase{} && !phraseUsed(s, p)) {
+        // Free: no steps, no settings of its own (LENGTH, BEATS, CMD), and nothing plays it.
+        if (!isTaken(taken, p) && s.phrases[static_cast<std::size_t>(p)] == Phrase{} &&
+            s.phraseSettings[static_cast<std::size_t>(p)].plain() && !phraseUsed(s, p)) {
             return p;
         }
     }

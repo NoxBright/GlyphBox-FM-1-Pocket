@@ -35,7 +35,12 @@ public:
     void draw(Framebuffer& fb, const ScreenContext& ctx) const override;
     void play(ScreenContext& ctx) override;
     int currentTrack() const override { return track_; }
-    void leave() override { sel_.end(); }
+    const std::string& status() const noexcept { return sel_.status; } // the COPIED / PASTED line
+    void leave() override // also on Undo: a COPIED or PASTED line would describe rows that changed
+    {
+        sel_.end();
+        sel_.status.clear();
+    }
 
     int row() const noexcept { return row_; }
     const Selection& selection() const noexcept { return sel_; }

@@ -28,7 +28,7 @@ public:
     static constexpr float kReleaseSeconds = 0.005f;
     static constexpr float kGainGlideSeconds = 0.005f;
     static constexpr float kLevel = 0.5f; // oscillator peak, matching ChipVoice
-    static constexpr int kPluckMaxDelay = 8192; // C-1 at 192 kHz needs 5870 frames
+    static constexpr int kPluckMaxDelay = 12000; // C-0 at 192 kHz needs 11743 frames
     static constexpr int kPluckRefRate = 48000; // PLUCK's damping, decay and brightness are tuned here
 
     void start(const CephParams& p, const EnvelopeParams& env, std::uint8_t note, float gain, int outputRate) noexcept;

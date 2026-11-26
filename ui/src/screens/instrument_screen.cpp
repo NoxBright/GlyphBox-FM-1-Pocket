@@ -655,7 +655,7 @@ void drawDecode(Framebuffer& fb, int field, const Instrument& inst, const engine
         switch (inst.type) {
         case InstrumentType::Sample: drawTextAt(fb, 0, r, "SAMPLE: PLAYS A SAMPLE SLOT", Colour::Label); break;
         case InstrumentType::Pulse: drawTextAt(fb, 0, r, "PULSE: SQUARE WAVE WITH A DUTY", Colour::Label); break;
-        case InstrumentType::Wave: drawTextAt(fb, 0, r, "WAVE: ONE OF 8 BUILT-IN WAVES", Colour::Label); break;
+        case InstrumentType::Wave: drawTextAt(fb, 0, r, "WAVE: 8 BUILT-IN OR 16 DRAWN WAVES", Colour::Label); break;
         case InstrumentType::Noise: drawTextAt(fb, 0, r, "NOISE: LFSR OR FILTERED WHITE", Colour::Label); break;
         case InstrumentType::MidiOut: drawTextAt(fb, 0, r, "MIDI: NOTES GO TO THE MIDI OUT PORT", Colour::Label); break;
         case InstrumentType::Ceph: drawTextAt(fb, 0, r, "CEPH: 8-MODEL MACRO SYNTHESIZER", Colour::Label); break;

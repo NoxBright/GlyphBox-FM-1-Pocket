@@ -275,8 +275,8 @@ void Engine::midiEvent(const StepEvent& e) noexcept
     }
     switch (e.action) {
     case StepEvent::NoteAction::NoteOn: {
-        if (e.legato && mt.note >= 0) {
-            mt.base = e.note; // 0G: the pitch offset carries it from the old note
+        if (e.legato && mt.note >= 0 && midi) {
+            mt.base = e.note; // 0G: the pitch offset carries it from the old note (MIDI to MIDI only)
             if (e.hasVolume) {
                 mt.volume = e.volume;
             }

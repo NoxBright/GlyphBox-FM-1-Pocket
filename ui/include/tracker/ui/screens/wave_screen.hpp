@@ -32,6 +32,7 @@ public:
 
     // The instrument whose page this is, and the track previews play on.
     void open(int instrument, int track) noexcept;
+    void leave() override { message_.clear(); } // also on Undo
 
     void handle(const Action& action, ScreenContext& ctx) override;
     void draw(Framebuffer& fb, const ScreenContext& ctx) const override;

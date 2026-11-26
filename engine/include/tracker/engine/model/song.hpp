@@ -265,6 +265,8 @@ struct PhraseSettings {
 
     int steps() const noexcept { return length >= 1 && length <= kPhraseSteps ? length : kPhraseSteps; }
     int beatRows() const noexcept { return beat >= 1 && beat <= kPhraseSteps ? beat : 4; }
+    // As a new phrase's: 16 steps in 4s and no command, whatever bytes say so.
+    bool plain() const noexcept { return steps() == kPhraseSteps && beatRows() == 4 && cmd == kCmdNone; }
     bool operator==(const PhraseSettings&) const = default;
 };
 

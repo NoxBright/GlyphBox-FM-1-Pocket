@@ -61,3 +61,6 @@ the list drew below the current one.
   used to start at 1/64 of the level right after the full-level recording: a click.
 - **TREMOLO** (and `0B`'s slice length) take the beat from the song's tempo while stopped, so a
   preview or audition follows the tempo as set, not the clock's from the last play.
+- **TREMOLO's RATE** runs slowest to fastest: `1/8.` (0.75 beats) now comes before `1/4T`
+  (0.67), so A+Right always speeds it up. A song saved with either of those two gets the other.
+- **GATE THRESHOLD `00`** reads `OFF` (the gate stays open there), not `-72.0DB`.

@@ -16,6 +16,9 @@ using namespace engine::model;
 
 std::string paramText(const ParamInfo& p, std::uint8_t v)
 {
+    if (v == 0 && !p.zeroText.empty()) {
+        return std::string(p.zeroText);
+    }
     char b[16];
     const float x = paramValue(p, v);
     const std::string_view unit = p.unit;

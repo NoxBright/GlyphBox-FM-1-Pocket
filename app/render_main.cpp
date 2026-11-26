@@ -1,7 +1,7 @@
-// tracker-render: renders a project file to a WAV, headless (M1.8, DESIGN.md §5.5).
+// glyphbox-render: renders a project file to a WAV, headless (M1.8, DESIGN.md §5.5).
 //
-//   tracker-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]
-//   tracker-render PROJECT.trk --export DIR [--mix-only] [--bits 32|24|16] [--row R] [--rate HZ]
+//   glyphbox-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]
+//   glyphbox-render PROJECT.trk --export DIR [--mix-only] [--bits 32|24|16] [--row R] [--rate HZ]
 //
 // The first form plays the song from row R (default 00) for S seconds
 // (default 10) at HZ (default 48000) through the same engine as the app, as
@@ -33,8 +33,8 @@ namespace {
 
 int usage()
 {
-    std::fprintf(stderr, "usage: tracker-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]\n"
-                         "       tracker-render PROJECT.trk --export DIR [--mix-only] [--bits 32|24|16] [--row R] [--rate HZ]\n");
+    std::fprintf(stderr, "usage: glyphbox-render PROJECT.trk OUT.wav [--seconds S] [--row R] [--rate HZ]\n"
+                         "       glyphbox-render PROJECT.trk --export DIR [--mix-only] [--bits 32|24|16] [--row R] [--rate HZ]\n");
     return 2;
 }
 
@@ -129,7 +129,7 @@ int main(int argc, char** argv)
             return 1;
         }
         const double length = static_cast<double>(r.report.frames) / rate;
-        std::printf("tracker-render %s: %s -> %s: %zu file(s), song %.2f s%s, with tail %.2f s, %llu events, peak %.3f, "
+        std::printf("glyphbox-render %s: %s -> %s: %zu file(s), song %.2f s%s, with tail %.2f s, %llu events, peak %.3f, "
                     "rendered in %.2f s (%.0fx real time)\n",
                     std::string(engine::versionString()).c_str(), paths[0].c_str(), exportDir.c_str(), r.files.size(),
                     static_cast<double>(r.report.songFrames) / rate, r.report.ended ? "" : " (cut)", length,
@@ -148,7 +148,7 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
     }
-    std::printf("tracker-render %s: %s -> %s, %.2f s at %d Hz, %llu events, peak %.3f, rendered in %.2f s\n",
+    std::printf("glyphbox-render %s: %s -> %s, %.2f s at %d Hz, %llu events, peak %.3f, rendered in %.2f s\n",
                 std::string(engine::versionString()).c_str(), paths[0].c_str(), paths[1].c_str(), seconds, rate,
                 static_cast<unsigned long long>(r.events), static_cast<double>(r.peak), took);
     return 0;

@@ -37,6 +37,12 @@ bool ProjectScreen::needsConfirm(int action, const ProjectStore& store) const
 void ProjectScreen::run(int action, ScreenContext& ctx)
 {
     ProjectStore& store = *ctx.store;
+    if (action == Demo && store.demoCount() <= 0) { // nothing to open: no question, and the song plays on
+        pending_ = -1;
+        message_ = "NO DEMO SONGS FOUND";
+        messageOk_ = false;
+        return;
+    }
     if (action == Export) {
         pending_ = -1;
         if (store.exportStatus().running) {

@@ -174,8 +174,9 @@ ExportFilesResult exportToFolder(const engine::model::Song& song, const engine::
     result.files = sink.finish(keep);
     if (result.report.cancelled) {
         result.error = "cancelled";
-    } else if (!sink.ok()) {
-        result.error = sink.error();
+    } else if (result.report.failed || !sink.ok()) {
+        // Not done: the files of the last good export stay where they are.
+        result.error = sink.error().empty() ? std::string("a write failed") : sink.error();
     } else {
         result.ok = true;
         // Done: the new files replaced the old ones; an old stem this export did not write (silent

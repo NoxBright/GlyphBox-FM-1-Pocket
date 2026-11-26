@@ -302,6 +302,7 @@ void CephVoice::release(float seconds) noexcept
     if (fadeStep_ > 0.0f) {
         return;
     }
+    env_.release(); // as CHIP's: the envelope holds the level it reached while the fade runs
     const float frames = std::max(1.0f, seconds * static_cast<float>(rate_));
     fadeStep_ = fade_ / frames;
 }

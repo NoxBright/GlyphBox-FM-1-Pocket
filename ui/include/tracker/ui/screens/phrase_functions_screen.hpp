@@ -27,6 +27,7 @@ public:
     enum Field : int { Length = 0, Beat, CmdId, CmdValue, Transpose, Bounce, FieldCount };
 
     void open(int phrase, int track) noexcept;
+    void leave() override { message_.clear(); } // also on Undo: "4 HITS TO ..." would no longer be true
 
     void handle(const Action& action, ScreenContext& ctx) override;
     void draw(Framebuffer& fb, const ScreenContext& ctx) const override;

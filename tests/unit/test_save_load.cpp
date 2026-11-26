@@ -778,3 +778,35 @@ TEST_CASE("screenshots: a folder that cannot be looked in says why, rather than 
     CHECK(app::nextScreenshotPath(dir.path, &why) == dir.path / "screenshot-001.png");
     CHECK(why.empty());
 }
+
+TEST_CASE("review fixes: a long UTF-8 sample name is cut between characters; the export folder's name with a trailing slash")
+{
+    SessionRig r;
+    TempDir src;
+    std::string name;
+    for (int i = 0; i < 40; ++i) {
+        name += "\xD0\x96"; // Cyrillic Zhe: two bytes
+    }
+    name += ".wav";
+    const std::vector<float> pcm(100, 0.25f);
+    std::string error;
+    REQUIRE(platform::writeFileAtomic(src.path / fs::path(std::u8string(name.begin(), name.end())),
+                                      engine::io::encodeWav16(pcm, 1, 48000), error));
+    REQUIRE(r.session.importSample(platform::pathText(src.path), name, 0x10).ok);
+    const auto& raw = r.doc.song().samples[0x10].file;
+    const std::string slot(raw.begin(), std::find(raw.begin(), raw.end(), '\0'));
+    REQUIRE_FALSE(slot.empty());
+    // Valid UTF-8: every lead byte has all its continuation bytes.
+    for (std::size_t i = 0; i < slot.size();) {
+        const auto b = static_cast<unsigned char>(slot[i]);
+        const std::size_t len = b < 0x80 ? 1 : (b >> 5) == 0x6 ? 2 : (b >> 4) == 0xE ? 3 : 4;
+        REQUIRE(i + len <= slot.size());
+        for (std::size_t k = 1; k < len; ++k) {
+            REQUIRE((static_cast<unsigned char>(slot[i + k]) & 0xC0) == 0x80);
+        }
+        i += len;
+    }
+
+    r.session.setExportRoot(fs::path(platform::pathText(r.dir.path) + "/Mixes/"));
+    CHECK(r.session.exportFolder() == "MIXES/NEW");
+}

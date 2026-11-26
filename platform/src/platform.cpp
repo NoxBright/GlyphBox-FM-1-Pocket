@@ -4,9 +4,17 @@
 #define SDL_MAIN_HANDLED // GlyphBox owns main(); SDL must not replace it
 #include <SDL3/SDL_main.h>
 
+#include <atomic>
 #include <cstdio>
+#include <string>
 #include <system_error>
 #include <vector>
+
+#ifdef _WIN32
+#include <process.h> // _getpid
+#else
+#include <unistd.h> // getpid
+#endif
 
 namespace tracker::platform {
 
@@ -119,18 +127,33 @@ std::filesystem::path appDir()
     return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
 }
 
+namespace {
+
+unsigned long processId() noexcept
+{
+#ifdef _WIN32
+    return static_cast<unsigned long>(_getpid());
+#else
+    return static_cast<unsigned long>(getpid());
+#endif
+}
+
+} // namespace
+
 std::filesystem::path folderAroundApp(const std::filesystem::path& exeDir)
 {
-    std::filesystem::path out;
+    // A bundle is a "*.app" folder with Contents/ inside it (as macOS makes them): a folder that
+    // only happens to end in .app, on any system, is just a folder.
+    const std::vector<std::filesystem::path> parts(exeDir.begin(), exeDir.end());
     std::filesystem::path walked;
-    for (const std::filesystem::path& part : exeDir) {
-        const std::filesystem::path ext = part.extension();
-        if (out.empty() && (ext == ".app" || ext == ".APP")) {
-            out = walked; // the folder that holds the bundle
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        const std::filesystem::path ext = parts[i].extension();
+        if ((ext == ".app" || ext == ".APP") && i + 1 < parts.size() && parts[i + 1] == "Contents") {
+            return walked; // the folder that holds the bundle
         }
-        walked /= part;
+        walked /= parts[i];
     }
-    return out.empty() ? exeDir : out;
+    return exeDir;
 }
 
 std::filesystem::path appFolder()
@@ -146,7 +169,11 @@ bool isWritableFolder(const std::filesystem::path& folder)
     }
     std::error_code ec;
     std::filesystem::create_directories(folder, ec);
-    const std::filesystem::path probe = folder / ".glyphbox-write-test";
+    // A name of its own per process and call: two copies starting at once never remove each
+    // other's probe and take the folder as read-only.
+    static std::atomic<unsigned> calls{0};
+    const std::filesystem::path probe =
+        folder / (".glyphbox-write-test-" + std::to_string(processId()) + "-" + std::to_string(calls.fetch_add(1)));
     std::FILE* f = nullptr;
 #ifdef _WIN32
     if (_wfopen_s(&f, probe.c_str(), L"wb") != 0) {

@@ -40,7 +40,7 @@ std::vector<std::uint8_t> encodeWav16(std::span<const float> interleaved, int ch
     const auto dataBytes = static_cast<std::uint32_t>(interleaved.size() * 2);
     const auto ch = static_cast<std::uint16_t>(channels);
     std::vector<std::uint8_t> out;
-    out.reserve(44 + dataBytes);
+    out.reserve(std::size_t{44} + dataBytes);
     putId(out, "RIFF");
     put32(out, 36 + dataBytes);
     putId(out, "WAVE");
@@ -143,6 +143,12 @@ void appendPcm(std::span<const float> interleaved, int bits, std::uint32_t& rng,
 void appendCueChunk(std::vector<std::uint8_t>& wav, std::span<const std::uint32_t> frames)
 {
     if (wav.size() < 12 || frames.empty()) {
+        return;
+    }
+    // No room in a RIFF's 4 GB for the markers: the WAV stays as it is, unmarked, rather than
+    // saying it is shorter than it is.
+    const std::uint64_t grown = wav.size() + (wav.size() % 2) + 12 + 24ull * frames.size();
+    if (grown - 8 > 0xFFFFFFFFull) {
         return;
     }
     if (wav.size() % 2 != 0) {

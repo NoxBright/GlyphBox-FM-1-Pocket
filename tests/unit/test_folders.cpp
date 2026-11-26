@@ -152,3 +152,13 @@ TEST_CASE("folders: WHERE on the Settings screen steps to DESKTOP, and to CUSTOM
     screen.handle({ActionType::Cut}, ctx); // B + A: the default
     CHECK(host.s.exportLocation == ExportLocation::AppFolder);
 }
+
+TEST_CASE("folders: a folder that only ends in .app is not a bundle; the write probe leaves nothing behind")
+{
+    const fs::path notBundle = fs::path("C:/") / "Games" / "tools.app" / "GlyphBox";
+    CHECK(platform::folderAroundApp(notBundle) == notBundle);
+    TempDir t;
+    REQUIRE(platform::isWritableFolder(t.path));
+    REQUIRE(platform::isWritableFolder(t.path));
+    CHECK(fs::is_empty(t.path));
+}

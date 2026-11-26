@@ -17,6 +17,9 @@
 #define TRACKER_DENORMALS_SSE 1
 #elif defined(__aarch64__)
 #define TRACKER_DENORMALS_ARM64 1
+#elif defined(_M_ARM64)
+#include <intrin.h>
+#define TRACKER_DENORMALS_MSVC_ARM64 1
 #endif
 
 namespace tracker::engine {
@@ -33,6 +36,9 @@ public:
         __asm__ __volatile__("mrs %0, fpcr" : "=r"(fpcr));
         saved_ = fpcr;
         __asm__ __volatile__("msr fpcr, %0" : : "r"(fpcr | kFz));
+#elif defined(TRACKER_DENORMALS_MSVC_ARM64)
+        saved_ = static_cast<std::uint64_t>(_ReadStatusReg(ARM64_FPCR)); // MSVC has no inline asm on ARM64
+        _WriteStatusReg(ARM64_FPCR, static_cast<__int64>(saved_ | kFz));
 #endif
     }
     ~ScopedFlushDenormals()
@@ -41,6 +47,8 @@ public:
         _mm_setcsr(static_cast<unsigned>(saved_));
 #elif defined(TRACKER_DENORMALS_ARM64)
         __asm__ __volatile__("msr fpcr, %0" : : "r"(saved_));
+#elif defined(TRACKER_DENORMALS_MSVC_ARM64)
+        _WriteStatusReg(ARM64_FPCR, static_cast<__int64>(saved_));
 #endif
     }
     ScopedFlushDenormals(const ScopedFlushDenormals&) = delete;

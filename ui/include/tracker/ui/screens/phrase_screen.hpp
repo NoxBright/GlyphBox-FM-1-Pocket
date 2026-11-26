@@ -30,7 +30,11 @@ public:
     void draw(Framebuffer& fb, const ScreenContext& ctx) const override;
     void play(ScreenContext& ctx) override;
     int currentTrack() const override { return track_; }
-    void leave() override { sel_.end(); }
+    void leave() override // also on Undo: a COPIED or PASTED line would describe rows that changed
+    {
+        sel_.end();
+        sel_.status.clear();
+    }
 
     int phrase() const noexcept { return phrase_; }
     const Selection& selection() const noexcept { return sel_; }

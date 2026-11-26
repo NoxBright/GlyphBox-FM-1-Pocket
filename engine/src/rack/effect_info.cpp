@@ -23,6 +23,13 @@ constexpr ParamInfo Steps(std::string_view name, std::array<std::string_view, 12
     return ParamInfo{name, "", 0.0f, static_cast<float>(count - 1), Curve::Stepped, def, steps};
 }
 
+// A parameter whose 00 turns its part of the effect off: it reads OFF there.
+constexpr ParamInfo Off(ParamInfo p) noexcept
+{
+    p.zeroText = "OFF";
+    return p;
+}
+
 constexpr EffectInfo kNone{EffectType::None, "EMPTY", 0, {}};
 
 constexpr EffectInfo kFilter{EffectType::Filter, "FILTER", 3, {{
@@ -78,13 +85,13 @@ constexpr EffectInfo kDuck{EffectType::Duck, "DUCK", 5, {{
 // Decision 0067. TREMOLO's RATE is a note value at the playing tempo (kTremoloBeats).
 constexpr EffectInfo kTremolo{EffectType::Tremolo, "TREM", 4, {{
     Steps("MODE", {"LEVEL", "PAN"}, 2, 0x00),
-    Steps("RATE", {"1/1", "1/2", "1/4.", "1/4", "1/4T", "1/8.", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/64"}, 12, 0xAA),
+    Steps("RATE", {"1/1", "1/2", "1/4.", "1/4", "1/8.", "1/4T", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/64"}, 12, 0xAA),
     P("DEPTH", "%", 0.0f, 100.0f, Curve::Linear, 0x80),
     Steps("SHAPE", {"SINE", "TRI", "SQUARE", "SAW"}, 4, 0x00),
 }}};
 
 constexpr EffectInfo kGate{EffectType::Gate, "GATE", 4, {{
-    P("THRESHOLD", "DB", -72.0f, 0.0f, Curve::Decibels, 0x00),
+    Off(P("THRESHOLD", "DB", -72.0f, 0.0f, Curve::Decibels, 0x00)), // 00: the gate stays open
     P("ATTACK", "DB", -12.0f, 12.0f, Curve::Centered, 0x80),
     P("SUSTAIN", "DB", -12.0f, 12.0f, Curve::Centered, 0x80),
     P("RELEASE", "MS", 5.0f, 500.0f, Curve::Exponential, 0x80),
