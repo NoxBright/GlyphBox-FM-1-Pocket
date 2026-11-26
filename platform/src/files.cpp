@@ -2,8 +2,10 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <fstream>
+#include <new>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -19,23 +21,40 @@ namespace tracker::platform {
 
 namespace fs = std::filesystem;
 
-bool readFile(const fs::path& path, std::vector<std::uint8_t>& out, std::string& error)
+std::string pathText(const fs::path& path)
+{
+    const std::u8string u = path.u8string();
+    return std::string(u.begin(), u.end());
+}
+
+bool readFile(const fs::path& path, std::vector<std::uint8_t>& out, std::string& error, std::uint64_t maxBytes)
 {
     std::error_code ec;
     const auto size = fs::file_size(path, ec);
     if (ec) {
-        error = "cannot read " + path.filename().string() + ": " + ec.message();
+        error = "cannot read " + pathText(path.filename()) + ": " + ec.message();
+        return false;
+    }
+    if (size > maxBytes || size > static_cast<std::uint64_t>(SIZE_MAX)) {
+        error = pathText(path.filename()) + " is too big (over " + std::to_string(maxBytes >> 20) + " MB)";
         return false;
     }
     std::ifstream f(path, std::ios::binary);
     if (!f) {
-        error = "cannot open " + path.filename().string();
+        error = "cannot open " + pathText(path.filename());
         return false;
     }
-    out.resize(static_cast<std::size_t>(size));
+    try {
+        out.resize(static_cast<std::size_t>(size));
+    } catch (const std::bad_alloc&) {
+        out.clear();
+        out.shrink_to_fit();
+        error = "not enough memory for " + pathText(path.filename());
+        return false;
+    }
     f.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size()));
     if (!f && !out.empty()) {
-        error = "read error in " + path.filename().string();
+        error = "read error in " + pathText(path.filename());
         return false;
     }
     return true;
@@ -47,7 +66,7 @@ bool writeFileAtomic(const fs::path& path, std::span<const std::uint8_t> bytes, 
     if (path.has_parent_path()) {
         fs::create_directories(path.parent_path(), ec);
         if (ec) {
-            error = "cannot create folder " + path.parent_path().string() + ": " + ec.message();
+            error = "cannot create folder " + pathText(path.parent_path()) + ": " + ec.message();
             return false;
         }
     }
@@ -71,7 +90,7 @@ bool writeFileAtomic(const fs::path& path, std::span<const std::uint8_t> bytes, 
         f = std::fopen(tmp.c_str(), "wb");
 #endif
         if (f == nullptr) {
-            error = "cannot write " + tmp.filename().string();
+            error = "cannot write " + pathText(tmp.filename());
             return false;
         }
         bool ok = bytes.empty() || std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
@@ -105,7 +124,7 @@ bool writeFileAtomic(const fs::path& path, std::span<const std::uint8_t> bytes, 
         const std::string why = ec.message(); // before remove() reuses ec
         std::error_code ignored;
         fs::remove(tmp, ignored);
-        error = "cannot replace " + path.filename().string() + ": " + why;
+        error = "cannot replace " + pathText(path.filename()) + ": " + why;
         return false;
     }
     return true;

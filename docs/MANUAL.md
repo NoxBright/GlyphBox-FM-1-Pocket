@@ -211,6 +211,7 @@ Browse folders and WAV files. **SELECT+Up** from a Sample instrument opens it, l
 - A opens a folder or `../`, or **imports** the WAV under the cursor. B goes up one folder.
 - **START** on a WAV **plays it** as it is (its own pitch, start to end) on the instrument's track, so you can hear it before importing; the bottom line shows its name and length. START again stops it. Nothing is imported or changed. On a folder, START plays the song as elsewhere.
 - The import goes into the instrument's sample slot; L/R picks another instrument (and SELECT+Down then opens that one).
+- A WAV can be up to **1 GB** (about 93 minutes of 16‑bit stereo at 48 kHz). A larger one, or one there is not the memory to decode, is refused with a message; nothing changes.
 - A WAV with **markers** (cue points, as BOUNCE writes and many audio editors do) is sliced at them: START at the first, a slice at each, SLICES their count (up to 64). With one marker, START moves to it and there are no slices. An instrument that is already sliced keeps its slices.
 - An empty instrument becomes a Sample instrument named after the file. A PULSE, WAVE, NOISE or MIDI instrument becomes a Sample one as a TYPE change would: its own settings wait for a switch back, and it keeps its name.
 

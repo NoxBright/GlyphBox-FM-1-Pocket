@@ -65,11 +65,7 @@ bool validSlot(int slot) { return slot >= 0 && slot < ui::ProjectStore::kSlotCou
 
 fs::path fromUtf8(const std::string& s) { return fs::path(std::u8string(s.begin(), s.end())); }
 
-std::string toUtf8(const fs::path& p)
-{
-    const std::u8string u = p.u8string();
-    return std::string(u.begin(), u.end());
-}
+std::string toUtf8(const fs::path& p) { return platform::pathText(p); }
 
 std::string lower(std::string s)
 {
@@ -282,7 +278,7 @@ ui::StoreResult ProjectSession::startExport()
             message = "EXPORTED " + std::to_string(seconds / 60) + ":" + (seconds % 60 < 10 ? "0" : "") +
                       std::to_string(seconds % 60) + (stems ? " + " + std::to_string(r.files.size() - 1) + " STEMS" : std::string(" MIX")) +
                       (bits == 32 ? "" : bits == 24 ? " 24-BIT" : " 16-BIT");
-            std::printf("export: %s (%zu files, %llu frames, song %llu, peak %.3f)\n", where.string().c_str(),
+            std::printf("export: %s (%zu files, %llu frames, song %llu, peak %.3f)\n", platform::pathText(where).c_str(),
                         r.files.size(), static_cast<unsigned long long>(r.report.frames),
                         static_cast<unsigned long long>(r.report.songFrames), static_cast<double>(r.report.peak));
         } else {
@@ -394,7 +390,7 @@ ui::StoreResult ProjectSession::save(int slot)
     std::string error;
     const bool replacing = exists(slot) && platform::readFile(file(slot), old, error) && old != bytes;
     if (!platform::writeFileAtomic(file(slot), bytes, error)) {
-        std::fprintf(stderr, "save %s: %s\n", file(slot).string().c_str(), error.c_str());
+        std::fprintf(stderr, "save %s: %s\n", platform::pathText(file(slot)).c_str(), error.c_str());
         return {false, screenText("SAVE FAILED: " + error)};
     }
     if (replacing) {
@@ -449,12 +445,12 @@ ui::StoreResult ProjectSession::load(int slot)
     std::vector<std::uint8_t> bytes;
     std::string error;
     if (!platform::readFile(file(slot), bytes, error)) {
-        std::fprintf(stderr, "load %s: %s\n", file(slot).string().c_str(), error.c_str());
+        std::fprintf(stderr, "load %s: %s\n", platform::pathText(file(slot)).c_str(), error.c_str());
         return {false, screenText(error)};
     }
     engine::io::DecodeResult r = engine::io::decodeProject(bytes);
     if (!r.song) {
-        std::fprintf(stderr, "load %s: %s\n", file(slot).string().c_str(), r.error.c_str());
+        std::fprintf(stderr, "load %s: %s\n", platform::pathText(file(slot)).c_str(), r.error.c_str());
         return {false, screenText(r.error)};
     }
     warnings_ = std::move(r.warnings);
@@ -468,7 +464,7 @@ ui::StoreResult ProjectSession::load(int slot)
     markClean();
     removeOwnAutosave();
     for (const std::string& w : warnings_) {
-        std::fprintf(stderr, "load %s: warning: %s\n", file(slot).string().c_str(), w.c_str());
+        std::fprintf(stderr, "load %s: warning: %s\n", platform::pathText(file(slot)).c_str(), w.c_str());
     }
     std::string message = "LOADED SLOT " + slotLabel(slot);
     if (!warnings_.empty()) {
@@ -498,12 +494,12 @@ void ProjectSession::setDemoFolder(const fs::path& folder)
         }
         const engine::io::DecodeResult r = engine::io::decodeProject(bytes);
         if (!r.song) {
-            std::fprintf(stderr, "demo %s: %s\n", f.string().c_str(), r.error.c_str());
+            std::fprintf(stderr, "demo %s: %s\n", platform::pathText(f).c_str(), r.error.c_str());
             continue;
         }
         const auto& raw = r.song->project.name;
         std::string name(raw.begin(), std::find(raw.begin(), raw.end(), '\0'));
-        demos_.push_back({f, name.empty() ? screenText(f.stem().string()) : name});
+        demos_.push_back({f, name.empty() ? screenText(platform::pathText(f.stem())) : name});
     }
 }
 
@@ -602,7 +598,7 @@ void ProjectSession::backup(int slot, const std::vector<std::uint8_t>& old)
         }
     }
     if (!platform::writeFileAtomic(name(1), old, error)) {
-        std::fprintf(stderr, "backup %s: %s\n", name(1).string().c_str(), error.c_str());
+        std::fprintf(stderr, "backup %s: %s\n", platform::pathText(name(1)).c_str(), error.c_str());
     }
 }
 
@@ -645,7 +641,7 @@ bool ProjectSession::autosaveNow()
     const std::span<const std::uint8_t> infoBytes(reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
     if (!platform::writeFileAtomic(autosaveDir_ / "project.trk", bytes, error) ||
         !platform::writeFileAtomic(autosaveDir_ / "info.txt", infoBytes, error)) {
-        std::fprintf(stderr, "autosave %s: %s\n", autosaveDir_.string().c_str(), error.c_str());
+        std::fprintf(stderr, "autosave %s: %s\n", platform::pathText(autosaveDir_).c_str(), error.c_str());
         return false;
     }
     autosavedEdits_ = doc_.editsMade();
@@ -748,7 +744,7 @@ ui::StoreResult ProjectSession::discardRecovery()
 bool ProjectSession::decodeInto(const std::string& name, const fs::path& file, std::string& error)
 {
     std::vector<std::uint8_t> bytes;
-    if (!platform::readFile(file, bytes, error)) {
+    if (!platform::readFile(file, bytes, error, engine::kMaxWavFileBytes)) {
         return false;
     }
     engine::DecodeResult d = engine::decodeWav(bytes, name);
@@ -852,7 +848,7 @@ ui::StoreResult ProjectSession::loadAudition(const std::string& folder, const st
     const fs::path source = fromUtf8(folder) / fromUtf8(file);
     std::vector<std::uint8_t> bytes;
     std::string error;
-    if (!platform::readFile(source, bytes, error)) {
+    if (!platform::readFile(source, bytes, error, engine::kMaxWavFileBytes)) {
         return {false, screenText("CANNOT PLAY: " + error)};
     }
     engine::DecodeResult d = engine::decodeWav(bytes, file);

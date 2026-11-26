@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <new>
 
 namespace tracker::engine {
 
@@ -49,7 +50,7 @@ void cappedFree(void* p, void*) { std::free(p); }
 
 } // namespace
 
-DecodeResult decodeWav(std::span<const std::uint8_t> bytes, std::string_view name)
+static DecodeResult decodeUnguarded(std::span<const std::uint8_t> bytes, std::string_view name)
 {
     DecodeResult result;
     drwav wav;
@@ -63,20 +64,22 @@ DecodeResult decodeWav(std::span<const std::uint8_t> bytes, std::string_view nam
         result.error = "not a readable WAV file";
         return result;
     }
+    // dr_wav's own memory goes back however this ends, an exception included.
+    struct Close {
+        drwav* w;
+        ~Close() { drwav_uninit(w); }
+    } close{&wav};
     const unsigned inChannels = wav.channels;
     const drwav_uint64 frames = wav.totalPCMFrameCount;
     if (inChannels == 0 || wav.sampleRate == 0) {
-        drwav_uninit(&wav);
         result.error = "WAV file has no channels or no sample rate";
         return result;
     }
     if (inChannels > kMaxChannels) {
-        drwav_uninit(&wav);
         result.error = "WAV file has too many channels";
         return result;
     }
     if (frames == 0 || frames > kMaxFrames) {
-        drwav_uninit(&wav);
         result.error = frames == 0 ? "WAV file is empty" : "WAV file is too long";
         return result;
     }
@@ -118,7 +121,6 @@ DecodeResult decodeWav(std::span<const std::uint8_t> bytes, std::string_view nam
             }
         }
     }
-    drwav_uninit(&wav);
     if (read == 0) {
         result.error = "could not read audio data";
         return result;
@@ -129,6 +131,19 @@ DecodeResult decodeWav(std::span<const std::uint8_t> bytes, std::string_view nam
     sample->cues = std::move(cues);
     result.sample = std::move(sample);
     return result;
+}
+
+DecodeResult decodeWav(std::span<const std::uint8_t> bytes, std::string_view name)
+{
+    // A long file needs its decoded copy as well as its bytes: without the memory for both,
+    // the import or audition fails with a message instead of ending the app.
+    try {
+        return decodeUnguarded(bytes, name);
+    } catch (const std::bad_alloc&) {
+        DecodeResult result;
+        result.error = "not enough memory for this WAV file";
+        return result;
+    }
 }
 
 std::shared_ptr<const SampleData> makeSample(std::vector<float> interleaved, int channels, int sampleRate,

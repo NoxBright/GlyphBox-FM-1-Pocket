@@ -44,6 +44,7 @@
 #include "tracker/engine/synth/drawn_waves.hpp"
 #include "tracker/engine/version.hpp"
 #include "tracker/platform/audio.hpp"
+#include "tracker/platform/files.hpp"
 #include "tracker/platform/input.hpp"
 #include "tracker/platform/midi.hpp"
 #include "tracker/platform/platform.hpp"
@@ -235,7 +236,7 @@ bool saveScreenshot(const std::filesystem::path& path, const tracker::ui::Frameb
 {
     const std::vector<std::uint8_t> png = tracker::ui::encodePng(fb, palette, scale);
     const bool ok = !png.empty() && writeFile(path, png.data(), png.size());
-    std::printf("  screenshot %s: %s\n", ok ? "saved" : "FAILED", path.string().c_str());
+    std::printf("  screenshot %s: %s\n", ok ? "saved" : "FAILED", tracker::platform::pathText(path).c_str());
     return ok;
 }
 
@@ -391,10 +392,10 @@ int main(int argc, char** argv)
             const std::filesystem::path beside = platform::appFolder();
             if (platform::isWritableFolder(beside)) {
                 dataRoot = beside;
-                std::printf("  data: %s (beside the app)\n", dataRoot.string().c_str());
+                std::printf("  data: %s (beside the app)\n", platform::pathText(dataRoot).c_str());
             } else {
                 dataRoot = platform::userDataDir();
-                std::printf("  data: %s (the app's folder can't be written)\n", dataRoot.string().c_str());
+                std::printf("  data: %s (the app's folder can't be written)\n", platform::pathText(dataRoot).c_str());
             }
         }
         return dataRoot;
@@ -435,7 +436,7 @@ int main(int argc, char** argv)
     if (opts.autosaveGiven) {
         sessionSettings.autosaveSeconds = std::max(0, static_cast<int>(std::lround(opts.autosaveSeconds)));
     }
-    std::printf("  settings: %s\n", settingsFile.empty() ? "(none)" : settingsFile.string().c_str());
+    std::printf("  settings: %s\n", settingsFile.empty() ? "(none)" : platform::pathText(settingsFile).c_str());
     for (const std::string& w : settingsWarnings) {
         std::printf("  settings warning: %s\n", w.c_str());
     }
@@ -497,8 +498,8 @@ int main(int argc, char** argv)
     session.newProject();
     session.setAutosaveInterval(sessionSettings.autosaveSeconds);
     session.setDemoFolder(platform::appDir() / "demos"); // M5.3: copied beside the app by the build
-    std::printf("  demos: %d in %s\n", session.demoCount(), (platform::appDir() / "demos").string().c_str());
-    std::printf("  projects: %s\n", projectsDir.string().c_str());
+    std::printf("  demos: %d in %s\n", session.demoCount(), platform::pathText(platform::appDir() / "demos").c_str());
+    std::printf("  projects: %s\n", platform::pathText(projectsDir).c_str());
     const ui::Recovery recovery = session.recovery();
     if (recovery.available) {
         std::printf("  recovery: unsaved work from %s (%s)\n", recovery.when.c_str(),
@@ -604,7 +605,7 @@ int main(int argc, char** argv)
             std::printf("  %s\n", line.c_str());
         }
     }
-    std::printf("  exports: %s\n", session.exportRoot().string().c_str());
+    std::printf("  exports: %s\n", platform::pathText(session.exportRoot()).c_str());
     ui::PadGrammar grammar;
     ui::AppShell shell;
     shell.setScreen(opts.screen == StartScreen::Song ? ui::AppShell::Song : ui::AppShell::Phrase);
@@ -727,10 +728,10 @@ int main(int argc, char** argv)
                 std::filesystem::create_directories(folder, ec);
                 const std::filesystem::path path = app::nextScreenshotPath(folder);
                 if (path.empty()) {
-                    std::printf("  screenshot: all 999 names in %s are used\n", folder.string().c_str());
+                    std::printf("  screenshot: all 999 names in %s are used\n", platform::pathText(folder).c_str());
                     shell.shotDone("FULL");
                 } else if (saveScreenshot(path, shot, palette, 4)) {
-                    const std::string stem = path.stem().string(); // screenshot-004
+                    const std::string stem = platform::pathText(path.stem()); // screenshot-004
                     shell.shotDone("SAVED", "#" + stem.substr(stem.size() - 3));
                 } else {
                     shell.shotDone("FAILED");

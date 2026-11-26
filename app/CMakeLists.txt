@@ -24,6 +24,8 @@ if(WIN32)
     set(TRACKER_ICON_FILE ${PROJECT_SOURCE_DIR}/assets/icons/glyphbox.ico)
     configure_file(${CMAKE_CURRENT_SOURCE_DIR}/glyphbox.rc.in ${CMAKE_CURRENT_BINARY_DIR}/glyphbox.rc @ONLY)
     target_sources(tracker PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/glyphbox.rc)
+    # UTF-8 as the process code page: paths with any characters work (merged with the linker's manifest).
+    target_sources(tracker PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/glyphbox.manifest)
 endif()
 tracker_set_warnings(tracker)
 
@@ -56,6 +58,9 @@ add_custom_command(TARGET tracker POST_BUILD
 add_executable(tracker_render render_main.cpp ${PROJECT_SOURCE_DIR}/cmake/realtime_alloc_guard.cpp)
 set_target_properties(tracker_render PROPERTIES OUTPUT_NAME glyphbox-render)
 target_link_libraries(tracker_render PRIVATE tracker_session tracker_engine tracker_platform)
+if(WIN32)
+    target_sources(tracker_render PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/glyphbox.manifest)
+endif()
 tracker_set_warnings(tracker_render)
 
 # Packaging (M5.4): `cpack --config build/<preset>/CPackConfig.cmake -C Release` makes

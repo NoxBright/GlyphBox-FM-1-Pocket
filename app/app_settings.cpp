@@ -343,7 +343,7 @@ ui::StoreResult AppSettings::apply(const ui::Settings& next)
     if (!path_.empty()) {
         std::string error;
         if (!saveSettingsFile(path_, file_, error)) {
-            std::fprintf(stderr, "settings %s: %s\n", path_.string().c_str(), error.c_str());
+            std::fprintf(stderr, "settings %s: %s\n", platform::pathText(path_).c_str(), error.c_str());
             return {false, "SETTINGS NOT SAVED: " + upper(error).substr(0, 19)};
         }
     }

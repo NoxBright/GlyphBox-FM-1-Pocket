@@ -13,6 +13,7 @@
 #include "session.hpp"
 
 #include "tracker/platform/audio.hpp"
+#include "tracker/platform/files.hpp"
 #include "tracker/platform/input.hpp"
 #include "tracker/platform/platform.hpp"
 #include "tracker/platform/window.hpp"
@@ -86,7 +87,7 @@ public:
     bool midiInOpen() const override { return hooks_.midi != nullptr && hooks_.midi->clockInOpen(); }
     int maxScale() const override { return hooks_.window ? hooks_.window->maxScale() : 1; }
     int currentScale() const override { return hooks_.window ? hooks_.window->pixelScale() : 1; }
-    std::string settingsPath() const override { return path_.string(); }
+    std::string settingsPath() const override { return platform::pathText(path_); }
     std::string takeKeyPress() override { return hooks_.takeKeyPress ? hooks_.takeKeyPress() : std::string(); }
     std::string exportRootFor(const ui::Settings& s) const override;
 

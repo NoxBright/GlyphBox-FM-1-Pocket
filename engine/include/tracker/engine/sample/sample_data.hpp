@@ -18,6 +18,9 @@ namespace tracker::engine {
 // slots below model::kSampleSlots.
 inline constexpr int kAuditionSlot = 128;
 inline constexpr int kSampleBankSlots = kAuditionSlot + 1;
+// The largest WAV file read for a sample: 1 GB, about 93 minutes of 16-bit stereo at
+// 48 kHz. Decoding needs about three times the file in memory at once.
+inline constexpr std::uint64_t kMaxWavFileBytes = std::uint64_t{1} << 30;
 
 struct SampleData {
     int channels = 1;            // 1 (mono) or 2 (stereo)

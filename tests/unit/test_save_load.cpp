@@ -744,3 +744,26 @@ TEST_CASE("projects whose samples share a name each play their own; a re-import 
     REQUIRE(r.library.get(0x10) != nullptr);
     CHECK(r.library.get(0x10)->frames == 300);
 }
+
+TEST_CASE("paths with any characters: read, written and named in messages without throwing")
+{
+    // Cyrillic, CJK and an emoji: outside every Windows ANSI code page together. path::string()
+    // would throw here on Windows; pathText gives UTF-8.
+    TempDir t;
+    const fs::path folder = t.path / fs::path(std::u8string(u8"Пример 音 \U0001F3B5"));
+    const fs::path file = folder / fs::path(std::u8string(u8"кик.wav"));
+    CHECK(platform::pathText(fs::path(std::u8string(u8"кик.wav"))) == "\xD0\xBA\xD0\xB8\xD0\xBA.wav");
+
+    std::vector<std::uint8_t> got;
+    std::string error;
+    CHECK_FALSE(platform::readFile(file, got, error)); // missing: an error message, not an exception
+    CHECK(error.find("\xD0\xBA\xD0\xB8\xD0\xBA.wav") != std::string::npos);
+
+    REQUIRE(platform::writeFileAtomic(file, bytes("RIFF0000"), error));
+    REQUIRE(platform::readFile(file, got, error));
+    CHECK(got == bytes("RIFF0000"));
+
+    // A size limit: the file is refused before it is read.
+    CHECK_FALSE(platform::readFile(file, got, error, 4));
+    CHECK(error.find("too big") != std::string::npos);
+}

@@ -107,7 +107,7 @@ int main(int argc, char** argv)
         std::string why;
         if (!engine::io::isSafeSampleFileName(name)) {
             why = "not a plain file name";
-        } else if (platform::readFile(samples / std::filesystem::path(std::u8string(name.begin(), name.end())), wav, why)) {
+        } else if (platform::readFile(samples / std::filesystem::path(std::u8string(name.begin(), name.end())), wav, why, engine::kMaxWavFileBytes)) {
             engine::DecodeResult d = engine::decodeWav(wav, name);
             bank[i] = d.sample;
             why = d.error;

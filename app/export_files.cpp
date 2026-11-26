@@ -1,6 +1,7 @@
 #include "export_files.hpp"
 
 #include "tracker/engine/io/wav_writer.hpp"
+#include "tracker/platform/files.hpp"
 
 #include <algorithm>
 #include <array>
@@ -41,7 +42,7 @@ public:
             w->dither = 0x9E3779B9u + static_cast<std::uint32_t>(s) * 0x85EBCA6Bu; // fixed: the same export, the same bytes
             w->out.open(w->part, std::ios::binary | std::ios::trunc);
             if (!w->out) {
-                error_ = "cannot write " + w->part.string();
+                error_ = "cannot write " + platform::pathText(w->part);
                 return;
             }
             const auto head = header(0);
@@ -82,7 +83,7 @@ public:
         }
         w->frames += stereo.size() / 2;
         if (!w->out) {
-            error_ = "write failed: " + w->part.string();
+            error_ = "write failed: " + platform::pathText(w->part);
             return false;
         }
         return true;
@@ -103,7 +104,7 @@ public:
             w->out.close();
             std::error_code ec;
             if (!w->out.good() && error_.empty()) {
-                error_ = "write failed: " + w->part.string();
+                error_ = "write failed: " + platform::pathText(w->part);
             }
             if (!error_.empty() || !keep[static_cast<std::size_t>(s)]) {
                 fs::remove(w->part, ec);
@@ -111,7 +112,7 @@ public:
             }
             fs::rename(w->part, w->final, ec);
             if (ec) {
-                error_ = "cannot rename " + w->part.string() + ": " + ec.message();
+                error_ = "cannot rename " + platform::pathText(w->part) + ": " + ec.message();
                 fs::remove(w->part, ec);
                 continue;
             }
@@ -153,7 +154,7 @@ ExportFilesResult exportToFolder(const engine::model::Song& song, const engine::
     std::error_code ec;
     fs::create_directories(folder, ec);
     if (ec) {
-        result.error = "cannot create " + folder.string() + ": " + ec.message();
+        result.error = "cannot create " + platform::pathText(folder) + ": " + ec.message();
         return result;
     }
     // An earlier export's files stay until this one has succeeded (see below), so a cancelled
