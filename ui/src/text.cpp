@@ -2,6 +2,7 @@
 
 #include "tracker/ui/layout.hpp"
 
+#include <algorithm>
 #include <cstddef>
 
 namespace tracker::ui {

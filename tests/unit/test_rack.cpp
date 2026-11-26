@@ -12,6 +12,7 @@
 
 #include <doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <vector>

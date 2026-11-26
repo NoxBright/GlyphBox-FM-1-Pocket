@@ -72,6 +72,19 @@ jobs:
       - name: Test (Release)
         run: ctest --preset ninja-release
 
+      # When a unit test crashes, CI says only which test case: run the failing cases again with
+      # every check printed (doctest -s), so the last line before the crash shows where it is.
+      - name: Where the unit tests stopped (on failure)
+        if: failure()
+        shell: bash
+        run: |
+          for config in Release Debug; do
+            exe=build/ninja/tests/$config/tracker_unit_tests
+            [ -x "$exe" ] || [ -x "$exe.exe" ] || continue
+            echo "== $config"
+            "$exe" -s -tc="sample screen: SLICE*" 2>&1 | tail -n 40 || true
+          done
+
       # M5.4: the Release build as a zip (Windows: Glyph-Box.exe and its runtime; macOS: Glyph-Box.app).
       - name: Package
         run: cpack --config build/ninja/CPackConfig.cmake -C Release -B build/package

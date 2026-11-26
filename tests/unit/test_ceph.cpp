@@ -13,6 +13,7 @@
 #include "tracker/ui/framebuffer.hpp"
 #include "tracker/ui/screens/instrument_screen.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <memory>

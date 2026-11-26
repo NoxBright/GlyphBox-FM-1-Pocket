@@ -2,6 +2,7 @@
 
 #include "tracker/engine/sample/sample_params.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstring>

@@ -2,6 +2,7 @@
 
 #include "tracker/engine/rack/effect_info.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace tracker::engine {

@@ -2,6 +2,7 @@
 
 #include "tracker/engine/io/wav_writer.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <fstream>

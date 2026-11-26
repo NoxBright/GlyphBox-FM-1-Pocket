@@ -18,6 +18,7 @@
 
 #include <doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <atomic>
 #include <cstring>
