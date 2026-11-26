@@ -92,9 +92,11 @@ public:
     // Finishes every file; keeps stream s only if keep[s]. Returns the kept files.
     std::vector<fs::path> finish(const std::array<bool, kStreams>& keep)
     {
-        std::vector<fs::path> kept;
-        for (int s = 0; s < kStreams; ++s) {
-            WavStream* w = streams_[static_cast<std::size_t>(s)].get();
+        // First every file's header, closed and checked; only when all of them are whole does
+        // any take the place of the last export's file. A failure partway never leaves a new
+        // mix beside old stems.
+        for (const auto& stream : streams_) {
+            WavStream* w = stream.get();
             if (w == nullptr) {
                 continue;
             }
@@ -102,10 +104,17 @@ public:
             w->out.seekp(0);
             w->out.write(reinterpret_cast<const char*>(head.data()), static_cast<std::streamsize>(head.size()));
             w->out.close();
-            std::error_code ec;
             if (!w->out.good() && error_.empty()) {
                 error_ = "write failed: " + platform::pathText(w->part);
             }
+        }
+        std::vector<fs::path> kept;
+        for (int s = 0; s < kStreams; ++s) {
+            WavStream* w = streams_[static_cast<std::size_t>(s)].get();
+            if (w == nullptr) {
+                continue;
+            }
+            std::error_code ec;
             if (!error_.empty() || !keep[static_cast<std::size_t>(s)]) {
                 fs::remove(w->part, ec);
                 continue;

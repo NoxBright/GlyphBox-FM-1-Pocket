@@ -52,20 +52,9 @@ struct Window::Impl {
     int logicalH = 0;
     bool vsync = false;
     bool videoInitialised = false;
-    std::vector<std::uint8_t> clipboardPng; // what the clipboard hands out, kept until the next copy
-    std::vector<std::uint8_t> clipboardBmp;
-    bool clipboardOurs = false;
 
     ~Impl()
     {
-#ifndef _WIN32
-        // macOS, X11 and Wayland ask for the data only when something pastes, through a callback
-        // into this object: it must not outlive it. (Windows takes a copy when it is set, and
-        // keeps the picture on the clipboard after the app closes.)
-        if (clipboardOurs && videoInitialised) {
-            SDL_ClearClipboardData();
-        }
-#endif
         if (texture) SDL_DestroyTexture(texture);
         if (renderer) SDL_DestroyRenderer(renderer);
         if (window) SDL_DestroyWindow(window);
@@ -74,6 +63,22 @@ struct Window::Impl {
 };
 
 namespace {
+
+// What COPY put on the clipboard (decision 0058). macOS, X11 and Wayland ask for it only when
+// something pastes, through a callback that may come while SDL still runs after the window has
+// gone, so it is kept for the whole process instead of in the window. Nothing clears the
+// clipboard at exit either: by then another program may own it, and clearing would wipe
+// whatever was copied there. (Windows takes its own copy when it is set.)
+struct ClipboardImages {
+    std::vector<std::uint8_t> png;
+    std::vector<std::uint8_t> bmp;
+};
+
+ClipboardImages& clipboardImages()
+{
+    static auto* images = new ClipboardImages(); // never freed: the clipboard may ask until the end
+    return *images;
+}
 
 // Initial whole-number scale: the largest that leaves room for the title bar
 // and window border inside the display's usable area.
@@ -247,36 +252,35 @@ bool Window::copyImageToClipboard(std::vector<std::uint8_t> png, std::vector<std
     if (png.empty() && bmp.empty()) {
         return false;
     }
-    impl_->clipboardPng = std::move(png);
-    impl_->clipboardBmp = std::move(bmp);
+    ClipboardImages& images = clipboardImages();
+    images.png = std::move(png);
+    images.bmp = std::move(bmp);
     const char* mimes[2];
     std::size_t count = 0;
 #ifdef _WIN32
     // SDL's Windows clipboard puts only the first image type there: the DIB every Windows
     // program pastes. (PNG is there for the other systems.)
-    if (!impl_->clipboardBmp.empty()) {
+    if (!images.bmp.empty()) {
         mimes[count++] = "image/bmp";
     }
-    if (!impl_->clipboardPng.empty()) {
+    if (!images.png.empty()) {
         mimes[count++] = "image/png";
     }
 #else
-    if (!impl_->clipboardPng.empty()) {
+    if (!images.png.empty()) {
         mimes[count++] = "image/png"; // first: the format most programs on macOS and Linux prefer
     }
-    if (!impl_->clipboardBmp.empty()) {
+    if (!images.bmp.empty()) {
         mimes[count++] = "image/bmp";
     }
 #endif
     auto provide = [](void* userdata, const char* mime, size_t* size) -> const void* {
-        const auto* impl = static_cast<const Impl*>(userdata);
-        const std::vector<std::uint8_t>& data =
-            mime != nullptr && std::strcmp(mime, "image/png") == 0 ? impl->clipboardPng : impl->clipboardBmp;
+        const auto* held = static_cast<const ClipboardImages*>(userdata);
+        const std::vector<std::uint8_t>& data = mime != nullptr && std::strcmp(mime, "image/png") == 0 ? held->png : held->bmp;
         *size = data.size();
         return data.empty() ? nullptr : data.data();
     };
-    impl_->clipboardOurs = SDL_SetClipboardData(provide, nullptr, impl_.get(), mimes, count);
-    return impl_->clipboardOurs;
+    return SDL_SetClipboardData(provide, nullptr, &images, mimes, count);
 }
 
 void Window::setScale(int scale)

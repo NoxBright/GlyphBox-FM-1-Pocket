@@ -74,7 +74,8 @@ float peakOf(const std::vector<float>& x)
 
 TEST_CASE("audition: the engine plays the audition slot as it is, until Stop; no song can reach that slot")
 {
-    Engine engine(kRate);
+    auto owned = std::make_unique<Engine>(kRate); // about 1 MB: never on the stack
+    Engine& engine = *owned;
     SampleLibrary library(&engine);
     std::vector<float> tone(4 * 4800);
     for (std::size_t i = 0; i < tone.size(); ++i) {
@@ -152,7 +153,8 @@ TEST_CASE("File screen: START on a WAV auditions it on the instrument's track; o
 
 TEST_CASE("audition: the next WAV goes into the other slot, so the one playing fades out instead of stopping dead")
 {
-    Engine engine(kRate);
+    auto owned = std::make_unique<Engine>(kRate); // about 1 MB: never on the stack
+    Engine& engine = *owned;
     SampleLibrary library(&engine);
     const auto toneAt = [](double hz) {
         std::vector<float> t(4 * 4800);
@@ -209,7 +211,8 @@ TEST_CASE("File screen: auditions take turns between the two audition slots")
 
 TEST_CASE("with no audio device, idle() keeps the engine's queues drained and drops playback")
 {
-    Engine engine(kRate);
+    auto owned = std::make_unique<Engine>(kRate); // about 1 MB: never on the stack
+    Engine& engine = *owned;
     SampleLibrary library(&engine);
     std::vector<float> tone(480, 0.25f);
     // Far more sample swaps than may be in flight: each frame's idle() takes them, collect()

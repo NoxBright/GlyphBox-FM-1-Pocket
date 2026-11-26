@@ -33,15 +33,20 @@ public:
         version_.fetch_add(1, std::memory_order_acq_rel); // odd: being written
         frame_.store(frame, std::memory_order_relaxed);
         ns_.store(nowNs, std::memory_order_relaxed);
+        running_.store(true, std::memory_order_relaxed);
         version_.fetch_add(1, std::memory_order_release); // even: consistent
     }
     // When the device has stopped (closed, or about to reopen): read() is false again until a
     // new device's first callback, so nothing is timed against a clock that is no longer running.
     void clear() noexcept
     {
-        version_.store(0, std::memory_order_release);
+        // Written like a publish (the version only grows), so a read that began before this
+        // can never pass its check with half the old stamp and half of what follows.
+        version_.fetch_add(1, std::memory_order_acq_rel);
         frame_.store(0, std::memory_order_relaxed);
         ns_.store(0, std::memory_order_relaxed);
+        running_.store(false, std::memory_order_relaxed);
+        version_.fetch_add(1, std::memory_order_release);
     }
     // Any thread. False until the first callback (and after clear()).
     bool read(std::uint64_t& frame, std::uint64_t& ns) const noexcept
@@ -53,9 +58,10 @@ public:
             }
             frame = frame_.load(std::memory_order_relaxed);
             ns = ns_.load(std::memory_order_relaxed);
+            const bool running = running_.load(std::memory_order_relaxed);
             std::atomic_thread_fence(std::memory_order_acquire);
             if (version_.load(std::memory_order_relaxed) == v) {
-                return v != 0;
+                return running;
             }
         }
         return false;
@@ -65,6 +71,7 @@ private:
     std::atomic<std::uint64_t> version_{0};
     std::atomic<std::uint64_t> frame_{0};
     std::atomic<std::uint64_t> ns_{0};
+    std::atomic<bool> running_{false}; // a device has published, and not been cleared since
 };
 
 // The sender's queue: events waiting to be sent, in frame order. Sent events

@@ -623,3 +623,23 @@ TEST_CASE("review fixes: a phrase with settings of its own is not free; Undo cle
     r.act(ActionType::Undo);
     CHECK(r.shell.songScreen().status().empty());
 }
+
+TEST_CASE("file: Undo clears the IMPORTED line; a chip instrument made with an empty name has none")
+{
+    Rig r(AppShell::Phrase);
+    FolderStore store;
+    r.ctx.store = &store;
+    r.put(0, 0, 48); // instrument 01, a Sample
+    r.act(ActionType::NavScreen, Direction::Right);
+    r.act(ActionType::NavScreen, Direction::Up);
+    REQUIRE(r.shell.screen() == AppShell::File);
+    FileScreen& f = r.shell.fileScreen();
+    r.move(Direction::Down, 2); // bass.wav
+    r.act(ActionType::Confirm);
+    REQUIRE(store.imports.size() == 1);
+    REQUIRE_FALSE(f.message().empty());
+    r.act(ActionType::Undo);
+    CHECK(f.message().empty());
+
+    CHECK(engine::makeChipInstrument(InstrumentType::Pulse, std::string_view{}).name[0] == '\0');
+}

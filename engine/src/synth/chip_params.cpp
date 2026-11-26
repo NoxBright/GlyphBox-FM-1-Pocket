@@ -100,7 +100,9 @@ Instrument makeChipInstrument(InstrumentType type, std::string_view name) noexce
 {
     Instrument inst;
     inst.type = type;
-    std::memcpy(inst.name.data(), name.data(), std::min(name.size(), inst.name.size()));
+    if (!name.empty()) { // an empty string_view may hold a null pointer
+        std::memcpy(inst.name.data(), name.data(), std::min(name.size(), inst.name.size()));
+    }
     ChipParams p;
     p.shape = type == InstrumentType::Pulse ? std::uint8_t{0x80} : std::uint8_t{0};
     writeChipParams(inst, p);

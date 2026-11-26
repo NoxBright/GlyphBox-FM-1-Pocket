@@ -37,6 +37,7 @@ public:
     int row() const noexcept { return row_; }
     int instrument() const noexcept { return instrument_; }
     const std::string& message() const noexcept { return message_; }
+    void leave() override { message_.clear(); } // also on Undo: "IMPORTED ..." would no longer be true
 
     // The sample slot an import goes to: the instrument's, or (for an empty
     // instrument) the slot with the instrument's own number.
