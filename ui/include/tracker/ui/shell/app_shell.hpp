@@ -21,6 +21,7 @@
 #include "tracker/ui/screens/phrase_screen.hpp"
 #include "tracker/ui/screens/song_screen.hpp"
 #include "tracker/ui/screens/table_screen.hpp"
+#include "tracker/ui/screens/voice_screen.hpp"
 #include "tracker/ui/screens/wave_screen.hpp"
 #include "tracker/ui/shell/screen.hpp"
 #include "tracker/ui/widgets.hpp"
@@ -44,8 +45,8 @@ public:
     // each row you left; the other screens go back to the one they hang from.
     enum ScreenId : int {
         Song = 0, Chain, Phrase, Instrument, Table, ScreenCount,
-        Project = ScreenCount, Groove, File, Rack, Mixer, SampleEdit, WaveEdit, Settings, History, PhraseFx,
-        LastScreen = PhraseFx
+        Project = ScreenCount, Groove, File, Rack, Mixer, SampleEdit, WaveEdit, Settings, History, PhraseFx, Voice,
+        LastScreen = Voice
     };
     static constexpr int kScreenTotal = LastScreen + 1; // every screen, main row and off it
 
@@ -100,6 +101,7 @@ public:
     SettingsScreen& settingsScreen() noexcept { return as<SettingsScreen>(Settings); }
     HistoryScreen& historyScreen() noexcept { return as<HistoryScreen>(History); }
     PhraseFunctionsScreen& phraseFunctionsScreen() noexcept { return as<PhraseFunctionsScreen>(PhraseFx); }
+    VoiceScreen& voiceScreen() noexcept { return as<VoiceScreen>(Voice); }
 
 private:
     // Every screen, by its ScreenId; each is made once, in the constructor, as its own type.
@@ -120,10 +122,11 @@ private:
     const Screen& active() const noexcept;
     bool offRow() const noexcept { return current_ >= ScreenCount; }
     bool instrumentIsSample(const ScreenContext& ctx) const noexcept;
+    bool instrumentIsSynth(const ScreenContext& ctx) const noexcept;
     int mapColumn() const noexcept
     {
         return current_ == PhraseFx || current_ == Groove                             ? Phrase
-               : (current_ == File || current_ == SampleEdit || current_ == WaveEdit) ? Instrument
+               : (current_ == File || current_ == SampleEdit || current_ == WaveEdit || current_ == Voice) ? Instrument
                : offRow()                                                             ? Song // the top and bottom rows
                                                                                       : current_;
     }

@@ -17,6 +17,7 @@
 
 #include "tracker/engine/synth/ceph_params.hpp"
 #include "tracker/engine/synth/envelope.hpp"
+#include "tracker/engine/synth/voice_shaper.hpp"
 
 #include <array>
 #include <cstdint>
@@ -31,7 +32,9 @@ public:
     static constexpr int kPluckMaxDelay = 12000; // C-0 at 192 kHz needs 11743 frames
     static constexpr int kPluckRefRate = 48000; // PLUCK's damping, decay and brightness are tuned here
 
-    void start(const CephParams& p, const EnvelopeParams& env, std::uint8_t note, float gain, int outputRate) noexcept;
+    // `voice`: the instrument's VOICE settings (decision 0072), or none; `beatFrames` for a synced LFO.
+    void start(const CephParams& p, const EnvelopeParams& env, std::uint8_t note, float gain, int outputRate,
+               const model::VoiceSettings* voice = nullptr, double beatFrames = 24000.0) noexcept;
     void release(float seconds = kReleaseSeconds) noexcept;
     void setGain(float gain) noexcept;
     void setPitch(double semitones) noexcept;
@@ -105,6 +108,9 @@ private:
     int pluckD0_ = 1;           // the delay line's length, whole frames
     float pluckFrac_ = 0.0f;    // and its fraction
     float pluckDecay_ = 1.0f;   // feedback per trip round the string
+
+    VoiceShaper shaper_;       // decision 0072
+    double shaperPitch_ = 0.0; // the pitch the increment was worked out with
 
     Envelope env_;
     float gain_ = 1.0f;

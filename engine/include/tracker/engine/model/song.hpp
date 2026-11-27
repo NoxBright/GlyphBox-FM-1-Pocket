@@ -270,6 +270,36 @@ struct PhraseSettings {
     bool operator==(const PhraseSettings&) const = default;
 };
 
+// --- Voice settings (decision 0072) ----------------------------------------------------
+// Per instrument, for the synth types (PULSE, WAVE, NOISE, CEPH): a filter, an LFO, a pitch
+// envelope and a pan, on the VOICE screen. All zeros is "nothing": the filter off (and, when
+// turned on, wide open), no LFO, no pitch envelope, centre. So a song without them, or an
+// instrument that never had them, sounds exactly as before.
+
+enum class VoiceFilter : std::uint8_t { Off = 0, Low, High, Band, Count };
+enum class LfoTarget : std::uint8_t { Off = 0, Pitch, Level, Cutoff, Pan, Timbre, Count }; // TIMBRE: CEPH only
+enum class LfoShape : std::uint8_t { Sine = 0, Triangle, Square, Saw, Random, Count };
+
+struct VoiceSettings {
+    std::uint8_t filter = 0;      // VoiceFilter
+    std::uint8_t cutoffDrop = 0;  // FF - CUTOFF: 0 is wide open (20 kHz), FF fully closed (20 Hz)
+    std::uint8_t resonance = 0;
+    std::int8_t filterEnv = 0;    // how far the volume envelope moves the cutoff, +- 6 octaves at +-127
+    std::uint8_t lfoTarget = 0;   // LfoTarget
+    std::uint8_t lfoRate = 0;     // free: 0.05-30 Hz; synced: one of the 12 note values
+    std::uint8_t lfoDepth = 0;
+    std::uint8_t lfoShape = 0;    // LfoShape
+    std::uint8_t lfoSync = 0;     // 0 free (Hz), 1 a note value at the tempo
+    std::int8_t pitchAmount = 0;  // semitones at the note's start, -48..+48
+    std::uint8_t pitchTime = 0;   // how fast it falls back: 5 ms .. 2 s
+    std::int8_t pan = 0;          // -127 left .. +127 right
+    std::array<std::uint8_t, 4> reserved{}; // must stay 0
+
+    std::uint8_t cutoff() const noexcept { return static_cast<std::uint8_t>(0xFF - cutoffDrop); }
+    bool plain() const noexcept { return *this == VoiceSettings{}; }
+    bool operator==(const VoiceSettings&) const = default;
+};
+
 // --- The song --------------------------------------------------------------------
 
 struct Song {
@@ -286,6 +316,7 @@ struct Song {
     std::array<DrawnWave, kWaveCount> waves{};
     std::array<SliceStarts, kInstrumentCount> slices{}; // decision 0056
     std::array<PhraseSettings, kPhraseCount> phraseSettings{}; // decision 0060
+    std::array<VoiceSettings, kInstrumentCount> voices{};      // decision 0072
 
     static constexpr std::array<Groove, kGrooveCount> defaultGrooves() noexcept
     {
@@ -312,6 +343,7 @@ static_assert(sizeof(Mixer) == 96);
 static_assert(sizeof(DrawnWave) == 16 + kWaveFrames * kWaveLength);
 static_assert(sizeof(SliceStarts) == 2 * kSliceCount && alignof(SliceStarts) == 1);
 static_assert(sizeof(PhraseSettings) == 4 && alignof(PhraseSettings) == 1);
+static_assert(sizeof(VoiceSettings) == 16 && alignof(VoiceSettings) == 1);
 
 // Byte-aligned except ProjectSettings (u16/u32), so no hidden padding anywhere:
 static_assert(alignof(PhraseStep) == 1 && alignof(Chain) == 1 && alignof(Rack) == 1);
@@ -320,7 +352,7 @@ static_assert(sizeof(Song) == sizeof(ProjectSettings) + kSongRows * sizeof(SongR
                                   kTableCount * sizeof(Table) + kGrooveCount * sizeof(Groove) +
                                   kTrackCount * sizeof(Rack) + kSampleSlots * sizeof(SampleSlot) + sizeof(Mixer) +
                                   kWaveCount * sizeof(DrawnWave) + kInstrumentCount * sizeof(SliceStarts) +
-                                  kPhraseCount * sizeof(PhraseSettings),
+                                  kPhraseCount * sizeof(PhraseSettings) + kInstrumentCount * sizeof(VoiceSettings),
               "Song must have no padding between pools");
 
 // DESIGN.md §5.3: the song is small plain data.

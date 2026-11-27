@@ -29,7 +29,8 @@ double polyBlep(double t, double dt) noexcept
 } // namespace
 
 void ChipVoice::start(model::InstrumentType type, const ChipParams& p, const EnvelopeParams& env, std::uint8_t note,
-                      float gain, int outputRate, const DrawnWaveTables* drawn) noexcept
+                      float gain, int outputRate, const DrawnWaveTables* drawn, const model::VoiceSettings* voice,
+                      double beatFrames) noexcept
 {
     type_ = type;
     rate_ = std::max(1, outputRate);
@@ -54,12 +55,19 @@ void ChipVoice::start(model::InstrumentType type, const ChipParams& p, const Env
     noisePhase_ = 0.0;
     white_ = 0x12345678u;
     lowpass_ = 0.0f;
+    pink_ = {};
+    brown_ = 0.0f;
+    metal_ = {};
+    crackle_ = 0.0f;
+    crackleDecay_ = std::exp(-1.0f / (0.0005f * static_cast<float>(rate_))); // a click lasts about half a millisecond
     noisePrev_ = noiseCur_ = 1.0f;
     stepLfsr();
     noiseCur_ = noiseNext_;
     noisePrev_ = noiseCur_;
     stepLfsr();
 
+    shaper_.start(voice, rate_, beatFrames, false);
+    shaperPitch_ = shaper_.pitchSemitones();
     updateIncrement();
     env_.start(env, rate_);
     gain_ = gain;
@@ -72,7 +80,7 @@ void ChipVoice::start(model::InstrumentType type, const ChipParams& p, const Env
 
 void ChipVoice::updateIncrement() noexcept
 {
-    const double semis = noteSemitones_ + pitchOffset_ + sweepOffset_;
+    const double semis = noteSemitones_ + pitchOffset_ + sweepOffset_ + shaperPitch_;
     increment_ = std::clamp(440.0 * std::exp2((semis - 57.0) / 12.0) / rate_, 1.0e-6, 0.49);
     if (type_ == model::InstrumentType::Wave) {
         if (isDrawnWave(shape_)) {
@@ -179,11 +187,44 @@ float ChipVoice::oscillator() noexcept
         }
         break;
     case model::InstrumentType::Noise:
-        if (noise_ == NoiseMode::White) {
+        if (noise_ == NoiseMode::Metal) {
+            // Six square waves at the inharmonic ratios of a cymbal circuit, above the note.
+            constexpr double kRatios[6] = {1.0, 1.4827, 1.8003, 2.5460, 2.6303, 3.8968};
+            double sum = 0.0;
+            for (std::size_t k = 0; k < metal_.size(); ++k) {
+                metal_[k] += increment_ * 4.0 * kRatios[k];
+                metal_[k] -= std::floor(metal_[k]);
+                sum += metal_[k] < 0.5 ? 1.0 : -1.0;
+            }
+            y = sum / 6.0;
+        } else if (noise_ == NoiseMode::Crackle) {
+            // Sparse clicks of random size, more of them the higher the note.
             white_ ^= white_ << 13;
             white_ ^= white_ >> 17;
             white_ ^= white_ << 5;
-            const float x = static_cast<float>(white_) / 2147483648.0f - 1.0f;
+            const double chance = std::min(0.2, increment_ * 0.25);
+            if (static_cast<double>(white_ >> 8) / 16777216.0 < chance) {
+                white_ ^= white_ << 13;
+                white_ ^= white_ >> 17;
+                white_ ^= white_ << 5;
+                crackle_ = static_cast<float>(white_) / 2147483648.0f - 1.0f;
+            }
+            y = crackle_;
+            crackle_ *= crackleDecay_;
+        } else if (noise_ == NoiseMode::White || noise_ == NoiseMode::Pink || noise_ == NoiseMode::Brown) {
+            white_ ^= white_ << 13;
+            white_ ^= white_ >> 17;
+            white_ ^= white_ << 5;
+            float x = static_cast<float>(white_) / 2147483648.0f - 1.0f;
+            if (noise_ == NoiseMode::Pink) { // -3 dB an octave: three filtered copies (a well-known economy filter)
+                pink_[0] = 0.99765f * pink_[0] + x * 0.0990460f;
+                pink_[1] = 0.96300f * pink_[1] + x * 0.2965164f;
+                pink_[2] = 0.57000f * pink_[2] + x * 1.0526913f;
+                x = (pink_[0] + pink_[1] + pink_[2] + x * 0.1848f) * 0.25f;
+            } else if (noise_ == NoiseMode::Brown) { // -6 dB an octave: integrated, with a leak
+                brown_ = (brown_ + 0.02f * x) / 1.02f;
+                x = brown_ * 3.5f;
+            }
             lowpass_ += lowpassCoef_ * (x - lowpass_);
             y = lowpass_;
         } else {
@@ -218,11 +259,20 @@ void ChipVoice::render(float* out, int frames) noexcept
         return;
     }
     for (int i = 0; i < frames; ++i) {
+        bool repitch = false;
         if (sweepPerSample_ != 0.0) {
             sweepOffset_ += sweepPerSample_;
-            if ((i & 15) == 0) {
-                updateIncrement();
+            repitch = (i & 15) == 0;
+        }
+        if (shaper_.active()) {
+            shaper_.tick();
+            if ((i & 15) == 0 && shaper_.pitchSemitones() != shaperPitch_) {
+                shaperPitch_ = shaper_.pitchSemitones();
+                repitch = true;
             }
+        }
+        if (repitch) {
+            updateIncrement();
         }
         float y = oscillator();
         if (crushLevels_ == 2) {
@@ -234,9 +284,13 @@ void ChipVoice::render(float* out, int frames) noexcept
         if (gain_ != gainTarget_) {
             gain_ = gain_ < gainTarget_ ? std::min(gain_ + gainStep_, gainTarget_) : std::max(gain_ - gainStep_, gainTarget_);
         }
-        const float g = gain_ * fade_ * env_.next() * kLevel;
-        out[2 * i] += y * g;
-        out[2 * i + 1] += y * g;
+        const float envLevel = env_.next();
+        const float g = gain_ * fade_ * envLevel * kLevel;
+        float l = y * g;
+        float r = l;
+        shaper_.process(l, r, envLevel);
+        out[2 * i] += l;
+        out[2 * i + 1] += r;
 
         if (env_.finished()) {
             active_ = false;

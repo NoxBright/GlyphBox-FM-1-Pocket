@@ -124,8 +124,8 @@ TEST_CASE("the version 1 layout is pinned")
     CHECK(file[3] == 'P');
     CHECK(file[4] == 1);
     CHECK(file[5] == 0);
-    // Header, 13 data chunks + the CRC chunk, settings payload, pools, CRC value.
-    CHECK(file.size() == 8 + 14 * 8 + 24 + (sizeof(Song) - sizeof(ProjectSettings)) + 4);
+    // Header, 14 data chunks + the CRC chunk, settings payload, pools, CRC value.
+    CHECK(file.size() == 8 + 15 * 8 + 24 + (sizeof(Song) - sizeof(ProjectSettings)) + 4);
     const char* order[] = {"PROJ", "ROWS", "CHNS", "PHRS", "INST", "TABL", "GROV", "RACK", "SMPL", "MIXR", "CRC "};
     std::size_t last = 0;
     for (const char* id : order) {

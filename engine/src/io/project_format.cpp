@@ -35,6 +35,7 @@ constexpr ChunkId kMixr = id("MIXR"); // M3.5: optional, older files simply lack
 constexpr ChunkId kWave = id("WAVE"); // M3.7: optional, drawn waves
 constexpr ChunkId kSlce = id("SLCE"); // decision 0056: optional, slice starts
 constexpr ChunkId kPset = id("PSET"); // decision 0060: optional, phrase settings
+constexpr ChunkId kVoic = id("VOIC"); // decision 0072: optional, instruments' voice settings
 constexpr ChunkId kCrc = id("CRC ");
 
 void put16(std::vector<std::uint8_t>& b, std::uint16_t v)
@@ -147,6 +148,7 @@ std::vector<std::uint8_t> encodeProject(const Song& song)
     putChunk(out, kWave, bytesOf(song.waves));
     putChunk(out, kSlce, bytesOf(song.slices));
     putChunk(out, kPset, bytesOf(song.phraseSettings));
+    putChunk(out, kVoic, bytesOf(song.voices));
     std::vector<std::uint8_t> crc;
     put32(crc, crc32(out));
     putChunk(out, kCrc, crc);
@@ -167,7 +169,7 @@ DecodeResult decodeProject(std::span<const std::uint8_t> bytes)
     }
 
     auto song = std::make_unique<Song>();
-    bool seen[13] = {};
+    bool seen[14] = {};
     bool sawCrc = false;
     std::size_t pos = kHeaderSize;
 
@@ -242,6 +244,8 @@ DecodeResult decodeProject(std::span<const std::uint8_t> bytes)
             fill(11, bytesOf(song->slices));
         } else if (cid == kPset) {
             fill(12, bytesOf(song->phraseSettings));
+        } else if (cid == kVoic) {
+            fill(13, bytesOf(song->voices));
         } else {
             r.warnings.push_back("unknown chunk " + chunkName(cid) + " skipped (made by a newer version?)");
         }

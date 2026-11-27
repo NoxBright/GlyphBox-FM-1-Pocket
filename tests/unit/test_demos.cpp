@@ -84,7 +84,7 @@ TEST_CASE("the shipped demo songs are the golden fixtures, byte for byte (M5.3)"
         }
         std::vector<std::uint8_t> shipped;
         REQUIRE_MESSAGE(platform::readFile(file, shipped, error), "missing: run the tests with TRACKER_WRITE_DEMOS=1");
-        CHECK_MESSAGE(shipped == bytes, "out of date: run the tests with TRACKER_WRITE_DEMOS=1 and review");
+        CHECK_MESSAGE((shipped == bytes), "out of date: run the tests with TRACKER_WRITE_DEMOS=1 and review");
         const io::DecodeResult r = io::decodeProject(shipped);
         REQUIRE(r.song);
         CHECK(r.warnings.empty());

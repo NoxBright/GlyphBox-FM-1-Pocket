@@ -165,7 +165,8 @@ std::string_view CephVoice::fmRatioName(std::uint8_t color) noexcept
     return kFmRatios[static_cast<std::size_t>(indexForByte(color, static_cast<int>(kFmRatios.size())))].name;
 }
 
-void CephVoice::start(const CephParams& p, const EnvelopeParams& env, std::uint8_t note, float gain, int outputRate) noexcept
+void CephVoice::start(const CephParams& p, const EnvelopeParams& env, std::uint8_t note, float gain, int outputRate,
+                      const model::VoiceSettings* voice, double beatFrames) noexcept
 {
     active_ = true;
     rate_ = std::max(1, outputRate);
@@ -206,6 +207,8 @@ void CephVoice::start(const CephParams& p, const EnvelopeParams& env, std::uint8
     fade_ = 1.0f;
     fadeStep_ = 0.0f;
 
+    shaper_.start(voice, rate_, beatFrames, true);
+    shaperPitch_ = shaper_.pitchSemitones();
     updateIncrement();
     if (model_ == CephModel::Pluck) {
         initPluck();
@@ -286,7 +289,7 @@ void CephVoice::initPluck() noexcept
 
 void CephVoice::updateIncrement() noexcept
 {
-    const double hz = noteHz(noteSemitones_ + pitchOffset_);
+    const double hz = noteHz(noteSemitones_ + pitchOffset_ + shaperPitch_);
     increment_ = std::clamp(hz / static_cast<double>(rate_), 1e-6, 0.48);
 }
 
@@ -328,7 +331,7 @@ void CephVoice::setNote(std::uint8_t note) noexcept
 
 void CephVoice::stepSample(float& outL, float& outR) noexcept
 {
-    const float t = std::clamp(baseTimbre_ + modDepth_ * modEnv_, 0.0f, 1.0f);
+    const float t = std::clamp(baseTimbre_ + modDepth_ * modEnv_ + shaper_.timbre(), 0.0f, 1.0f);
     modEnv_ *= modDecayMul_;
 
     float l = 0.0f;
@@ -561,6 +564,13 @@ void CephVoice::render(float* out, int frames) noexcept
         } else if (gain_ > gainTarget_) {
             gain_ = std::max(gain_ - gainStep_, gainTarget_);
         }
+        if (shaper_.active()) {
+            shaper_.tick();
+            if ((i & 15) == 0 && shaper_.pitchSemitones() != shaperPitch_) {
+                shaperPitch_ = shaper_.pitchSemitones();
+                updateIncrement();
+            }
+        }
         const float envLevel = env_.next();
         float l = 0.0f;
         float r = 0.0f;
@@ -573,8 +583,11 @@ void CephVoice::render(float* out, int frames) noexcept
             r = std::clamp(std::round(r * crushHalf) / crushHalf, -1.0f, 1.0f);
         }
         const float amp = kLevel * gain_ * envLevel * fade_;
-        out[2 * i] += l * amp;
-        out[2 * i + 1] += r * amp;
+        l *= amp;
+        r *= amp;
+        shaper_.process(l, r, envLevel);
+        out[2 * i] += l;
+        out[2 * i + 1] += r;
         if (env_.finished()) {
             active_ = false;
             return;

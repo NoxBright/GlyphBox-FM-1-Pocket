@@ -934,12 +934,14 @@ void Engine::handleEvent(const StepEvent& e) noexcept
                                                ? waves_[static_cast<std::size_t>(p.shape - kWaveDrawnFirst)]
                                                : nullptr;
             tv.main().startChip(inst.type, p, readEnvelope(inst), e.note,
-                              tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_, drawn);
+                              tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_, drawn,
+                              &mirror_->voices[e.instrument], beatFrames());
         } else if (inst.type == model::InstrumentType::Ceph) {
             const CephParams p = readCephParams(inst);
             tv.instrumentGain = volumeGain(p.volume);
             tv.main().startCeph(p, readEnvelope(inst), e.note,
-                              tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_);
+                              tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_,
+                              &mirror_->voices[e.instrument], beatFrames());
         } else {
             break; // NONE, and MIDI (its notes go out as MIDI): silence
         }

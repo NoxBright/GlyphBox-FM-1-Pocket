@@ -180,13 +180,13 @@ Screens are arranged on a 2D grid; SELECT+D‑pad moves between neighbours.
 **The map** (decisions 0059, 0061): the main row; a top row (PROJECT, SETTINGS, HISTORY) and a bottom row (MIXER, RACK) that hang off Song like sub‑menus; and one screen above or below some main screens. Along Song's rows SELECT+Left/Right; out of them toward Song (SELECT+Down from the top row, SELECT+Up from the bottom) straight back to Song from any of their screens. Song's SELECT+Up and SELECT+Down return to the screen of each row you left (PROJECT and MIXER at first); the Rack opens on the track under the Mixer's cursor. Every other screen off the main row goes back to the screen it hangs from.
 
 ```
- PROJECT → SETTINGS → HISTORY          FILE (Sample)
+ PROJECT → SETTINGS → HISTORY          FILE (Sample) / VOICE (synths)
                      FUNCTIONS
    SONG  →  CHAIN  →  PHRASE  →  INSTRUMENT  →  TABLE
   MIXER  →  RACK      GROOVE      SAMPLE / WAVE
 ```
 
-**Mini‑map** (bottom of the right panel, 5 × 3 cells): on the main row, `SCPIT` with the current letter in Title colour and, above and below it, the screens SELECT+Up / SELECT+Down open (on Song: the top‑row and bottom‑row screens it returns to, each in its own cell; on a Sample instrument: `F` above, `S` below). Off the main row: the main‑row letter it came from in Text grey, the current one in Value white, the rest of its row in Label grey, and everything out of reach in Empty. RACK sits under Chain and GROOVE under Phrase (decision 0062); HISTORY shares FUNCTIONS' cell above Phrase; the map shows only one path, so never both.
+**Mini‑map** (bottom of the right panel, 5 × 3 cells): on the main row, `SCPIT` with the current letter in Title colour and, above and below it, the screens SELECT+Up / SELECT+Down open (on Song: the top‑row and bottom‑row screens it returns to, each in its own cell; on a Sample instrument: `F` above, `S` below; on PULSE, WAVE, NOISE and CEPH: `V` above, decision 0072). Off the main row: the main‑row letter it came from in Text grey, the current one in Value white, the rest of its row in Label grey, and everything out of reach in Empty. RACK sits under Chain and GROOVE under Phrase (decision 0062); HISTORY shares FUNCTIONS' cell above Phrase; the map shows only one path, so never both.
 
 **Screen framework — as built (M1.6a).** `ui/shell/`: the **AppShell** owns the screens, moves along the map with SELECT+Left/Right, turns START into play/stop (START while playing stops; while stopped, the current screen decides what to play), and draws the frame (`drawFrame`: bezels and both side panels). Screens implement one small interface (`handle` an action, `draw` the centre panel, `play`). They see the world only through a **ScreenContext**: the `Document` (every change is an edit op), a **Transport** (play/stop requests; the app maps them to engine commands, tests record them) and a **Telemetry** snapshot taken once per frame (per‑track play position, phrase and sounding note; audio levels and diagnostics). The UI never reads audio‑thread state directly.
 
@@ -466,6 +466,8 @@ Any of the 8 tracks can use any instrument type. Instrument types, in build orde
 | **MIDI out** | M4 | Sends notes/CC to external gear on a channel |
 | **CEPH** | M5 (decision 0052) | One instrument, 8 synthesis models (chord, fold, sync, supersaw, 2‑op FM, pluck, formant, ring) shaped by TIMBRE, COLOR and a MOD envelope |
 | *GB mode* | post‑v1 | Optional project setting restricting tracks 1–4 to an authentic emulated APU |
+
+**Voice settings (decision 0072):** every PULSE, WAVE, NOISE and CEPH instrument also has a filter (low, high or band, its cutoff moved by the volume envelope), an LFO (to pitch, level, cutoff, pan, or CEPH's TIMBRE; free in Hz or a note value at the tempo), a pitch envelope and a pan, on the VOICE screen above the Instrument screen. They live in their own 16 bytes per instrument (`Song::voices`, file chunk `VOIC`); all zero is "nothing", so older songs sound as before. NOISE also has PINK, BROWN, METAL and CRACKLE.
 
 **Sample instrument — as built (M1.4, decision 0014):**
 - **Settings** live in the instrument's 48‑byte block: sample slot, volume, root note (plays the sample at its own speed; default C‑4), fine tune (1/128 semitone), start / end / loop start as **16‑bit fractions of the sample's length** (`0000`–`FFFF`), and loop mode (off / forward). Typed view: `engine/sample/sample_params.hpp`.

@@ -29,20 +29,22 @@ public:
     }
 
     void startChip(model::InstrumentType type, const ChipParams& p, const EnvelopeParams& env, std::uint8_t note,
-                   float gain, int rate, const DrawnWaveTables* drawn = nullptr) noexcept
+                   float gain, int rate, const DrawnWaveTables* drawn = nullptr,
+                   const model::VoiceSettings* voice = nullptr, double beatFrames = 24000.0) noexcept
     {
         kind_ = Kind::Chip;
         sampleVoice_.stop();
         cephVoice_.stop();
-        chipVoice_.start(type, p, env, note, gain, rate, drawn);
+        chipVoice_.start(type, p, env, note, gain, rate, drawn, voice, beatFrames);
     }
 
-    void startCeph(const CephParams& p, const EnvelopeParams& env, std::uint8_t note, float gain, int rate) noexcept
+    void startCeph(const CephParams& p, const EnvelopeParams& env, std::uint8_t note, float gain, int rate,
+                   const model::VoiceSettings* voice = nullptr, double beatFrames = 24000.0) noexcept
     {
         kind_ = Kind::Ceph;
         sampleVoice_.stop();
         chipVoice_.stop();
-        cephVoice_.start(p, env, note, gain, rate);
+        cephVoice_.start(p, env, note, gain, rate, voice, beatFrames);
     }
 
     void replaceWave(const DrawnWaveTables* old, const DrawnWaveTables* now) noexcept { chipVoice_.replaceWave(old, now); }

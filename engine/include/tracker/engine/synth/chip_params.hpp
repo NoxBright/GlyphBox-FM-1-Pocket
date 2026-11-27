@@ -43,7 +43,7 @@ constexpr double envelopeSeconds(std::uint8_t v) noexcept
     return x * x * 10.0;
 }
 
-enum class NoiseMode : std::uint8_t { Long = 0, Short, White, Count };
+enum class NoiseMode : std::uint8_t { Long = 0, Short, White, Pink, Brown, Metal, Crackle, Count }; // 3-6: decision 0072
 
 inline constexpr int kWaveShapeCount = 8;   // built-in shapes 0-7
 inline constexpr int kWaveDrawnFirst = 8;   // shapes 8 .. 8+15 play drawn waves 0-F (decision 0032)
@@ -51,7 +51,7 @@ inline constexpr int kWaveChoices = kWaveDrawnFirst + model::kWaveCount;
 constexpr bool isDrawnWave(int shape) noexcept { return shape >= kWaveDrawnFirst && shape < kWaveChoices; }
 inline constexpr std::array<std::string_view, kWaveShapeCount> kWaveShapeNames = {
     "SINE", "TRIANGLE", "SAW", "SQUARE", "PULSE 25", "PULSE 12", "ORGAN", "HOLLOW"};
-inline constexpr std::array<std::string_view, 3> kNoiseModeNames = {"LONG", "SHORT", "WHITE"};
+inline constexpr std::array<std::string_view, 7> kNoiseModeNames = {"LONG", "SHORT", "WHITE", "PINK", "BROWN", "METAL", "CRACKLE"};
 
 struct ChipParams {
     std::uint8_t volume = 0xC0;

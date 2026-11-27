@@ -84,6 +84,8 @@ EditOp setPhraseBeat(const Song& s, int phrase, int rows) noexcept;
 EditOp setPhraseCommand(const Song& s, int phrase, std::uint8_t cmd, std::uint8_t value) noexcept;
 // All of a phrase's settings at once (a clone copies them with the steps).
 EditOp setPhraseSettings(const Song& s, int phrase, const PhraseSettings& settings) noexcept;
+// Decision 0072: one byte of an instrument's voice settings (offsetof(VoiceSettings, ...)).
+EditOp setVoiceByte(const Song& s, int instrument, std::size_t field, std::uint8_t value) noexcept;
 
 // Several bytes (1-8) of an instrument's parameter block at once, e.g. a
 // 16-bit sample point. `param` is the first byte's index (0-47).

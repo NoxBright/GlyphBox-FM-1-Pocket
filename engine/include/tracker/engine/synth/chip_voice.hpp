@@ -23,6 +23,9 @@
 #include "tracker/engine/synth/chip_params.hpp"
 #include "tracker/engine/synth/drawn_waves.hpp"
 #include "tracker/engine/synth/envelope.hpp"
+#include "tracker/engine/synth/voice_shaper.hpp"
+
+#include <array>
 
 #include <cstdint>
 
@@ -34,8 +37,10 @@ public:
     static constexpr float kGainGlideSeconds = 0.005f;
     static constexpr float kLevel = 0.5f; // oscillator peak, before gain
 
+    // `voice`: the instrument's VOICE settings (decision 0072), or none; `beatFrames` for a synced LFO.
     void start(model::InstrumentType type, const ChipParams& p, const EnvelopeParams& env, std::uint8_t note,
-               float gain, int outputRate, const DrawnWaveTables* drawn = nullptr) noexcept;
+               float gain, int outputRate, const DrawnWaveTables* drawn = nullptr,
+               const model::VoiceSettings* voice = nullptr, double beatFrames = 24000.0) noexcept;
 
     // The engine swapped in new tables for a drawn wave: follow them if they replace ours.
     void replaceWave(const DrawnWaveTables* old, const DrawnWaveTables* now) noexcept;
@@ -89,6 +94,14 @@ private:
     std::uint32_t white_ = 0x12345678u;
     float lowpass_ = 0.0f;
     float lowpassCoef_ = 1.0f;
+    std::array<float, 3> pink_{};       // PINK: three filtered copies of white noise
+    float brown_ = 0.0f;                // BROWN: white noise, integrated with a leak
+    std::array<double, 6> metal_{};     // METAL: six square waves at inharmonic ratios
+    float crackle_ = 0.0f;              // CRACKLE: the last click, dying away
+    float crackleDecay_ = 0.9f;
+
+    VoiceShaper shaper_;                // decision 0072
+    double shaperPitch_ = 0.0;          // the pitch the increment was worked out with
 
     Envelope env_;
     float gain_ = 1.0f;

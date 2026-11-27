@@ -311,10 +311,10 @@ TEST_CASE("file: SELECT+Up from a Sample instrument; open folders, go back, impo
     CHECK(r.shell.screen() == AppShell::Instrument);
     CHECK(r.shell.instrumentScreen().instrument() == 9);
 
-    // A chip instrument has no File screen above it.
+    // A chip instrument has no File screen above it, but its VOICE screen (decision 0072).
     REQUIRE(r.doc.edit(setInstrumentType(r.doc.song(), 9, InstrumentType::Pulse)));
     r.act(ActionType::NavScreen, Direction::Up);
-    CHECK(r.shell.screen() == AppShell::Instrument);
+    CHECK(r.shell.screen() == AppShell::Voice);
 }
 
 TEST_CASE("file: importing into a chip instrument keeps its settings and name, like a type change")

@@ -50,7 +50,7 @@ enum class Go : std::uint8_t {
     LastTop,          // Song's top row: the screen of it you were on last
     LastBottom,       // Song's bottom row: the same
     Rack,             // the Rack of the track under the Mixer's cursor
-    File,             // a Sample instrument's files
+    File,             // a Sample instrument's files; a synth's VOICE screen (decision 0072)
     Functions,        // the phrase's functions
     Editor,           // the instrument's own page: Sample or Wave screen
     BackToInstrument, // from File or the Sample screen, to the instrument L/R chose there
@@ -97,6 +97,7 @@ constexpr std::array<Routes, AppShell::kScreenTotal> kRoutes = [] {
     set(S::Groove, Direction::Up, Go::To, S::Phrase);
     set(S::PhraseFx, Direction::Down, Go::BackToPhrase);
     set(S::File, Direction::Down, Go::BackToInstrument);
+    set(S::Voice, Direction::Down, Go::BackToInstrument);
     set(S::SampleEdit, Direction::Up, Go::BackToInstrument);
     set(S::WaveEdit, Direction::Up, Go::To, S::Instrument);
     return r;
@@ -121,6 +122,7 @@ AppShell::AppShell()
     screens_[Settings] = std::make_unique<SettingsScreen>();
     screens_[History] = std::make_unique<HistoryScreen>();
     screens_[PhraseFx] = std::make_unique<PhraseFunctionsScreen>();
+    screens_[Voice] = std::make_unique<VoiceScreen>();
 }
 
 void AppShell::setScreen(int id) noexcept
@@ -176,6 +178,9 @@ void AppShell::navigate(Direction d, ScreenContext& ctx)
         if (instrumentIsSample(ctx)) { // only a Sample instrument has files above it (decision 0054)
             fileScreen().open(instrumentScreen().instrument(), instrumentScreen().currentTrack(), ctx);
             setScreen(File);
+        } else if (instrumentIsSynth(ctx)) { // a synth has its VOICE screen there (decision 0072)
+            voiceScreen().open(instrumentScreen().instrument(), instrumentScreen().currentTrack());
+            setScreen(Voice);
         }
         break;
     case Go::Functions:
@@ -187,6 +192,8 @@ void AppShell::navigate(Direction d, ScreenContext& ctx)
         // L/R may have moved on to another instrument there.
         if (current_ == File) {
             instrumentScreen().open(fileScreen().instrument(), instrumentScreen().currentTrack());
+        } else if (current_ == Voice) {
+            instrumentScreen().open(voiceScreen().instrument(), voiceScreen().currentTrack());
         } else {
             instrumentScreen().open(sampleScreen().instrument(), sampleScreen().currentTrack());
         }
@@ -227,6 +234,13 @@ void AppShell::navigateRight(const ScreenContext& ctx) noexcept
 
 // SELECT+Down from Instrument: the Sample screen for a Sample instrument, the Wave
 // screen (its own page) for a WAVE instrument, nothing for other types.
+bool AppShell::instrumentIsSynth(const ScreenContext& ctx) const noexcept
+{
+    using engine::model::InstrumentType;
+    const InstrumentType t = ctx.doc.song().instruments[static_cast<std::size_t>(as<InstrumentScreen>(Instrument).instrument())].type;
+    return t == InstrumentType::Pulse || t == InstrumentType::Wave || t == InstrumentType::Noise || t == InstrumentType::Ceph;
+}
+
 bool AppShell::instrumentIsSample(const ScreenContext& ctx) const noexcept
 {
     return ctx.doc.song().instruments[static_cast<std::size_t>(as<InstrumentScreen>(Instrument).instrument())].type == engine::model::InstrumentType::Sample;
@@ -386,6 +400,8 @@ MiniMap AppShell::miniMap(const ScreenContext& ctx) const
     const auto type = ctx.doc.song().instruments[static_cast<std::size_t>(as<InstrumentScreen>(Instrument).instrument())].type;
     const bool sample = type == engine::model::InstrumentType::Sample;
     const bool wave = type == engine::model::InstrumentType::Wave;
+    const bool synth = wave || type == engine::model::InstrumentType::Pulse || type == engine::model::InstrumentType::Noise ||
+                       type == engine::model::InstrumentType::Ceph;
 
     if (!offRow()) {
         for (int c = 0; c < MiniMap::kCols; ++c) {
@@ -398,7 +414,7 @@ MiniMap AppShell::miniMap(const ScreenContext& ctx) const
             cell(2, bottom) = {kBottomRow[bottom], kMapReach};
             return map;
         }
-        char above = column == Phrase ? 'X' : column == Instrument && sample ? 'F' : 0;
+        char above = column == Phrase ? 'X' : column != Instrument ? 0 : sample ? 'F' : synth ? 'V' : 0;
         char below = column == Instrument ? (sample ? 'S' : wave ? 'W' : 0) : kBelow[column];
         cell(0, column) = {above, kMapReach};
         cell(2, column) = {below, kMapReach};
@@ -420,6 +436,8 @@ MiniMap AppShell::miniMap(const ScreenContext& ctx) const
         }
     } else if (current_ == File) {
         cell(0, column) = {'F', kMapHere};
+    } else if (current_ == Voice) {
+        cell(0, column) = {'V', kMapHere};
     } else if (current_ == PhraseFx) {
         cell(0, column) = {'X', kMapHere};
     } else {
