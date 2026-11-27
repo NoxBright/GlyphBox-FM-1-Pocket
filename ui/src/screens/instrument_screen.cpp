@@ -5,6 +5,8 @@
 #include "tracker/engine/sample/sample_params.hpp"
 #include "tracker/engine/synth/ceph_params.hpp"
 #include "tracker/engine/synth/ceph_voice.hpp"
+#include "tracker/engine/synth/shark_params.hpp"
+#include "tracker/engine/synth/shark_voice.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
 #include "tracker/engine/synth/chip_voice.hpp"
 #include "tracker/engine/synth/midi_params.hpp"
@@ -15,6 +17,7 @@
 #include "tracker/ui/widgets.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -47,12 +50,14 @@ constexpr int kWaveRows = 8;
 // Screen row of each field (the Sample layout; chips/CEPH move VOLUME up a row).
 constexpr int kFieldRow[InstrumentScreen::FieldCount] = {2, 5, 6, 7, 8, 10, 11, 12, 13, 6, 7, 10, 5, 6, 7, 8, 14, 7,
                                                          5, 6, 7, 8, 10, 11, 10, 9, 3,
-                                                         6, 7, 8, 9, 10};
+                                                         6, 7, 8, 9, 10,
+                                                         6, 7, 8, 9};
 constexpr std::string_view kFieldLabel[InstrumentScreen::FieldCount] = {
     "TYPE",  "SAMPLE", "VOLUME", "ROOT", "FINE",  "START", "END", "LOOP",
     "LOOP ST", "SHAPE", "SWEEP", "CRUSH", "ATT", "DEC", "SUS", "REL", "INTERP", "MORPH",
     "CHANNEL", "VEL", "PROGRAM", "BEND", "CC", "VOL CC", "TBL", "RPT", "NAME",
-    "MODEL", "TIMBRE", "COLOR", "MOD", "MOD DEC"};
+    "MODEL", "TIMBRE", "COLOR", "MOD", "MOD DEC",
+    "VOICES", "DETUNE", "MIX", "SPREAD"};
 
 constexpr int kNoneFields[] = {F::Type, F::Name};
 constexpr int kSampleFields[] = {F::Type,      F::Name, F::Sample, F::Volume, F::Root,    F::Fine,    F::Start,   F::End,    F::Loop,
@@ -69,10 +74,16 @@ constexpr int kMidiFields[] = {F::Type, F::Name, F::Channel, F::Velocity, F::Pro
 constexpr int kCephFields[] = {F::Type,   F::Name,   F::Volume,   F::CephModel, F::Timbre, F::Color,   F::Mod,   F::ModDecay,
                                F::Fine,   F::Crush,  F::Attack,   F::Decay,     F::Sustain, F::Release, F::Repeat, F::Table};
 
-constexpr std::array<InstrumentType, 7> kTypeOrder = {InstrumentType::MidiOut, InstrumentType::None,
+constexpr int kSharkFields[] = {F::Type,        F::Name,   F::Volume, F::SharkVoices, F::SharkDetune, F::SharkMix,
+                                F::SharkSpread, F::Fine,   F::Crush,  F::Attack,      F::Decay,       F::Sustain,
+                                F::Release,     F::Repeat, F::Table};
+
+constexpr std::array<InstrumentType, 8> kTypeOrder = {InstrumentType::MidiOut, InstrumentType::None,
                                                       InstrumentType::Sample,  InstrumentType::Wave,
-                                                      InstrumentType::Ceph,    InstrumentType::Pulse,
-                                                      InstrumentType::Noise};
+                                                      InstrumentType::Ceph,    InstrumentType::Shark,
+                                                      InstrumentType::Pulse,   InstrumentType::Noise};
+
+bool isSharkField(int f) noexcept { return f >= F::SharkVoices && f <= F::SharkSpread; }
 
 bool isMidiField(int f) noexcept { return f >= F::Channel && f <= F::VolumeCc; }
 
@@ -113,8 +124,16 @@ bool isRight(int f) noexcept { return isEnvelope(f) || f == F::Table || f == F::
 
 int rowOf(int f, InstrumentType t) noexcept
 {
-    if ((engine::isChip(t) || t == InstrumentType::Ceph) && f == F::Volume) {
+    if ((engine::isChip(t) || t == InstrumentType::Ceph || t == InstrumentType::Shark) && f == F::Volume) {
         return 5;
+    }
+    if (t == InstrumentType::Shark) { // VOLUME, VOICES, DETUNE, MIX, SPREAD, then FINE and CRUSH
+        if (f == F::Fine) {
+            return 10;
+        }
+        if (f == F::Crush) {
+            return 11;
+        }
     }
     if (t == InstrumentType::Ceph) {
         if (f == F::Fine) {
@@ -138,6 +157,7 @@ std::string_view typeName(InstrumentType t) noexcept
     case InstrumentType::Noise: return "NOISE";
     case InstrumentType::MidiOut: return "MIDI";
     case InstrumentType::Ceph: return "CEPH";
+    case InstrumentType::Shark: return "SHARK";
     default: return "NONE";
     }
 }
@@ -181,6 +201,22 @@ void write8(ScreenContext& ctx, int instrument, int param, std::uint8_t v)
     ctx.doc.edit(setInstrumentParam(ctx.doc.song(), instrument, param, v));
 }
 
+void writeShark(ScreenContext& ctx, int instrument, std::size_t field, std::uint8_t v)
+{
+    ctx.doc.edit(setSharkByte(ctx.doc.song(), instrument, field, v));
+}
+
+void writeSharkAll(ScreenContext& ctx, int instrument, const engine::model::SharkParams& p)
+{
+    using SP = engine::model::SharkParams;
+    writeShark(ctx, instrument, offsetof(SP, volume), p.volume);
+    writeShark(ctx, instrument, offsetof(SP, voices), p.voices);
+    writeShark(ctx, instrument, offsetof(SP, detune), p.detune);
+    writeShark(ctx, instrument, offsetof(SP, mix), p.mix);
+    writeShark(ctx, instrument, offsetof(SP, spread), p.spread);
+    writeShark(ctx, instrument, offsetof(SP, fineTune), static_cast<std::uint8_t>(p.fineTune));
+}
+
 std::string_view hex4(std::uint16_t v, char (&buf)[5]) noexcept
 {
     std::snprintf(buf, sizeof(buf), "%04X", static_cast<unsigned>(v));
@@ -198,6 +234,7 @@ std::span<const int> InstrumentScreen::fieldsFor(InstrumentType type) noexcept
     case InstrumentType::Noise: return kNoiseFields;
     case InstrumentType::MidiOut: return kMidiFields;
     case InstrumentType::Ceph: return kCephFields;
+    case InstrumentType::Shark: return kSharkFields;
     default: return kNoneFields;
     }
 }
@@ -248,6 +285,10 @@ void InstrumentScreen::changeType(ScreenContext& ctx, int delta)
         engine::writeCephParams(made, d);
     }
     ctx.doc.edit(setInstrument(ctx.doc.song(), instrument_, made));
+    if (made.type == InstrumentType::Shark && ctx.doc.song().sharks[static_cast<std::size_t>(instrument_)].voices == 0) {
+        // Its settings have their own pool (decision 0073): a first SHARK starts from the defaults.
+        writeSharkAll(ctx, instrument_, engine::sharkDefaults());
+    }
 }
 
 void InstrumentScreen::change(ScreenContext& ctx, int small, int big, bool isBig)
@@ -311,14 +352,38 @@ void InstrumentScreen::change(ScreenContext& ctx, int small, int big, bool isBig
         }
         return;
     }
+    if (inst.type == InstrumentType::Shark) {
+        using SP = engine::model::SharkParams;
+        const SP& p = ctx.doc.song().sharks[static_cast<std::size_t>(instrument_)];
+        auto byte = [&](std::size_t field, int v) { writeShark(ctx, instrument_, field, static_cast<std::uint8_t>(std::clamp(v, 0, 0xFF))); };
+        switch (field_) {
+        case Volume: byte(offsetof(SP, volume), p.volume + step); break;
+        case F::SharkVoices: // odd counts: 1, 3, 5, 7, 9
+            byte(offsetof(SP, voices), std::clamp(engine::sharkVoices(p) + (step > 0 ? 2 : -2), 1, engine::kSharkMaxVoices));
+            break;
+        case F::SharkDetune: byte(offsetof(SP, detune), p.detune + step); break;
+        case F::SharkMix: byte(offsetof(SP, mix), p.mix + step); break;
+        case F::SharkSpread: byte(offsetof(SP, spread), p.spread + step); break;
+        case Fine:
+            writeShark(ctx, instrument_, offsetof(SP, fineTune),
+                       static_cast<std::uint8_t>(static_cast<std::int8_t>(std::clamp(p.fineTune + step, -128, 127))));
+            break;
+        case Crush:
+            write8(ctx, instrument_, ip::kCrush,
+                   static_cast<std::uint8_t>(std::clamp(inst.params[ip::kCrush] + (step > 0 ? 1 : -1), 0, 15)));
+            break;
+        default: break;
+        }
+        return;
+    }
     if (inst.type == InstrumentType::Ceph) {
         namespace cp = engine::ceph_param;
         const engine::CephParams p = engine::readCephParams(inst);
         switch (field_) {
         case Volume: write8(ctx, instrument_, cp::kVolume, static_cast<std::uint8_t>(std::clamp(p.volume + step, 0, 0xFF))); break;
         case F::CephModel:
-            write8(ctx, instrument_, cp::kModel,
-                   static_cast<std::uint8_t>(std::clamp(static_cast<int>(p.model) + (step > 0 ? 1 : -1), 0, engine::kCephModelCount - 1)));
+            // Over the retired 03 (SUPER, now the SHARK instrument: decision 0073).
+            write8(ctx, instrument_, cp::kModel, static_cast<std::uint8_t>(engine::cephNextModel(static_cast<int>(p.model), step > 0 ? 1 : -1)));
             break;
         case F::Timbre: write8(ctx, instrument_, cp::kTimbre, static_cast<std::uint8_t>(std::clamp(p.timbre + step, 0, 0xFF))); break;
         case F::Color: write8(ctx, instrument_, cp::kColor, static_cast<std::uint8_t>(std::clamp(p.color + step, 0, 0xFF))); break;
@@ -401,6 +466,21 @@ void InstrumentScreen::reset(ScreenContext& ctx)
         case Fine: put(3, 0); break;
         case Crush: write8(ctx, instrument_, ip::kCrush, 0); break;
         case F::Morph: put(4, 0); break;
+        default: break;
+        }
+        return;
+    }
+    if (inst.type == InstrumentType::Shark) {
+        using SP = engine::model::SharkParams;
+        constexpr SP d = engine::sharkDefaults();
+        switch (field_) {
+        case Volume: writeShark(ctx, instrument_, offsetof(SP, volume), d.volume); break;
+        case F::SharkVoices: writeShark(ctx, instrument_, offsetof(SP, voices), d.voices); break;
+        case F::SharkDetune: writeShark(ctx, instrument_, offsetof(SP, detune), d.detune); break;
+        case F::SharkMix: writeShark(ctx, instrument_, offsetof(SP, mix), d.mix); break;
+        case F::SharkSpread: writeShark(ctx, instrument_, offsetof(SP, spread), d.spread); break;
+        case Fine: writeShark(ctx, instrument_, offsetof(SP, fineTune), 0); break;
+        case Crush: write8(ctx, instrument_, ip::kCrush, 0); break;
         default: break;
         }
         return;
@@ -643,7 +723,29 @@ void drawCephWave(Framebuffer& fb, const engine::CephParams& p)
     }
 }
 
-void drawDecode(Framebuffer& fb, int field, const Instrument& inst, const engine::SampleData* data)
+void drawSharkWave(Framebuffer& fb, const engine::model::SharkParams& p)
+{
+    int x0 = 0;
+    int w = 0;
+    int top = 0;
+    int h = 0;
+    waveformBox(fb, x0, w, top, h);
+    const int mid = top + h / 2;
+    fb.hline(x0, mid, w, Colour::Grid);
+    int prevY = mid;
+    for (int x = 0; x < w; ++x) {
+        const double phase = static_cast<double>(x) * 2.0 / static_cast<double>(std::max(1, w));
+        const float s = std::clamp(engine::SharkVoice::previewSample(p, phase), -1.0f, 1.0f);
+        const int y = mid - static_cast<int>(s * static_cast<float>(h / 2 - 1));
+        const int a = std::min(prevY, y);
+        const int b = std::max(prevY, y);
+        fb.vline(x0 + x, x == 0 ? y : a, x == 0 ? 1 : b - a + 1, Colour::Text);
+        prevY = y;
+    }
+}
+
+void drawDecode(Framebuffer& fb, int field, const Instrument& inst, const engine::SampleData* data,
+                const engine::model::SharkParams& shark)
 {
     const int r = kDecodeRow;
     char text[40];
@@ -658,7 +760,8 @@ void drawDecode(Framebuffer& fb, int field, const Instrument& inst, const engine
         case InstrumentType::Wave: drawTextAt(fb, 0, r, "WAVE: 8 BUILT-IN OR 16 DRAWN WAVES", Colour::Label); break;
         case InstrumentType::Noise: drawTextAt(fb, 0, r, "NOISE: LFSR OR FILTERED WHITE", Colour::Label); break;
         case InstrumentType::MidiOut: drawTextAt(fb, 0, r, "MIDI: NOTES GO TO THE MIDI OUT PORT", Colour::Label); break;
-        case InstrumentType::Ceph: drawTextAt(fb, 0, r, "CEPH: 8-MODEL MACRO SYNTHESIZER", Colour::Label); break;
+        case InstrumentType::Ceph: drawTextAt(fb, 0, r, "CEPH: 7-MODEL MACRO SYNTHESIZER", Colour::Label); break;
+        case InstrumentType::Shark: drawTextAt(fb, 0, r, "SHARK: A STACK OF DETUNED SAWS", Colour::Label); break;
         default: drawTextAt(fb, 0, r, "NONE: SILENT. A MAKES IT A SAMPLE", Colour::Label); break;
         }
         return;
@@ -768,6 +871,40 @@ void drawDecode(Framebuffer& fb, int field, const Instrument& inst, const engine
                 std::snprintf(text, sizeof(text), "%d LEVELS (LO-FI ON PURPOSE)", 1 << std::max(1, 16 - p.crush));
             }
             break;
+        default: text[0] = '\0'; break;
+        }
+        drawTextAt(fb, 0, r, std::string_view(text).substr(0, static_cast<std::size_t>(kCols)), Colour::Text);
+        return;
+    }
+    if (inst.type == InstrumentType::Shark) {
+        const engine::model::SharkParams& p = shark;
+        switch (field) {
+        case InstrumentScreen::Volume: {
+            const float g = engine::volumeGain(p.volume);
+            std::snprintf(text, sizeof(text), g <= 0.0f ? "SILENT" : "%+.1f DB", 20.0 * std::log10(std::max(1e-9, static_cast<double>(g))));
+            break;
+        }
+        case InstrumentScreen::SharkVoices:
+            std::snprintf(text, sizeof(text), engine::sharkVoices(p) == 1 ? "ONE SAW: NO DETUNE" : "%d SAWS (A+L/R: 2 AT A TIME)",
+                          engine::sharkVoices(p));
+            break;
+        case InstrumentScreen::SharkDetune:
+            std::snprintf(text, sizeof(text), "OUTER SAWS %.0f CENTS EACH WAY", 100.0 * engine::sharkDetuneSemitones(p.detune / 255.0));
+            break;
+        case InstrumentScreen::SharkMix: std::snprintf(text, sizeof(text), "SIDE SAWS AT %d%% OF THE CENTRE", p.mix * 100 / 255); break;
+        case InstrumentScreen::SharkSpread:
+            std::snprintf(text, sizeof(text), p.spread == 0 ? "MONO" : "STEREO WIDTH %d%%", p.spread * 100 / 255);
+            break;
+        case InstrumentScreen::Fine: std::snprintf(text, sizeof(text), "%+d CENTS", p.fineTune * 100 / 128); break;
+        case InstrumentScreen::Crush: {
+            const int crush = std::min<int>(inst.params[engine::instrument_param::kCrush], 15);
+            if (crush == 0) {
+                std::snprintf(text, sizeof(text), "OFF: CLEAN");
+            } else {
+                std::snprintf(text, sizeof(text), "%d LEVELS (LO-FI ON PURPOSE)", 1 << std::max(1, 16 - crush));
+            }
+            break;
+        }
         default: text[0] = '\0'; break;
         }
         drawTextAt(fb, 0, r, std::string_view(text).substr(0, static_cast<std::size_t>(kCols)), Colour::Text);
@@ -1070,6 +1207,36 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
                      Colour::Scope);
         drawTextAt(fb, 0, kWaveTopRow, "NOTES GO TO THE MIDI OUT PORT", Colour::Label);
         drawTextAt(fb, 0, kWaveTopRow + 1, "(CHOOSE THE PORT ON SETTINGS)", Colour::Label);
+    } else if (type == InstrumentType::Shark) {
+        const engine::model::SharkParams& p = song.sharks[static_cast<std::size_t>(instrument_)];
+        const int crush = std::min<int>(inst.params[engine::instrument_param::kCrush], 15);
+        char voices[2] = {static_cast<char>('0' + engine::sharkVoices(p)), '\0'};
+        label(Volume, "VOLUME");
+        drawParam(fb, kValueCol, rowOf(Volume, type), "", 0, p.volume, kBarCells);
+        label(F::SharkVoices, "VOICES");
+        drawTextAt(fb, kValueCol, rowOf(F::SharkVoices, type), voices, Colour::Name);
+        label(F::SharkDetune, "DETUNE");
+        drawParam(fb, kValueCol, rowOf(F::SharkDetune, type), "", 0, p.detune, kBarCells);
+        label(F::SharkMix, "MIX");
+        drawParam(fb, kValueCol, rowOf(F::SharkMix, type), "", 0, p.mix, kBarCells);
+        label(F::SharkSpread, "SPREAD");
+        drawParam(fb, kValueCol, rowOf(F::SharkSpread, type), "", 0, p.spread, kBarCells);
+        label(Fine, "FINE");
+        drawTextAt(fb, kValueCol, rowOf(Fine, type), hex2(static_cast<std::uint8_t>(p.fineTune)).view(),
+                   p.fineTune == 0 ? Colour::Empty : Colour::Value);
+        label(Crush, "CRUSH");
+        drawTextAt(fb, kValueCol, rowOf(Crush, type), hexDigit(static_cast<std::uint8_t>(crush)), crush == 0 ? Colour::Empty : Colour::Value);
+        drawSharkWave(fb, p);
+        switch (field) {
+        case Volume: put(hex2(p.volume).view()); break;
+        case F::SharkVoices: put(std::string_view(voices, 1)); break;
+        case F::SharkDetune: put(hex2(p.detune).view()); break;
+        case F::SharkMix: put(hex2(p.mix).view()); break;
+        case F::SharkSpread: put(hex2(p.spread).view()); break;
+        case Fine: put(hex2(static_cast<std::uint8_t>(p.fineTune)).view()); break;
+        case Crush: put(hexDigit(static_cast<std::uint8_t>(crush))); break;
+        default: break;
+        }
     } else if (type == InstrumentType::Ceph) {
         const engine::CephParams p = engine::readCephParams(inst);
         const std::string_view modelName = engine::cephModelName(p.model);
@@ -1113,7 +1280,7 @@ void InstrumentScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         return;
     }
     drawCursor(fb, valueColOf(field), rowOf(field, type), cursorText);
-    drawDecode(fb, field, inst, data);
+    drawDecode(fb, field, inst, data, song.sharks[static_cast<std::size_t>(instrument_)]);
 }
 
 } // namespace tracker::ui

@@ -77,9 +77,12 @@ TEST_CASE("ceph: params round-trip and do not collide with any v1 instrument reg
     CHECK(readMidiParams(inst).volumeCc == 7);
 }
 
-TEST_CASE("ceph: all 8 models render finite, deterministic, real-time safe audio")
+TEST_CASE("ceph: all 7 models render finite, deterministic, real-time safe audio")
 {
     for (int m = 0; m < kCephModelCount; ++m) {
+        if (!cephModelPlays(m)) {
+            continue; // 03, the old SUPER: the SHARK instrument now (decision 0073)
+        }
         CephParams p;
         p.model = static_cast<CephModel>(m);
         p.timbre = 0x88;
@@ -320,7 +323,7 @@ TEST_CASE("ceph: every pitched model plays the note, FINE and pitch commands mov
         int octaveShift;
     };
     const Case cases[] = {
-        {CephModel::Fold, 0x80, 0},  {CephModel::Sync, 0x80, 0},    {CephModel::Super, 0x00, 0},
+        {CephModel::Fold, 0x80, 0},  {CephModel::Sync, 0x80, 0},
         {CephModel::Fm2, 0x80, 0},   {CephModel::Formant, 0x80, 0}, {CephModel::Pluck, 0xC0, 0},
         {CephModel::Chord, 0xFF, -1}, // 0xFF: OCT, the last voicing
     };

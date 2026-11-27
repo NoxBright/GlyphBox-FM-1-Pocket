@@ -1,4 +1,5 @@
 #include "tracker/engine/io/project_format.hpp"
+#include "tracker/engine/synth/shark_params.hpp"
 
 #include "tracker/engine/sample/starter_kit.hpp"
 
@@ -36,6 +37,7 @@ constexpr ChunkId kWave = id("WAVE"); // M3.7: optional, drawn waves
 constexpr ChunkId kSlce = id("SLCE"); // decision 0056: optional, slice starts
 constexpr ChunkId kPset = id("PSET"); // decision 0060: optional, phrase settings
 constexpr ChunkId kVoic = id("VOIC"); // decision 0072: optional, instruments' voice settings
+constexpr ChunkId kShrk = id("SHRK"); // decision 0073: optional, SHARK settings
 constexpr ChunkId kCrc = id("CRC ");
 
 void put16(std::vector<std::uint8_t>& b, std::uint16_t v)
@@ -149,6 +151,7 @@ std::vector<std::uint8_t> encodeProject(const Song& song)
     putChunk(out, kSlce, bytesOf(song.slices));
     putChunk(out, kPset, bytesOf(song.phraseSettings));
     putChunk(out, kVoic, bytesOf(song.voices));
+    putChunk(out, kShrk, bytesOf(song.sharks));
     std::vector<std::uint8_t> crc;
     put32(crc, crc32(out));
     putChunk(out, kCrc, crc);
@@ -169,7 +172,7 @@ DecodeResult decodeProject(std::span<const std::uint8_t> bytes)
     }
 
     auto song = std::make_unique<Song>();
-    bool seen[14] = {};
+    bool seen[15] = {};
     bool sawCrc = false;
     std::size_t pos = kHeaderSize;
 
@@ -246,6 +249,8 @@ DecodeResult decodeProject(std::span<const std::uint8_t> bytes)
             fill(12, bytesOf(song->phraseSettings));
         } else if (cid == kVoic) {
             fill(13, bytesOf(song->voices));
+        } else if (cid == kShrk) {
+            fill(14, bytesOf(song->sharks));
         } else {
             r.warnings.push_back("unknown chunk " + chunkName(cid) + " skipped (made by a newer version?)");
         }
@@ -269,6 +274,11 @@ DecodeResult decodeProject(std::span<const std::uint8_t> bytes)
             r.warnings.push_back("sample slot " + std::to_string(i) + ": the name is not a plain file name; slot emptied");
             file.fill('\0');
         }
+    }
+    // Decision 0073: CEPH's SUPER model became the SHARK instrument. A CEPH instrument still set
+    // to it is made a SHARK with the nearest settings, so the song sounds as it did.
+    for (int i = 0; i < kInstrumentCount; ++i) {
+        convertCephSuper(*song, i);
     }
     r.song = std::move(song);
     return r;

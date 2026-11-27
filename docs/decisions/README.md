@@ -76,3 +76,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0070](0070-design-stands-alone.md) | DESIGN.md stands on its own: no open decisions, no other applications | accepted |
 | [0071](0071-r36s-port.md) | The R36S and other RK3326 handhelds: an aarch64 Linux build with Zig, run as a Port | proposed |
 | [0072](0072-voice-screen.md) | A VOICE screen above each synth: filter, LFO, pitch envelope, pan; four more NOISE types | accepted |
+| [0073](0073-shark.md) | SHARK, the supersaw, spun out of CEPH; CEPH's SUPER loads as a SHARK | accepted |

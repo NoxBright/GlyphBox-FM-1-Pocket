@@ -15,6 +15,7 @@ add_executable(tracker_unit_tests
     unit/test_duck.cpp
     unit/test_effects_0067.cpp
     unit/test_voice.cpp
+    unit/test_shark.cpp
     unit/test_export.cpp
     unit/test_folders.cpp
     unit/test_framebuffer.cpp

@@ -942,6 +942,12 @@ void Engine::handleEvent(const StepEvent& e) noexcept
             tv.main().startCeph(p, readEnvelope(inst), e.note,
                               tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_,
                               &mirror_->voices[e.instrument], beatFrames());
+        } else if (inst.type == model::InstrumentType::Shark) {
+            const model::SharkParams& p = mirror_->sharks[e.instrument];
+            tv.instrumentGain = volumeGain(p.volume);
+            tv.main().startShark(p, std::min<std::uint8_t>(inst.params[instrument_param::kCrush], 0x0F), readEnvelope(inst), e.note,
+                               tv.instrumentGain * tv.columnGain * levelGain(e.level), sampleRate_,
+                               &mirror_->voices[e.instrument], beatFrames());
         } else {
             break; // NONE, and MIDI (its notes go out as MIDI): silence
         }

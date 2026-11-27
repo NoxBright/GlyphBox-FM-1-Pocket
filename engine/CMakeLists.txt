@@ -25,6 +25,8 @@ add_library(tracker_engine STATIC
     src/synth/chip_params.cpp
     src/synth/chip_voice.cpp
     src/synth/voice_shaper.cpp
+    src/synth/shark_params.cpp
+    src/synth/shark_voice.cpp
     src/synth/drawn_waves.cpp
     src/synth/wave_tables.cpp
     src/version.cpp)

@@ -13,6 +13,7 @@
 #include "tracker/engine/sample/sample_params.hpp"
 #include "tracker/engine/synth/ceph_params.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
+#include "tracker/engine/synth/shark_params.hpp"
 
 #include <memory>
 
@@ -228,7 +229,11 @@ inline std::unique_ptr<engine::model::Song> cephDemoSong()
     instrument(0, CephModel::Chord, 0x50, 0x30, 0, EnvelopeParams{0x08, 0, 0xFF, 0x20});     // MIN7 pad
     instrument(1, CephModel::Fold, 0x40, 0x90, 60, EnvelopeParams{0, 0x30, 0x80, 0x10});    // bass, MOD on the fold
     instrument(2, CephModel::Sync, 0x90, 0x40, 0, EnvelopeParams{0x04, 0x30, 0xA0, 0x18});   // lead
-    instrument(3, CephModel::Super, 0xA0, 0xB0, 0, EnvelopeParams{0x10, 0, 0xFF, 0x20});     // wide saws
+    // Wide saws: written as the old CEPH SUPER and turned into a SHARK as a loaded song would be
+    // (decision 0073).
+    instrument(3, CephModel::Chord, 0xA0, 0xB0, 0, EnvelopeParams{0x10, 0, 0xFF, 0x20});
+    s->instruments[3].params[engine::ceph_param::kModel] = engine::kCephRetiredSuper;
+    engine::convertCephSuper(*s, 3);
     instrument(4, CephModel::Fm2, 0xB0, 0x40, -40, EnvelopeParams{0, 0x40, 0x00, 0x20});     // bell, MOD under
     instrument(5, CephModel::Pluck, 0xC0, 0x70, 0, EnvelopeParams{0, 0, 0xFF, 0x10});        // string
     instrument(6, CephModel::Formant, 0x30, 0x60, 0, EnvelopeParams{0x10, 0, 0xFF, 0x20});   // voice

@@ -4,7 +4,7 @@
 //   00 CHORD    4-oscillator band-limited chord stack (12 voicings)
 //   01 FOLD     West-Coast wavefolder with symmetry bias
 //   02 SYNC     Hard-synced dual PolyBLEP oscillator
-//   03 SUPER    5-oscillator detuned PolyBLEP supersaw
+//   (03 was SUPER: the SHARK instrument now, decision 0073)
 //   04 FM2      2-operator phase modulation with harmonic ratios
 //   05 PLUCK    Karplus-Strong physical-modeling waveguide
 //   06 FORMANT  3-band parallel SVF vocal vowel resonator
@@ -87,8 +87,6 @@ private:
     float fmPrev_ = 0.0f;
     float syncBlepNext_ = 0.0f; // SYNC: the second half of a reset's polyBLEP, for the next sample
     float dcPole_ = 0.998f; // FOLD's DC blocker, for this rate
-    double superSemi_ = -1.0;            // SUPER: the spread its ratios were worked out for
-    std::array<double, 5> superMult_{};  // SUPER: each saw's pitch ratio
     float formantT_ = -1.0f;             // FORMANT: the TIMBRE its bands were worked out for
     std::array<float, 3> formantG_{};    // FORMANT: each band's filter coefficient
     float dcX_ = 0.0f;

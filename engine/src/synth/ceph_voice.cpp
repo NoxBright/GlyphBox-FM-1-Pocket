@@ -170,7 +170,7 @@ void CephVoice::start(const CephParams& p, const EnvelopeParams& env, std::uint8
 {
     active_ = true;
     rate_ = std::max(1, outputRate);
-    model_ = p.model;
+    model_ = cephModelPlays(static_cast<int>(p.model)) ? p.model : CephModel::Chord;
     fine_ = static_cast<double>(p.fineTune) / 128.0;
     noteSemitones_ = static_cast<double>(note) + fine_;
     pitchOffset_ = 0.0;
@@ -186,8 +186,8 @@ void CephVoice::start(const CephParams& p, const EnvelopeParams& env, std::uint8
     crushLevels_ = p.crush > 0 ? (1 << (16 - std::min<int>(p.crush, 15))) : 0;
 
     phases_.fill(0.0);
-    // Deterministic slight phase offsets for Chord/Super so attack has no artificial spike.
-    if (model_ == CephModel::Super || model_ == CephModel::Chord) {
+    // Deterministic slight phase offsets for Chord so attack has no artificial spike.
+    if (model_ == CephModel::Chord) {
         phases_ = {0.0, 0.19, 0.43, 0.67, 0.83};
     }
     fmPrev_ = 0.0f;
@@ -196,7 +196,6 @@ void CephVoice::start(const CephParams& p, const EnvelopeParams& env, std::uint8
     dcY_ = 0.0f;
     // FOLD's DC blocker: 0.998 at 48 kHz (about 15 Hz); the same cutoff at other rates.
     dcPole_ = rate_ == 48000 ? 0.998f : static_cast<float>(std::pow(0.998, 48000.0 / rate_));
-    superSemi_ = -1.0; // no SUPER ratios worked out yet
     formantT_ = -1.0f; // no FORMANT bands yet
     formants_ = {};
 
@@ -411,34 +410,6 @@ void CephVoice::stepSample(float& outL, float& outR) noexcept
         l = r = blockDc(y); // a synced square is uneven (its halves cut short): no offset
         break;
     }
-    case CephModel::Super: {
-        constexpr std::array<double, 5> spread = {-1.0, -0.45, 0.0, 0.45, 1.0};
-        constexpr std::array<float, 5> panL = {0.80f, 0.65f, 0.50f, 0.35f, 0.20f};
-        const double maxSemi = 0.65 * static_cast<double>(t * t); // up to ~65 cents spread
-        if (maxSemi != superSemi_) { // the ratios change only when TIMBRE (or MOD) moves
-            superSemi_ = maxSemi;
-            for (std::size_t i = 0; i < 5; ++i) {
-                superMult_[i] = std::pow(2.0, (spread[i] * maxSemi) / 12.0);
-            }
-        }
-        const float sideGain = 0.15f + 0.85f * color_;
-        const float norm = 1.0f / (1.0f + 2.0f * sideGain);
-        for (std::size_t i = 0; i < 5; ++i) {
-            const double mult = superMult_[i];
-            const double dt = std::min(increment_ * mult, 0.48);
-            const float g = i == 2 ? 1.0f : sideGain;
-            const float v = blepSaw(phases_[i], dt) * g;
-            l += v * panL[i];
-            r += v * (1.0f - panL[i]);
-            phases_[i] += dt;
-            if (phases_[i] >= 1.0) {
-                phases_[i] -= 1.0;
-            }
-        }
-        l *= norm * 1.4f;
-        r *= norm * 1.4f;
-        break;
-    }
     case CephModel::Fm2: {
         const FmRatioDef& rd = kFmRatios[static_cast<std::size_t>(indexForNorm(color_, static_cast<int>(kFmRatios.size())))];
         const double modDt = std::min(increment_ * rd.ratio, 0.48);
@@ -625,15 +596,6 @@ float CephVoice::previewSample(const CephParams& p, double phase) noexcept
         const float saw = static_cast<float>(2.0 * sp - 1.0);
         const float pls = sp < 0.5 ? 1.0f : -1.0f;
         return saw * (1.0f - c) + pls * c;
-    }
-    case CephModel::Super: {
-        constexpr std::array<double, 5> spread = {0.96, 0.98, 1.0, 1.02, 1.04};
-        float sum = 0.0f;
-        for (std::size_t i = 0; i < 5; ++i) {
-            const double ph = std::fmod(phase * (1.0 + (spread[i] - 1.0) * (0.2 + 1.8 * t)) + i * 0.17, 1.0);
-            sum += static_cast<float>(2.0 * ph - 1.0) * (i == 2 ? 1.0f : (0.15f + 0.85f * c));
-        }
-        return std::clamp(sum * 0.32f, -1.0f, 1.0f);
     }
     case CephModel::Fm2: {
         const FmRatioDef& rd = kFmRatios[static_cast<std::size_t>(indexForByte(p.color, static_cast<int>(kFmRatios.size())))];

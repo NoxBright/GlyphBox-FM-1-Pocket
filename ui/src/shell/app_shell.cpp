@@ -238,7 +238,8 @@ bool AppShell::instrumentIsSynth(const ScreenContext& ctx) const noexcept
 {
     using engine::model::InstrumentType;
     const InstrumentType t = ctx.doc.song().instruments[static_cast<std::size_t>(as<InstrumentScreen>(Instrument).instrument())].type;
-    return t == InstrumentType::Pulse || t == InstrumentType::Wave || t == InstrumentType::Noise || t == InstrumentType::Ceph;
+    return t == InstrumentType::Pulse || t == InstrumentType::Wave || t == InstrumentType::Noise || t == InstrumentType::Ceph ||
+           t == InstrumentType::Shark;
 }
 
 bool AppShell::instrumentIsSample(const ScreenContext& ctx) const noexcept
@@ -401,7 +402,7 @@ MiniMap AppShell::miniMap(const ScreenContext& ctx) const
     const bool sample = type == engine::model::InstrumentType::Sample;
     const bool wave = type == engine::model::InstrumentType::Wave;
     const bool synth = wave || type == engine::model::InstrumentType::Pulse || type == engine::model::InstrumentType::Noise ||
-                       type == engine::model::InstrumentType::Ceph;
+                       type == engine::model::InstrumentType::Ceph || type == engine::model::InstrumentType::Shark;
 
     if (!offRow()) {
         for (int c = 0; c < MiniMap::kCols; ++c) {

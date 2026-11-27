@@ -1,7 +1,7 @@
 #pragma once
 
 // The Instrument screen (DESIGN.md §6, decisions 0014 and 0026).
-//   TYPE  MIDI, NONE, SAMPLE, WAVE, CEPH, PULSE or NOISE (A + Left/Right; A on NONE: SAMPLE)
+//   TYPE  MIDI, NONE, SAMPLE, WAVE, CEPH, SHARK, PULSE or NOISE (A + Left/Right; A on NONE: SAMPLE)
 //   NAME  every type: A opens the letter grid (decision 0050), B + A clears it
 //   Sample: SAMPLE slot, VOLUME, ROOT, FINE, START, END, LOOP, LOOP ST, with a
 //           waveform of the sample (start green, end red, loop start amber)
@@ -61,11 +61,15 @@ public:
         Table, // every type: the table each note starts (decision 0042)
         Repeat, // every sounding type: the envelope's attack and decay repeat while held (decision 0046)
         Name,   // every type (decision 0050)
-        CephModel, // CEPH: synthesis model (CHORD, FOLD, SYNC, SUPER, FM2, PLUCK, FORMANT, RING)
+        CephModel, // CEPH: synthesis model (CHORD, FOLD, SYNC, FM2, PLUCK, FORMANT, RING)
         Timbre,    // CEPH: primary tonal axis
         Color,     // CEPH: secondary tonal axis
         Mod,       // CEPH: internal mod-env depth on TIMBRE (signed)
         ModDecay,  // CEPH: internal mod-env decay time
+        SharkVoices, // SHARK (decision 0073): how many saws, 1-9, odd
+        SharkDetune, //        how far the outer ones are from the note
+        SharkMix,    //        the side saws' level
+        SharkSpread, //        stereo width
         FieldCount
     };
 

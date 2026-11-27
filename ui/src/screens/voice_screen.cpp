@@ -43,7 +43,8 @@ bool isSigned(int f) noexcept { return f == F::FilterEnv || f == F::PitchAmount 
 
 bool synth(InstrumentType t) noexcept
 {
-    return t == InstrumentType::Pulse || t == InstrumentType::Wave || t == InstrumentType::Noise || t == InstrumentType::Ceph;
+    return t == InstrumentType::Pulse || t == InstrumentType::Wave || t == InstrumentType::Noise || t == InstrumentType::Ceph ||
+           t == InstrumentType::Shark;
 }
 
 int byteOf(const VoiceSettings& v, int f) noexcept
@@ -160,9 +161,10 @@ void VoiceScreen::change(ScreenContext& ctx, Direction d)
     switch (field_) {
     case Filter: next = std::clamp(x + sign, 0, static_cast<int>(VoiceFilter::Count) - 1); break;
     case LfoTo: {
-        // TIMBRE is CEPH's only: the other synths stop at PAN.
-        const bool ceph = song.instruments[static_cast<std::size_t>(instrument_)].type == InstrumentType::Ceph;
-        next = std::clamp(x + sign, 0, ceph ? static_cast<int>(LfoTarget::Timbre) : static_cast<int>(LfoTarget::Pan));
+        // TIMBRE is CEPH's (and SHARK's, where it moves DETUNE): the other synths stop at PAN.
+        const InstrumentType t = song.instruments[static_cast<std::size_t>(instrument_)].type;
+        const bool timbre = t == InstrumentType::Ceph || t == InstrumentType::Shark;
+        next = std::clamp(x + sign, 0, timbre ? static_cast<int>(LfoTarget::Timbre) : static_cast<int>(LfoTarget::Pan));
         break;
     }
     case LfoSync: next = std::clamp(x + sign, 0, 1); break;
@@ -231,7 +233,9 @@ void VoiceScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
         drawTextAt(fb, kLabelCol, row, kLabel[f], f == field_ ? Colour::Text : Colour::Label);
         const int x = byteOf(v, f);
         const Colour value = !used ? Colour::Empty : x == 0 ? Colour::Text : Colour::Value;
-        if (isChoice(f)) {
+        if (f == LfoTo && v.lfoTarget == static_cast<std::uint8_t>(LfoTarget::Timbre) && inst.type == InstrumentType::Shark) {
+            drawTextAt(fb, kValueCol, row, "DETUNE", value); // on SHARK, TIMBRE is DETUNE
+        } else if (isChoice(f)) {
             drawTextAt(fb, kValueCol, row, valueText(f, v), value);
         } else {
             const std::uint8_t raw = f == Cutoff ? v.cutoff() : static_cast<std::uint8_t>(x & 0xFF);
@@ -246,11 +250,12 @@ void VoiceScreen::draw(Framebuffer& fb, const ScreenContext& ctx) const
     const int x = byteOf(v, field_);
     const std::string cursor = isChoice(field_) ? valueText(field_, v)
                                                 : std::string(hex2(field_ == Cutoff ? v.cutoff() : static_cast<std::uint8_t>(x & 0xFF)).view());
-    drawCursor(fb, kValueCol, kRowOf[field_], cursor);
+    const bool detune = field_ == LfoTo && v.lfoTarget == static_cast<std::uint8_t>(LfoTarget::Timbre) && inst.type == InstrumentType::Shark;
+    drawCursor(fb, kValueCol, kRowOf[field_], detune ? std::string("DETUNE") : cursor);
 
     fb.hline(kCentre.x, cellY(kDecodeRow) - 2, kCentre.w, Colour::Grid);
     if (!used) {
-        drawTextAt(fb, 0, kDecodeRow, "ONLY PULSE, WAVE, NOISE, CEPH USE THIS", Colour::Warn);
+        drawTextAt(fb, 0, kDecodeRow, "ONLY THE SYNTH INSTRUMENTS USE THIS", Colour::Warn);
     } else {
         drawTextAt(fb, 0, kDecodeRow, help(field_), Colour::Label);
     }

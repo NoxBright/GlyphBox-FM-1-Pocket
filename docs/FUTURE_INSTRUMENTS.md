@@ -45,7 +45,7 @@ A single instrument type inspired by Mutable Instruments Plaits and Dirtywave M8
     - `00 CHORD` — 4-oscillator chord stack (`TIMBRE` selects one of 12 voicings: 5th, sus2, min, maj, sus4, min7, dom7, maj7, dim, min9, maj9, oct; `COLOR` = triangle → saw → pulse). Brings chords to a single monophonic track without breaking the 1-voice-per-track model.
     - `01 FOLD` — Sine/triangle into a West-Coast wavefolder (`TIMBRE` = fold amount, `COLOR` = symmetry/bias).
     - `02 SYNC` — Hard-synced dual oscillator (`TIMBRE` = slave pitch ratio, `COLOR` = shape).
-    - `03 SUPER` — Detuned 5-saw stack (`TIMBRE` = detune spread, `COLOR` = side-osc mix).
+    - `03 SUPER` — Detuned 5-saw stack (`TIMBRE` = detune spread, `COLOR` = side-osc mix). *Spun out as the SHARK instrument (decision 0073); 03 is retired.*
     - `04 FM2` — 2-operator phase modulation (`TIMBRE` = index, `COLOR` = harmonic ratio).
     - `05 PLUCK` — Karplus-Strong waveguide (`TIMBRE` = damping, `COLOR` = exciter brightness).
     - `06 FORMANT` — 3-band vocal vowel resonator (`TIMBRE` = vowel morph, `COLOR` = throat shift).

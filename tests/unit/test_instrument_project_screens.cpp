@@ -7,6 +7,7 @@
 #include "tracker/engine/sample/sample_library.hpp"
 #include "tracker/engine/sample/sample_params.hpp"
 #include "tracker/engine/sample/starter_kit.hpp"
+#include "tracker/engine/synth/shark_params.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
 #include "tracker/engine/synth/midi_params.hpp"
 #include "tracker/ui/framebuffer.hpp"
@@ -170,11 +171,14 @@ TEST_CASE("instrument: NONE becomes SAMPLE with A, and switching back keeps the 
     r.value(Direction::Right); // and SAMPLE again: the volume edit survived
     CHECK(r.params(5).volume == 0xB0);
 
-    // TYPE runs MIDI, NONE, SAMPLE, WAVE, CEPH, PULSE, NOISE.
+    // TYPE runs MIDI, NONE, SAMPLE, WAVE, CEPH, SHARK, PULSE, NOISE.
     r.value(Direction::Right); // WAVE
     CHECK(r.doc.song().instruments[5].type == InstrumentType::Wave);
     r.value(Direction::Right); // CEPH: its defaults
     CHECK(r.doc.song().instruments[5].type == InstrumentType::Ceph);
+    r.value(Direction::Right); // SHARK (decision 0073): its defaults, in its own pool
+    CHECK(r.doc.song().instruments[5].type == InstrumentType::Shark);
+    CHECK(r.doc.song().sharks[5] == engine::sharkDefaults());
     // On to PULSE (M3.1): its own defaults; its settings and the sample's survive switching.
     r.value(Direction::Right);
     CHECK(r.doc.song().instruments[5].type == InstrumentType::Pulse);
@@ -189,6 +193,7 @@ TEST_CASE("instrument: NONE becomes SAMPLE with A, and switching back keeps the 
     CHECK(r.doc.song().instruments[5].type == InstrumentType::Noise);
     r.value(Direction::Left); // PULSE
     CHECK(engine::readChipParams(r.doc.song().instruments[5]).shape == 0x70);
+    r.value(Direction::Left); // SHARK
     r.value(Direction::Left); // CEPH
     r.value(Direction::Left); // WAVE
     r.value(Direction::Left); // SAMPLE

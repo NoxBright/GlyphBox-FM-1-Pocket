@@ -464,7 +464,8 @@ Any of the 8 tracks can use any instrument type. Instrument types, in build orde
 | **Wave** | M3 | Wavetable oscillator (DEFAULT 64 samples × 8‑bit per frame, up to 16 frames to morph through) |
 | **Noise** | M3 | LFSR noise (long/short modes) plus a filtered white‑noise option |
 | **MIDI out** | M4 | Sends notes/CC to external gear on a channel |
-| **CEPH** | M5 (decision 0052) | One instrument, 8 synthesis models (chord, fold, sync, supersaw, 2‑op FM, pluck, formant, ring) shaped by TIMBRE, COLOR and a MOD envelope |
+| **CEPH** | M5 (decision 0052) | One instrument, 7 synthesis models (chord, fold, sync, 2‑op FM, pluck, formant, ring) shaped by TIMBRE, COLOR and a MOD envelope; its supersaw became SHARK |
+| **SHARK** | M5 (decision 0073) | The supersaw: 1–9 detuned saws, DETUNE, MIX of the side saws, stereo SPREAD; its settings in their own pool (`Song::sharks`, file chunk `SHRK`) |
 | *GB mode* | post‑v1 | Optional project setting restricting tracks 1–4 to an authentic emulated APU |
 
 **Voice settings (decision 0072):** every PULSE, WAVE, NOISE and CEPH instrument also has a filter (low, high or band, its cutoff moved by the volume envelope), an LFO (to pitch, level, cutoff, pan, or CEPH's TIMBRE; free in Hz or a note value at the tempo), a pitch envelope and a pan, on the VOICE screen above the Instrument screen. They live in their own 16 bytes per instrument (`Song::voices`, file chunk `VOIC`); all zero is "nothing", so older songs sound as before. NOISE also has PINK, BROWN, METAL and CRACKLE.

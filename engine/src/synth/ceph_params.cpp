@@ -18,7 +18,6 @@ std::string_view cephTimbreLabel(CephModel m) noexcept
     case CephModel::Chord: return "CHORD TYPE";
     case CephModel::Fold: return "WAVEFOLD AMOUNT";
     case CephModel::Sync: return "SYNC RATIO";
-    case CephModel::Super: return "DETUNE SPREAD";
     case CephModel::Fm2: return "FM INDEX";
     case CephModel::Pluck: return "STRING DAMPING";
     case CephModel::Formant: return "VOWEL MORPH";
@@ -33,7 +32,6 @@ std::string_view cephColorLabel(CephModel m) noexcept
     case CephModel::Chord: return "WAVE SHAPE";
     case CephModel::Fold: return "SYMMETRY BIAS";
     case CephModel::Sync: return "PULSE SHAPE";
-    case CephModel::Super: return "SIDE OSC MIX";
     case CephModel::Fm2: return "HARMONIC RATIO";
     case CephModel::Pluck: return "EXCITER TONE";
     case CephModel::Formant: return "THROAT SHIFT";
@@ -48,7 +46,7 @@ CephParams readCephParams(const model::Instrument& inst) noexcept
     CephParams p;
     p.volume = inst.params[cp::kVolume];
     const int rawModel = inst.params[cp::kModel];
-    p.model = static_cast<CephModel>(std::clamp(rawModel, 0, kCephModelCount - 1));
+    p.model = cephModelPlays(rawModel) ? static_cast<CephModel>(rawModel) : CephModel::Chord;
     p.timbre = inst.params[cp::kTimbre];
     p.color = inst.params[cp::kColor];
     p.mod = static_cast<std::int8_t>(inst.params[cp::kMod]);
@@ -62,7 +60,7 @@ void writeCephParams(model::Instrument& inst, const CephParams& p) noexcept
 {
     namespace cp = ceph_param;
     inst.params[cp::kVolume] = p.volume;
-    inst.params[cp::kModel] = static_cast<std::uint8_t>(std::clamp(static_cast<int>(p.model), 0, kCephModelCount - 1));
+    inst.params[cp::kModel] = cephModelPlays(static_cast<int>(p.model)) ? static_cast<std::uint8_t>(p.model) : std::uint8_t{0};
     inst.params[cp::kTimbre] = p.timbre;
     inst.params[cp::kColor] = p.color;
     inst.params[cp::kMod] = static_cast<std::uint8_t>(p.mod);

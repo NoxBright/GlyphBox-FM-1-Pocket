@@ -104,6 +104,7 @@ enum class InstrumentType : std::uint8_t {
     Noise,
     MidiOut,
     Ceph,
+    Shark, // decision 0073: the supersaw, spun out of CEPH
 };
 
 // Every type uses the same 64-byte block (DESIGN.md §6: changing type never
@@ -300,6 +301,22 @@ struct VoiceSettings {
     bool operator==(const VoiceSettings&) const = default;
 };
 
+// --- SHARK settings (decision 0073) ------------------------------------------------------
+// A SHARK instrument's own settings, in their own pool so switching type keeps every type's
+// settings (the instrument block has no room left). VOICES 00 means "never set": the
+// Instrument screen writes the defaults when an instrument first becomes a SHARK.
+
+struct SharkParams {
+    std::uint8_t volume = 0;
+    std::uint8_t voices = 0;     // saws, odd: 1, 3, 5, 7 or 9 (00: never set)
+    std::uint8_t detune = 0;     // spread of the outer saws: (v/FF)^2 semitones each way
+    std::uint8_t mix = 0;        // level of the saws around the centre one: 00 none .. FF equal
+    std::uint8_t spread = 0;     // stereo width: 00 mono .. FF the outer saws hard left and right
+    std::int8_t fineTune = 0;    // 1/128 semitone
+    std::array<std::uint8_t, 2> reserved{}; // must stay 0
+    bool operator==(const SharkParams&) const = default;
+};
+
 // --- The song --------------------------------------------------------------------
 
 struct Song {
@@ -317,6 +334,7 @@ struct Song {
     std::array<SliceStarts, kInstrumentCount> slices{}; // decision 0056
     std::array<PhraseSettings, kPhraseCount> phraseSettings{}; // decision 0060
     std::array<VoiceSettings, kInstrumentCount> voices{};      // decision 0072
+    std::array<SharkParams, kInstrumentCount> sharks{};        // decision 0073
 
     static constexpr std::array<Groove, kGrooveCount> defaultGrooves() noexcept
     {
@@ -344,6 +362,7 @@ static_assert(sizeof(DrawnWave) == 16 + kWaveFrames * kWaveLength);
 static_assert(sizeof(SliceStarts) == 2 * kSliceCount && alignof(SliceStarts) == 1);
 static_assert(sizeof(PhraseSettings) == 4 && alignof(PhraseSettings) == 1);
 static_assert(sizeof(VoiceSettings) == 16 && alignof(VoiceSettings) == 1);
+static_assert(sizeof(SharkParams) == 8 && alignof(SharkParams) == 1);
 
 // Byte-aligned except ProjectSettings (u16/u32), so no hidden padding anywhere:
 static_assert(alignof(PhraseStep) == 1 && alignof(Chain) == 1 && alignof(Rack) == 1);
@@ -352,7 +371,8 @@ static_assert(sizeof(Song) == sizeof(ProjectSettings) + kSongRows * sizeof(SongR
                                   kTableCount * sizeof(Table) + kGrooveCount * sizeof(Groove) +
                                   kTrackCount * sizeof(Rack) + kSampleSlots * sizeof(SampleSlot) + sizeof(Mixer) +
                                   kWaveCount * sizeof(DrawnWave) + kInstrumentCount * sizeof(SliceStarts) +
-                                  kPhraseCount * sizeof(PhraseSettings) + kInstrumentCount * sizeof(VoiceSettings),
+                                  kPhraseCount * sizeof(PhraseSettings) + kInstrumentCount * sizeof(VoiceSettings) +
+                                  kInstrumentCount * sizeof(SharkParams),
               "Song must have no padding between pools");
 
 // DESIGN.md §5.3: the song is small plain data.
