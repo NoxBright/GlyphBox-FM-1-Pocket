@@ -74,6 +74,7 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0068](0068-second-font-local-only.md) | A FONT setting, with District Digital as a local-only second font | accepted |
 | [0069](0069-glyphbox-0.5-beta.md) | GlyphBox, without the hyphen; version 0.5, ready for beta | accepted |
 | [0070](0070-design-stands-alone.md) | DESIGN.md stands on its own: no open decisions, no other applications | accepted |
-| [0071](0071-r36s-port.md) | The R36S and other RK3326 handhelds: an aarch64 Linux build with Zig, run as a Port | proposed |
+| 0071 | The R36S and other RK3326 handhelds (record removed; see 0074) | withdrawn |
 | [0072](0072-voice-screen.md) | A VOICE screen above each synth: filter, LFO, pitch envelope, pan; four more NOISE types | accepted |
 | [0073](0073-shark.md) | SHARK, the supersaw, spun out of CEPH; CEPH's SUPER loads as a SHARK | accepted |
+| [0074](0074-no-r36s.md) | No R36S build: decision 0071 withdrawn | accepted |

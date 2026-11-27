@@ -33,7 +33,6 @@
 //   --crash-at-frame N  end abruptly after frame N, as a crash would (tests)
 //   --capture FILE S    record the first S seconds of live output from the first
 //                       play start to a 32-bit float WAV (compared with exports, M4.1)
-// Quit: close the window, or hold L + R + SELECT + START for a second (handhelds, decision 0071).
 // Keys: F12 saves screenshots/screenshot-NNN.png (4x) in the data folder. Default pad keys: arrows, X = A, Z = B,
 // A = L, S = R, Shift = SELECT, Return/Space = START.
 #include "tracker/engine/document.hpp"
@@ -61,7 +60,6 @@
 
 #include "app_settings.hpp"
 #include "midi_sync.hpp"
-#include "quit_chord.hpp"
 #include "screenshots.hpp"
 #include "glyphbox_icon.h"
 #include "session.hpp"
@@ -350,13 +348,6 @@ private:
 int main(int argc, char** argv)
 {
     using namespace tracker;
-    // Line by line even into a file (the R36S launcher's log.txt, decision 0071): a file is
-    // otherwise written in 4 KB blocks, and a crash or a kill loses the last of them, which is
-    // the part that says what went wrong.
-    // (Windows has no line buffering: _IOLBF there means whole blocks, so it is left alone.)
-#ifndef _WIN32
-    std::setvbuf(stdout, nullptr, _IOLBF, 1024);
-#endif
 
     Options opts;
     if (!parseOptions(argc, argv, opts)) {
@@ -638,7 +629,6 @@ int main(int argc, char** argv)
     constexpr std::uint64_t kFrameNs = 1'000'000'000ull / 60;
     std::uint64_t nextFrame = platform::nowNs();
     long frames = 0;
-    app::QuitChord quitChord;
 
     for (;;) {
         const platform::WindowEvents events = window->pollEvents();
@@ -667,10 +657,6 @@ int main(int argc, char** argv)
             if (pads.size() != knownPads) {
                 knownPads = pads.size();
                 printGamepads(pads);
-            }
-            if (quitChord.update(held)) { // no window to close on a handheld (decision 0071)
-                std::printf("  quit: L + R + SELECT + START held\n");
-                break;
             }
         }
         if (!opts.recordPath.empty()) {

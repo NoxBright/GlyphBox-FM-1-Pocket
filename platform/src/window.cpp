@@ -52,7 +52,6 @@ struct Window::Impl {
     int logicalH = 0;
     bool vsync = false;
     bool videoInitialised = false;
-    bool console = false; // KMS/DRM (a handheld, decision 0071): the screen is the window
 
     ~Impl()
     {
@@ -127,12 +126,6 @@ std::unique_ptr<Window> Window::create(const WindowConfig& config, std::string& 
         return nullptr;
     }
     requestSquareCorners(impl->window);
-    // Straight to the screen, with no desktop: nothing to point at, and no window to be smaller
-    // than the screen (decision 0071). SDL would otherwise draw its arrow over the picture.
-    if (const char* driver = SDL_GetCurrentVideoDriver(); driver != nullptr && SDL_strcmp(driver, "kmsdrm") == 0) {
-        impl->console = true;
-        SDL_HideCursor();
-    }
     if (config.icon32.size() == 32u * 32u * 4u) {
         // The icon, with the 16x16 as the image for small places (SDL picks per size).
         auto* data = const_cast<std::uint8_t*>(config.icon32.data()); // SDL only reads it
@@ -182,7 +175,7 @@ std::unique_ptr<Window> Window::create(const WindowConfig& config, std::string& 
                                  static_cast<int>(std::ceil(static_cast<float>(config.logicalHeight) / density)));
     }
     SDL_SetWindowPosition(impl->window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
-    if (config.fullscreen || impl->console) {
+    if (config.fullscreen) {
         SDL_SetWindowFullscreen(impl->window, true);
     }
     SDL_ShowWindow(impl->window);
@@ -252,7 +245,7 @@ void Window::present(std::span<const std::uint8_t> indices, std::span<const std:
     SDL_RenderPresent(impl_->renderer);
 }
 
-void Window::setFullscreen(bool on) { SDL_SetWindowFullscreen(impl_->window, on || impl_->console); }
+void Window::setFullscreen(bool on) { SDL_SetWindowFullscreen(impl_->window, on); }
 
 bool Window::copyImageToClipboard(std::vector<std::uint8_t> png, std::vector<std::uint8_t> bmp)
 {
