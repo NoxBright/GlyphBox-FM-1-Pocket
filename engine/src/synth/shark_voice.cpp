@@ -62,6 +62,7 @@ void SharkVoice::start(const model::SharkParams& p, std::uint8_t crush, const En
 
     shaper_.start(voice, rate_, beatFrames, true);
     shaperPitch_ = shaper_.pitchSemitones();
+    tick16_ = 0;
     updateIncrement();
     updateRatios(detune01_);
 }
@@ -135,7 +136,7 @@ void SharkVoice::render(float* out, int frames) noexcept
         }
         if (shaper_.active()) {
             shaper_.tick();
-            if ((i & 15) == 0) {
+            if ((tick16_++ & 15u) == 0) { // every 16th frame of the note, whatever the render calls
                 if (shaper_.pitchSemitones() != shaperPitch_) {
                     shaperPitch_ = shaper_.pitchSemitones();
                     updateIncrement();

@@ -102,6 +102,7 @@ private:
 
     VoiceShaper shaper_;                // decision 0072
     double shaperPitch_ = 0.0;          // the pitch the increment was worked out with
+    std::uint32_t tick16_ = 0;          // frames since the note started: pitch is refreshed every 16th
 
     Envelope env_;
     float gain_ = 1.0f;

@@ -66,6 +66,7 @@ private:
 
     VoiceShaper shaper_;
     double shaperPitch_ = 0.0;
+    std::uint32_t tick16_ = 0; // frames of the note with a VOICE shaper: pitch and DETUNE refreshed every 16th
 
     Envelope env_;
     float gain_ = 1.0f;

@@ -208,6 +208,7 @@ void CephVoice::start(const CephParams& p, const EnvelopeParams& env, std::uint8
 
     shaper_.start(voice, rate_, beatFrames, true);
     shaperPitch_ = shaper_.pitchSemitones();
+    tick16_ = 0;
     updateIncrement();
     if (model_ == CephModel::Pluck) {
         initPluck();
@@ -537,7 +538,7 @@ void CephVoice::render(float* out, int frames) noexcept
         }
         if (shaper_.active()) {
             shaper_.tick();
-            if ((i & 15) == 0 && shaper_.pitchSemitones() != shaperPitch_) {
+            if ((tick16_++ & 15u) == 0 && shaper_.pitchSemitones() != shaperPitch_) { // every 16th frame of the note
                 shaperPitch_ = shaper_.pitchSemitones();
                 updateIncrement();
             }

@@ -353,3 +353,38 @@ TEST_CASE("VOICE screen: SELECT+Up from a synth; A changes, B+A resets; TIMBRE o
     act(ui::ActionType::NavScreen, ui::Direction::Up);
     CHECK(shell.screen() == ui::AppShell::File);
 }
+
+TEST_CASE("voice: a note sounds the same rendered in any block size (pitch envelope, LFO on pitch, SWEEP)")
+{
+    VoiceSettings v;
+    v.pitchAmount = 24;
+    v.pitchTime = 0x30;
+    v.lfoTarget = static_cast<std::uint8_t>(LfoTarget::Pitch);
+    v.lfoDepth = 0x60;
+    v.lfoRate = 0xA0;
+    ChipParams p;
+    p.shape = 0x80;
+    p.sweep = 40;
+    auto render = [&](int block) {
+        ChipVoice c;
+        c.start(InstrumentType::Pulse, p, EnvelopeParams{}, 48, 1.0f, kRate, nullptr, &v);
+        std::vector<float> out(2 * 4800, 0.0f);
+        for (int at = 0; at < 4800; at += block) {
+            c.render(out.data() + 2 * at, std::min(block, 4800 - at));
+        }
+        return out;
+    };
+    const auto whole = render(4800);
+    CHECK(render(37) == whole);
+    CHECK(render(256) == whole);
+    auto cephRender = [&](int block) {
+        auto c = std::make_unique<CephVoice>();
+        c->start(CephParams{}, EnvelopeParams{}, 48, 1.0f, kRate, &v);
+        std::vector<float> out(2 * 4800, 0.0f);
+        for (int at = 0; at < 4800; at += block) {
+            c->render(out.data() + 2 * at, std::min(block, 4800 - at));
+        }
+        return out;
+    };
+    CHECK(cephRender(37) == cephRender(4800));
+}

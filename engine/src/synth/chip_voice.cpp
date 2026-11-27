@@ -68,6 +68,7 @@ void ChipVoice::start(model::InstrumentType type, const ChipParams& p, const Env
 
     shaper_.start(voice, rate_, beatFrames, false);
     shaperPitch_ = shaper_.pitchSemitones();
+    tick16_ = 0;
     updateIncrement();
     env_.start(env, rate_);
     gain_ = gain;
@@ -259,14 +260,17 @@ void ChipVoice::render(float* out, int frames) noexcept
         return;
     }
     for (int i = 0; i < frames; ++i) {
+        // Every 16th frame of the note, however the frames are split into render calls: a song
+        // sounds the same rendered in any block size (export = live).
+        const bool every16 = (tick16_++ & 15u) == 0;
         bool repitch = false;
         if (sweepPerSample_ != 0.0) {
             sweepOffset_ += sweepPerSample_;
-            repitch = (i & 15) == 0;
+            repitch = every16;
         }
         if (shaper_.active()) {
             shaper_.tick();
-            if ((i & 15) == 0 && shaper_.pitchSemitones() != shaperPitch_) {
+            if (every16 && shaper_.pitchSemitones() != shaperPitch_) {
                 shaperPitch_ = shaper_.pitchSemitones();
                 repitch = true;
             }
