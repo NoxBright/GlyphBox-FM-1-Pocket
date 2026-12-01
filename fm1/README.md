@@ -1,0 +1,49 @@
+# GlyphBox for the M-VAVE FM-1
+
+GlyphBox Pocket: a small GlyphBox in C for the FM-1, on [fm1-base](https://github.com/charlesvestal/fm1-base)
+(MPL-2.0). GlyphBox's own files here are MIT; fm1-base and its felucca-bsp stay in their own repository, under
+MPL-2.0, fetched by `setup.sh` at a pinned commit. The plan is [PLAN.md](PLAN.md); what we learned about the hardware
+is [HARDWARE.md](HARDWARE.md).
+
+| Path | What |
+| --- | --- |
+| `app/app.c`, `app/app.h` | The app: fm1-base calls `app_init`, `app_render` (audio), `app_frame` (input and screen) |
+| `app/fm1.toml` | Build settings: name, package identity `FM-1_64…`, USB names, generators |
+| `app/tools/gen_torrent.py` | The Torrent font (CC0) as C, from `assets/fonts/torrent_6x7.h` |
+| `setup.sh` | Fetches fm1-base into `base/` at the pinned commit |
+| `build.sh` | Builds the package: `app/build/glyphbox.fwsc` |
+| `firmware.json` | What firmware hubs read; written by the build |
+
+## Build (Linux or WSL)
+
+Once:
+
+    sh fm1/setup.sh                                   # fm1-base into fm1/base
+    sh fm1/base/tools/setup_toolchain.sh --only jieli,ac79-sdk,uv,python
+
+The second step fetches JieLi's toolchain, the three AC79 SDK files a package carries (Apache-2.0) and a Python
+with Pillow, each checked against fm1-base's `tools/toolchain.lock`. It needs `git` and `curl`. A JieLi toolchain
+already in `~/.jieli/toolchain` works too: set `JIELI_TOOLCHAIN`.
+
+Then:
+
+    sh fm1/build.sh                                   # fm1/app/build/glyphbox.fwsc
+
+fm1-base's own screens use its Terminus bitmap fonts (`X0X_FONTSET=terminus`), which need no FriBiDi; GlyphBox draws
+in Torrent. Bluetooth is left out (`--no-ble`): its JieLi libraries need the whole SDK.
+
+## Try it without an FM-1
+
+With [fm1-emu](https://github.com/joakimeriksson/fm1-emu) (MIT):
+
+    fm1-emu --fwsc fm1/app/build/glyphbox.fwsc --ms 3000 --keys '1500-2200:n7,1600:enc0:+3' --snap 2000 --wav out.wav
+    fm1-live --fwsc fm1/app/build/glyphbox.fwsc --usb     # a window, and the FM-1 on USB (macOS, Linux)
+
+## Install
+
+Over USB from a computer, with fm1-base's installer (it checks the package and the FM-1's identity, and resumes a
+cut-off install):
+
+    python3 fm1/base/tools/fm1_install.py fm1/app/build/glyphbox.fwsc
+
+The FM-1 goes back to M-VAVE's firmware the same way, with M-VAVE's own package.

@@ -1,0 +1,5 @@
+# fm1-base, fetched by setup.sh at its pinned commit (MPL-2.0, its own repository)
+/base/
+# the build's output and generated files
+/app/build/
+/app/web/

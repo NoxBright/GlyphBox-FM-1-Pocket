@@ -5,8 +5,13 @@ Decided with the owner (2026-12-02):
 - **Pocket edition.** A deliberately small GlyphBox written in C for the FM-1. It is not a recompile of the
   desktop engine: the FM-1's compiler is JieLi's Clang 4.0.1 (2017, pi32v2), which cannot build C++20.
   Desktop GlyphBox is unchanged.
-- **All MIT.** No code from Felucca, DUB-1, SLOOP, Skiff or x0x (all GPL-3.0), nor from M-VAVE's FM1 Open
-  APP sources (GPL-3.0 with a linking exception), is copied, included or linked.
+- **GlyphBox's code is MIT; no GPL.** No code from Felucca, DUB-1, SLOOP, Skiff, x0x or fm1-dock (GPL-3.0), nor
+  from M-VAVE's FM1 Open APP sources (GPL-3.0 with a linking exception).
+- **On fm1-base (MPL-2.0).** The platform under the app (screen, panel, LEDs, audio, MIDI, storage, USB, the update
+  path and its installer) is fm1-base on felucca-bsp, both MPL-2.0 file by file: an app on it may use any licence, so
+  GlyphBox's own files stay MIT and fm1-base's stay MPL-2.0 in their own repository. Chosen over our own board layer
+  because the FM-1 is updated by the running firmware and has no recovery button: fm1-base's update path is in use
+  on real units, while ours could only have been proven on the owner's FM-1 (README: build, try, install).
 
 ## The hardware (facts, from public sources)
 
@@ -17,53 +22,46 @@ Decided with the owner (2026-12-02):
 | RAM | about 430 KiB in all: a 96 KiB data region, a 272 KiB pool for big buffers, 64 KiB for hot code |
 | Screen | 240×240 colour |
 | Controls | 27 note keys, 14 buttons with LEDs, 7 encoders, MASTER volume |
-| Audio | DAC to speaker and headphones (one line) |
+| Audio | 44.1 kHz stereo, 24-bit, to speaker and headphones (one line) |
 | I/O | USB-C, MIDI in (TRS), BLE |
-| Recovery | no button and no test pads; the bootloader's update mode and USB are the way back |
+| Recovery | no button and no test pads: the running firmware's USB update path, or a USB-key dongle |
 
-## What may be used, and under what licence
+HARDWARE.md has the details and where each comes from.
+
+## What is used, and under what licence
 
 | Source | Licence | Use |
 |---|---|---|
-| fm1-emu (Joakim Eriksson) | MIT | The hardware reference: its peripheral models and notes describe registers, boot and the package format. Also the test bench: firmware packages run in it unchanged. |
-| FM1 Open's `uboot.boot`, `ota.bin`, `cfg_tool.bin`, `boot-config.bin`, and its V15 recovery image `FM-1_015.fwsc` | Apache-2.0 | The bootloader and update resources a package carries, and the package our builder starts from. Shipped with their notices. V15's register writes, recorded in fm1-emu, are one source for HARDWARE.md. (FM1 Open's own APP sources are GPL-3.0 and not used.) |
-| JieLi AC79 SDK headers (`WL82.h`, `hwi.h`, `irq.h`) | Apache-2.0 | Register names and interrupt numbers. |
-| AL-255/FM-1-RE | WTFPL | The update protocol and boot chain notes (P0b). |
-| JieLi Clang 4.0.1 toolchain | vendor | The compiler (installed in WSL `archlinux` at `/root/.jieli/toolchain`). Its runtime libraries are not linked; we bring our own `memcpy` and friends. |
-| GlyphBox's Torrent font | CC0 | The glyphs. |
-| Felucca, DUB-1, SLOOP, Skiff, x0x, FM1 Open APP | GPL-3.0 | Not used. Hardware *facts* (addresses, pin numbers, timings) are not copyrightable, but the code is written fresh, not adapted from theirs. |
-
-The `fm1/` prototype found here on 2026-12-02 builds by including DUB-1's startup, HAL, display, USB, updater,
-flash driver, linker script and loader, and packages with DUB-1's tools. Those parts are replaced (P0). Its
-song model and editor (`tracker.c`, `tracker.h`, `editor.h`) are a starting point for P1.
+| fm1-base (Charles Vestal and others), with felucca-bsp | MPL-2.0 | The platform, fetched by `setup.sh` at a pinned commit; its build tools make the package and its own update loader. |
+| JieLi AC79 SDK: `uboot.boot`, `cfg_tool.bin`, `eq_cfg_hw.bin` | Apache-2.0 | In every package (fm1-base's build takes them, hash-checked). |
+| JieLi Clang 4.0.1 toolchain | vendor | The compiler. |
+| GlyphBox's Torrent font | CC0 | The app's text. |
+| fm1-emu (Joakim Eriksson) | MIT | The test bench: packages run in it unchanged. |
+| AC79 SDK headers, FM1 Open's V15 image (Apache-2.0), AL-255/FM-1-RE (WTFPL) | as named | Research for HARDWARE.md only. |
+| Felucca, DUB-1, SLOOP, Skiff, x0x, fm1-dock, FM1 Open APP | GPL-3.0 | Not used. |
 
 ## Milestones
 
-**P0: the board, MIT.** Startup, the linker map, the display, the key/encoder matrix and LEDs, audio and its
-interrupt, the timers, the flash (read, erase, program).
-*Status 2026-12-02: done in fm1-emu.* `sh fm1/build.sh` builds `p0test` (colour bars and Torrent text, live keys,
-encoders and LEDs, a tone on each note key: C4 measured at 260 Hz) and `p0flash` (JEDEC id, erase, a program
-across pages, read back directly and through execute-in-place: no failures). Nothing GPL is in the build.
+**P0: the board.** *Done 2026-12-02, then retired.* Our own MIT board layer (startup, screen, matrix, audio,
+timers, flash) ran in fm1-emu (commit 2ce1897). It taught the hardware (HARDWARE.md); fm1-base replaces it.
 
-**P0b: the way back, MIT.** An FM-1 is updated over USB-MIDI SysEx answered by the *running* firmware, and has no
-recovery button: a firmware without that path can only be recovered with a USB-key dongle. So before anything is
-installed: a USB device stack (USB-MIDI), the update SysEx and the hand-over to the update loader; a hold-to-update
-key chord as a second way in; and a package builder that puts our app into a copy of M-VAVE's Apache-2.0 V15
-package in place of its app. References: fm1-emu's USB model (MIT) and AL-255/FM-1-RE's protocol notes (WTFPL).
-Done when the emulator, with `--usb`, takes our package and an update over USB from it.
-(fm1-dock would provide all this, but it and its modules are GPL-3.0 with no module exception.)
+**P0b: the way back.** *Done 2026-12-02 in fm1-emu.* GlyphBox as an fm1-base app (`app/`): `sh fm1/build.sh` makes
+`glyphbox.fwsc` (identity `FM-1_6400`) with fm1-base's update loader. In fm1-emu: the screen in Torrent (also with
+the LCD timed as on the device), keys, buttons, encoders and their LEDs, a tone on the lowest note key (C4 measured
+at 262.5 Hz); on USB it enumerates as "GlyphBox FM-1" and answers the updater's handshake. Not tried: the whole
+install over USB (on Windows the emulator's USB device is not a MIDI port), and anything on a real FM-1.
 
 **P1: the Pocket core, in C.** Song (rows of phrase numbers for 8 tracks), phrases (16 steps: note, instrument,
-one command), instruments (PULSE, WAVE, NOISE with envelope), the sequencer. A desktop test (`fm1_playback`) builds
-the same C and checks note timing and sound against the desktop engine for the same song.
+one command), instruments (PULSE, WAVE, NOISE with envelope), the sequencer. A desktop test builds the same C and
+checks note timing and sound against the desktop engine for the same song. The prototype's song model and editor
+(`tracker.c`, `tracker.h`, `editor.h`, `test_playback.cpp`) are the starting point.
 
 **P2: the screens, 240×240.** SONG, PHRASE, INSTRUMENT, PROJECT, in the desktop's colours and Torrent glyphs, laid
 out for a square screen. Controls: encoders move and change, note keys enter notes, buttons for PLAY, pages and
-copy/paste. Screens checked as golden images from the emulator.
+copy/paste. Screens checked as golden images from the emulator and fm1-base's host simulator.
 
-**P3: keeping songs.** Save and load in flash (with a check that survives a power cut mid-write), and import of
-a desktop project's chip parts.
+**P3: keeping songs.** Save and load through fm1-base's store, and import of a desktop project's chip parts.
 
 **P4: on the device.** The owner installs it; nothing is flashed to hardware without them.
 
-Later, if the processor allows: CEPH and SHARK, samples, MIDI in.
+Later, if the processor allows: CEPH and SHARK, samples, MIDI in, Bluetooth.

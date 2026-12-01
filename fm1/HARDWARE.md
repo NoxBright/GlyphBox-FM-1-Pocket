@@ -1,6 +1,7 @@
-# FM-1 hardware facts used by the board layer
+# FM-1 hardware facts
 
-Each fact is followed by where it came from. Register *names* follow JieLi's AC79 SDK header `WL82.h`
+What GlyphBox's own board layer (P0, commit 2ce1897, since replaced by fm1-base) was written from, kept for reference
+when reading or debugging what runs under the app. Each fact is followed by where it came from. Register *names* follow JieLi's AC79 SDK header `WL82.h`
 (Apache-2.0); the addresses and values are facts about the chip and the board, not anyone's code.
 
 Sources:

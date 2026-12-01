@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "glyphbox",
+  "name": "GlyphBox",
+  "author": "NoxBright",
+  "license": "MIT",
+  "tagline": "a tracker for the FM-1",
+  "description": "GlyphBox, a controller-first music tracker, in a pocket edition for the M-VAVE FM-1.",
+  "tags": ["sequencer"],
+  "source": "https://github.com/NoxBright/Tracker",
+  "hardware": {
+    "models": ["FM-1"],
+    "flash": ["856014", "B36014"],
+    "features": ["usb-audio-in", "usb-audio-out", "screen-reader"]
+  },
+  "credits": "Built on fm1-base (MPL-2.0) and felucca-bsp (MPL-2.0)."
+}

@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MIT
+# GlyphBox for the FM-1: build settings for fm1-base's tools/build.py (sh fm1/build.sh)
+name = "GLYPHBOX"
+id_prefix = "FM-1_64"          # package identity: dev FM-1_6400, releases FM-1_64XXYYZZ
+usb_manufacturer = "GlyphBox"
+usb_product = "GlyphBox FM-1"
+words = "words.tsv"
+ble = false                    # no Bluetooth yet (its JieLi libraries need the whole SDK)
+gen = ["tools/gen_torrent.py {gen}"]
+# the site and firmware.json (not used until a release)
+tagline = "a tracker for the FM-1"
+repo = "https://github.com/NoxBright/Tracker"
+licence = "MIT"
+credits = "Built on fm1-base (MPL-2.0) and felucca-bsp (MPL-2.0)."
+author = "NoxBright"
+description = "GlyphBox, a controller-first music tracker, in a pocket edition for the M-VAVE FM-1."
+tags = ["sequencer"]
