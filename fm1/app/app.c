@@ -1,39 +1,117 @@
 /* SPDX-License-Identifier: MIT */
-/* GlyphBox for the M-VAVE FM-1, on fm1-base: the board test, now on the platform. Colour bars and the Torrent font
- * on the screen, every control as it is read, each held key and button lit, a tone on the lowest note key held.
+/* GlyphBox for the M-VAVE FM-1, on fm1-base: the Pocket engine (fm1/core) playing a demo song. PLAY starts and stops
+ * it; the note keys audition the lead; the screen shows the controls and where the song is.
  * Part of fm1-base's unity build, after the platform (plat.h, gfx.c's RGB and lcd_blit are in scope). */
-#include "fastmath.h"
 #include "torrent.inc"                   /* TORRENT[95][7], from assets/fonts/torrent_6x7.h (fm1.toml gen) */
+#include "../core/pocket.h"
+#include "../core/pk_song.c"
+#include "../core/pk_seq.c"
+#include "../core/pk_voice.c"
+#include "../core/pk_engine.c"
 
-/* ------------------------------------------------------------------ voice --- */
-static volatile int32_t voice_note = -1; /* MIDI note, -1 = none */
-static float voice_phase, voice_level, gain_now;
+/* ----------------------------------------------------------------- engine --- */
+static PkSong song;
+static PkEngine engine;
+static PkVoice audition;
+static int16_t waves[PK_WAVES_LEN] PLAT_POOL;   /* the WAVE instrument's tables, built at boot */
+static float mix[2u * APP_BLOCK];
+
+/* requests from the main loop, taken by the audio interrupt */
+static volatile uint8_t req_play;               /* toggle play */
+static volatile int32_t req_note = -1;          /* the audition: a note, or -1 */
+static int32_t note_now = -1;
+
+static void demo_song(PkSong *s)
+{
+    static const uint8_t lead[16] = {72, PK_NOTE_EMPTY, 75, PK_NOTE_EMPTY, 79, PK_NOTE_EMPTY, 77, 75,
+                                     PK_NOTE_EMPTY, 72, PK_NOTE_EMPTY, 70, 72, PK_NOTE_EMPTY, PK_NOTE_OFF, PK_NOTE_EMPTY};
+    static const uint8_t bass[16] = {36, PK_NOTE_EMPTY, PK_NOTE_EMPTY, 36, PK_NOTE_EMPTY, PK_NOTE_EMPTY, 43,
+                                     PK_NOTE_EMPTY, 34, PK_NOTE_EMPTY, PK_NOTE_EMPTY, 34, PK_NOTE_EMPTY, 41,
+                                     PK_NOTE_EMPTY, 43};
+    pk_song_clear(s);
+    s->tempo = 140;
+    s->instruments[0] = pk_instrument(PK_PULSE, "LEAD");
+    s->instruments[0].shape = 0x40;
+    s->instruments[0].decay = 0x50;
+    s->instruments[0].sustain = 0xA0;
+    s->instruments[1] = pk_instrument(PK_PULSE, "BASS");
+    s->instruments[2] = pk_instrument(PK_NOISE, "HAT");
+    s->instruments[2].shape = PK_NOISE_SHORT;
+    s->instruments[2].decay = 0x18;
+    s->instruments[2].sustain = 0x00;
+    s->instruments[2].volume = 0x90;
+    s->instruments[3] = pk_instrument(PK_WAVE, "PAD");
+    s->instruments[3].shape = 1;
+    s->instruments[3].attack = 0x40;
+    s->instruments[3].release = 0x60;
+    s->instruments[3].volume = 0x80;
+    for (int i = 0; i < 16; i++) {
+        s->phrases[0].steps[i].note = lead[i];
+        s->phrases[1].steps[i].note = bass[i];
+        s->phrases[2].steps[i].note = (i & 1) ? PK_NOTE_EMPTY : 72;
+    }
+    s->phrases[0].steps[0].instrument = 0;
+    s->phrases[1].steps[0].instrument = 1;
+    s->phrases[2].steps[0].instrument = 2;
+    s->phrases[3].steps[0].note = 55;
+    s->phrases[3].steps[0].instrument = 3;
+    s->phrases[3].steps[8].note = PK_NOTE_OFF;
+    s->chains[0].steps[0].phrase = 0;            /* each part, then again a fifth up */
+    s->chains[0].steps[1].phrase = 0;
+    s->chains[0].steps[1].transpose = 7;
+    s->chains[1].steps[0].phrase = 1;
+    s->chains[1].steps[1].phrase = 1;
+    s->chains[1].steps[1].transpose = 7;
+    s->chains[2].steps[0].phrase = 2;
+    s->chains[3].steps[0].phrase = 3;
+    s->chains[3].steps[1].phrase = 3;
+    s->chains[3].steps[1].transpose = 7;
+    for (int t = 0; t < 4; t++)
+        s->rows[0][t] = (uint8_t)t;
+}
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 {
-    const int32_t note = voice_note;
-    const float target = note >= 0 ? 0.25f : 0.0f;
-    const float inc = note >= 0 ? 440.0f * fm_exp2f((float)(note - 69) / 12.0f) / 44100.0f : 0.0f;
-    const float gain = (float)master_q12 / 4096.0f * 8300000.0f;   /* 24-bit full scale, MASTER's share */
-    for (uint32_t i = 0; i < n; i++) {
-        voice_level += (target - voice_level) * 0.002f;            /* ~10 ms in and out: no clicks */
-        gain_now += (gain - gain_now) * 0.004f;
-        voice_phase += inc;
-        if (voice_phase >= 1.0f)
-            voice_phase -= 1.0f;
-        const float s = (4.0f * fm_fabsf(voice_phase - 0.5f) - 1.0f) * voice_level * gain_now;   /* triangle */
-        lr[2 * i] = (int32_t)s;
-        lr[2 * i + 1] = (int32_t)s;
+    if (req_play) {
+        req_play = 0;
+        if (pk_seq_playing(&engine.seq))
+            pk_seq_stop(&engine.seq);
+        else
+            pk_seq_play(&engine.seq, &song, 0);
+    }
+    const int32_t note = req_note;
+    if (note != note_now) {
+        if (note >= 0)
+            pk_voice_start(&audition, &song.instruments[0], (uint8_t)note, pk_volume_gain(0xC0), 44100u, waves);
+        else
+            pk_voice_release(&audition);
+        note_now = note;
+    }
+    if (n > APP_BLOCK)
+        n = APP_BLOCK;
+    pk_engine_render(&engine, &song, mix, n);
+    pk_voice_render(&audition, mix, n);
+    const float gain = (float)master_q12 / 4096.0f * 8388607.0f;   /* 1.0 is 24-bit full scale */
+    for (uint32_t i = 0; i < 2u * n; i++) {
+        float v = mix[i] * gain;
+        v = v > 8388607.0f ? 8388607.0f : v < -8388607.0f ? -8388607.0f : v;
+        lr[i] = (int32_t)v;
     }
 }
 
 void app_panic(void)
 {
-    voice_note = -1;
-    voice_level = 0.0f;
+    pk_seq_stop(&engine.seq);
+    pk_engine_panic(&engine);
+    audition.active = 0;
 }
 
-void app_init(void) {}
+void app_init(void)
+{
+    pk_waves_build(waves);
+    demo_song(&song);
+    pk_engine_init(&engine, 44100u, waves);
+}
 
 /* ----------------------------------------------------------------- drawing --- */
 /* A strip of the screen, drawn into and sent whole: 240 x 32 pixels, byte-swapped RGB565 as the panel takes it. */
@@ -87,7 +165,7 @@ static void hex(char *out, uint32_t v, uint32_t digits)
 
 /* --------------------------------------------------------------------- UI --- */
 static struct {
-    uint32_t keys, buttons;
+    uint32_t keys, buttons, buttons_before;
     int32_t turns[NE];
     uint32_t presses;
     char msg[2][24];
@@ -115,10 +193,13 @@ static void input(void)
         int32_t note = -1;
         for (uint32_t k = 0; k < NKEYS; k++)
             if (keys & (1u << k)) {
-                note = 53 + (int32_t)k;  /* key 0 is F3, MIDI 53 */
+                note = 41 + (int32_t)k;  /* key 0 is F3: GlyphBox's note 41 (C-0 = 0, A-4 = 57) */
                 break;
             }
-        voice_note = note;
+        if ((buttons & ~ui.buttons_before) & (1u << B_PLAY))
+            req_play = 1;
+        ui.buttons_before = buttons;
+        req_note = note;
         plat_leds(buttons, keys);
     }
 }
@@ -150,7 +231,7 @@ static void draw_header(void)
     strip_text(12, 6, "GLYPHBOX FM-1", 3, c_accent);
     strip_send(40);
     strip_fill(c_bg);
-    strip_text(12, 8, "ON FM1-BASE", 2, c_ink);
+    strip_text(12, 8, "POCKET ENGINE", 2, c_ink);
     strip_send(72);
 }
 
@@ -185,15 +266,24 @@ static void draw_body(void)
     if (ui.msg_until) {
         x = strip_text(12, 8, ui.msg[0], 2, c_play);
         strip_text(x + 12, 8, ui.msg[1], 2, c_ink);
-    } else if (voice_note >= 0) {
+    } else if (pk_seq_playing(&engine.seq)) {
+        const PkTrack *tr = &engine.seq.tracks[0];
+        x = strip_text(12, 8, "ROW ", 2, c_ink);
+        hex(t, tr->row, 2);
+        x = strip_text(x, 8, t, 2, c_play);
+        x = strip_text(x + 12, 8, "STEP ", 2, c_ink);
+        hex(t, tr->phrase_step, 1);
+        strip_text(x, 8, t, 2, c_play);
+    } else if (req_note >= 0) {
         static const char *const names[12] = {"C-", "C#", "D-", "D#", "E-", "F-", "F#", "G-", "G#", "A-", "A#", "B-"};
-        x = strip_text(12, 8, "TONE ", 2, c_ink);
-        x = strip_text(x, 8, names[voice_note % 12], 2, c_play);
-        t[0] = (char)('0' + voice_note / 12 - 1);
+        const int32_t nn = req_note;
+        x = strip_text(12, 8, "NOTE ", 2, c_ink);
+        x = strip_text(x, 8, names[nn % 12], 2, c_play);
+        t[0] = (char)('0' + nn / 12);
         t[1] = 0;
         strip_text(x, 8, t, 2, c_play);
     } else {
-        strip_text(12, 8, "PLAY A KEY", 2, c_dim);
+        strip_text(12, 8, "PLAY: THE DEMO", 2, c_dim);
     }
     strip_send(184);
 }
@@ -216,6 +306,14 @@ void app_frame(void)
     input();
     if (ui.msg_until && plat_ms() >= ui.msg_until) {
         ui.msg_until = 0;
+        ui.redraw = 1;
+    }
+    static uint32_t last_pos = 0xFFFFFFFFu;
+    const uint32_t pos = pk_seq_playing(&engine.seq)
+                             ? (uint32_t)engine.seq.tracks[0].row << 8 | engine.seq.tracks[0].phrase_step
+                             : 0xFFFFFFFEu;
+    if (pos != last_pos) {
+        last_pos = pos;
         ui.redraw = 1;
     }
     if (ui.redraw) {

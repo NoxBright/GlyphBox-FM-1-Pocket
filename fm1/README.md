@@ -7,6 +7,7 @@ is [HARDWARE.md](HARDWARE.md).
 
 | Path | What |
 | --- | --- |
+| `core/` | The Pocket engine in C11: song, sequencer, chip voices (`pocket.h`); also built on the desktop, where `tests/fm1/test_pocket.cpp` checks it against GlyphBox's engine |
 | `app/app.c`, `app/app.h` | The app: fm1-base calls `app_init`, `app_render` (audio), `app_frame` (input and screen) |
 | `app/fm1.toml` | Build settings: name, package identity `FM-1_64…`, USB names, generators |
 | `app/tools/gen_torrent.py` | The Torrent font (CC0) as C, from `assets/fonts/torrent_6x7.h` |

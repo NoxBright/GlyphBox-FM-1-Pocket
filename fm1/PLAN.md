@@ -51,10 +51,17 @@ the LCD timed as on the device), keys, buttons, encoders and their LEDs, a tone 
 at 262.5 Hz); on USB it enumerates as "GlyphBox FM-1" and answers the updater's handshake. Not tried: the whole
 install over USB (on Windows the emulator's USB device is not a MIDI port), and anything on a real FM-1.
 
-**P1: the Pocket core, in C.** Song (rows of phrase numbers for 8 tracks), phrases (16 steps: note, instrument,
-one command), instruments (PULSE, WAVE, NOISE with envelope), the sequencer. A desktop test builds the same C and
-checks note timing and sound against the desktop engine for the same song. The prototype's song model and editor
-(`tracker.c`, `tracker.h`, `editor.h`, `test_playback.cpp`) are the starting point.
+**P1: the Pocket core, in C.** *Done 2026-12-02.* `core/` (MIT, C11, no heap, no doubles): the song as the
+desktop's, with less of it (64 song rows of a chain per track, 64 chains of 16 phrase + transpose steps, 128 phrases
+of 16 note / instrument / volume steps, 32 instruments); the sequencer, the desktop's rules for these (each track's
+song walk and block loop, chain transpose, the instrument and volume columns, OFF, the exact tick clock); PULSE, WAVE
+(the desktop's band-limited tables, built at boot) and all seven NOISE modes, with the envelope and CRUSH; the engine
+(a sounding note and a fading tail a track, events at their exact frame). Checked by `tests/fm1/test_pocket.cpp`
+(ctest `fm1_pocket`) against the desktop engine itself: identical events from both sequencers for random songs in
+song, chain and phrase play and at stop; every voice type's difference from the desktop's under 0.1 % of its energy
+(under 0.01 % for PULSE, WAVE, WHITE, PINK and BROWN); the
+same output in any block size. On the FM-1 (fm1-emu) the app plays a demo song with it from PLAY, 8.6 % of the CPU
+in the audio interrupt. Not yet: tables, grooves, commands, phrase length, MIDI.
 
 **P2: the screens, 240×240.** SONG, PHRASE, INSTRUMENT, PROJECT, in the desktop's colours and Torrent glyphs, laid
 out for a square screen. Controls: encoders move and change, note keys enter notes, buttons for PLAY, pages and
