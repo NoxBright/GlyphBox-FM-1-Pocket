@@ -98,6 +98,8 @@ typedef struct {
 
 /* An empty song: every cell, chain step and phrase step empty, instruments NONE, tempo 128. */
 void pk_song_clear(PkSong *s);
+/* The demo song: four tracks (PULSE lead, PULSE bass, NOISE hat, WAVE pad), 140 BPM. */
+void pk_song_demo(PkSong *s);
 /* A chip instrument with the desktop's defaults: volume C0, duty 80 (PULSE), envelope off. */
 PkInstrument pk_instrument(uint8_t type, const char *name);
 

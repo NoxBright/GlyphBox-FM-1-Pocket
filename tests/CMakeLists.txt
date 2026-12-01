@@ -292,14 +292,19 @@ add_library(glyphbox_pocket STATIC
     ${PROJECT_SOURCE_DIR}/fm1/core/pk_song.c
     ${PROJECT_SOURCE_DIR}/fm1/core/pk_seq.c
     ${PROJECT_SOURCE_DIR}/fm1/core/pk_voice.c
-    ${PROJECT_SOURCE_DIR}/fm1/core/pk_engine.c)
+    ${PROJECT_SOURCE_DIR}/fm1/core/pk_engine.c
+    ${PROJECT_SOURCE_DIR}/fm1/ui/pk_ui.c)
 set_target_properties(glyphbox_pocket PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
 if(MSVC)
     target_compile_options(glyphbox_pocket PRIVATE /W4 /WX /utf-8)
 else()
     target_compile_options(glyphbox_pocket PRIVATE -Wall -Wextra -Werror -Wshadow)
 endif()
-add_executable(fm1_pocket_tests unit/main.cpp fm1/test_pocket.cpp)
-target_link_libraries(fm1_pocket_tests PRIVATE glyphbox_pocket tracker_engine tracker_doctest)
+add_executable(fm1_pocket_tests unit/main.cpp fm1/test_pocket.cpp fm1/test_pocket_ui.cpp)
+target_link_libraries(fm1_pocket_tests PRIVATE glyphbox_pocket tracker_engine tracker_doctest tracker_stb_image
+    tracker_stb_image_write)
+target_compile_definitions(fm1_pocket_tests PRIVATE
+    TRACKER_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/golden"
+    TRACKER_GOLDEN_OUT="${CMAKE_CURRENT_BINARY_DIR}/golden_out")
 tracker_set_warnings(fm1_pocket_tests)
 add_test(NAME fm1_pocket COMMAND fm1_pocket_tests)

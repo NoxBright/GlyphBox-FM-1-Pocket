@@ -63,9 +63,16 @@ song, chain and phrase play and at stop; every voice type's difference from the 
 same output in any block size. On the FM-1 (fm1-emu) the app plays a demo song with it from PLAY, 8.6 % of the CPU
 in the audio interrupt. Not yet: tables, grooves, commands, phrase length, MIDI.
 
-**P2: the screens, 240×240.** SONG, PHRASE, INSTRUMENT, PROJECT, in the desktop's colours and Torrent glyphs, laid
-out for a square screen. Controls: encoders move and change, note keys enter notes, buttons for PLAY, pages and
-copy/paste. Screens checked as golden images from the emulator and fm1-base's host simulator.
+**P2: the screens, 240×240.** *Done 2026-12-02.* `ui/` (MIT, C11): SONG, CHAIN, PHRASE, INSTRUMENT and PROJECT in
+GlyphBox's default colours and conventions, Torrent at 2x (20 characters a line, 16 lines of 14 px under a 16 px
+header). The controls (pk_ui.h has the map, and PROJECT shows it): SELECT knob rows, ALGO knob columns, PRESET knob a
+step, K1 a big step; SEL into (an empty cell or step makes a new chain or phrase), HOME back out, GLO PROJECT; PLAY
+plays what is on screen or stops; REC clears, EDIT writes OFF; ARP copies the row, SEQ pastes it; OCT- / OCT+ the
+keyboard; the note keys write notes on PHRASE (and the instrument on an empty step) or play them elsewhere. The FM-1
+app draws every line each frame and sends only the lines whose pixels changed. Checked by
+`tests/fm1/test_pocket_ui.cpp`: what the controls do to the song, and seven golden images (`tests/golden/fm1/`); and in
+fm1-emu, a phrase entered, a note written with a key, the phrase played, back out to SONG. Not yet: naming
+instruments, selections, undo, the beat-row highlight settings.
 
 **P3: keeping songs.** Save and load through fm1-base's store, and import of a desktop project's chip parts.
 
