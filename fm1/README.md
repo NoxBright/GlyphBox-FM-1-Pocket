@@ -54,4 +54,10 @@ cut-off install):
 
     python3 fm1/base/tools/fm1_install.py fm1/app/build/glyphbox.fwsc
 
-The FM-1 goes back to M-VAVE's firmware the same way, with M-VAVE's own package.
+Or with M-VAVE's own updater, **M-UPGRADE** (3.11), like a stock firmware: GlyphBox's package identity is
+`FM-1_639`, `FM-1_` and three digits, which is all M-UPGRADE takes (fm1-base's release identities are longer, and
+M-UPGRADE refuses them: "Invalid OTA firmware"). `build.sh` sets it through `app/tools/build_identity.py`, which runs
+fm1-base's `build.py` unchanged; `GLYPHBOX_IDENTITY` names another.
+
+The FM-1 goes back to M-VAVE's firmware either way, with M-VAVE's own package: an FM-1 running GlyphBox answers
+M-UPGRADE's identity query with `FM-1_639`.

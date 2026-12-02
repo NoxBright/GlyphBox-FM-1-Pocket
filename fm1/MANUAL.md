@@ -245,8 +245,9 @@ install that was cut off):
 
     python3 fm1/base/tools/fm1_install.py fm1/app/build/glyphbox.fwsc
 
-The FM-1 goes back to M-VAVE's firmware the same way, with M-VAVE's own package. Building the package is in
-[README.md](README.md).
+Or with M-VAVE's own updater, **M-UPGRADE**: choose GlyphBox's `.fwsc` there as you would M-VAVE's firmware
+(GlyphBox's package identity is `FM-1_639`). The FM-1 goes back to M-VAVE's firmware either way, with M-VAVE's own
+package. Building the package is in [README.md](README.md).
 
 ## 11. Licence
 

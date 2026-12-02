@@ -137,6 +137,16 @@ K1 or K2 below `00` empties a song cell. The song walk is now the owner's: every
 together, an empty cell a rest, the block of used rows looping; the desktop comparison gives the desktop an empty
 phrase in those cells. It found a real bug: the arpeggio's tick was a byte and slipped a note every 256 ticks.
 
+**Installing and updating, checked (2026-12-02).** On the owner's FM-1: installed over SLOOP with fm1-base's web
+installer, and it runs. M-UPGRADE 3.11 refused GlyphBox's package ("Invalid OTA firmware"): it takes an identity of
+`FM-1_` and one to three digits, and fm1-base's releases are longer. GlyphBox's identity is now `FM-1_639`, in the
+package and in the firmware's answer (`build_identity.py` sets it; fm1-base unchanged), for M-UPGRADE as well as
+fm1-base's installers. The safety pass: songs only in 0x97000..0xB6FFF (the update stages its loader at 0xE0000,
+outside every app window; a package is a fixed 616,816 bytes; the app 118 KB of 581 KB); the watchdog fed on every
+pass and every erase; 40 s of random input in fm1-emu without a fault; the saved song read in app_boot, after the
+power-on checks (REC: update mode), and HOME at power-on skips it; safe mode, the chip's update mode and m-bootloader
+are fm1-base's, under any app.
+
 **P4: on the device.** The owner installs it; nothing is flashed to hardware without them.
 
 Later, if the processor allows: CEPH and SHARK, samples, MIDI in, Bluetooth.

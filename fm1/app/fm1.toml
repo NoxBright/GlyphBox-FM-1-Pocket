@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # GlyphBox for the FM-1: build settings for fm1-base's tools/build.py (sh fm1/build.sh)
 name = "GLYPHBOX"
-id_prefix = "FM-1_64"          # package identity: dev FM-1_6400, releases FM-1_64XXYYZZ
+id_prefix = "FM-1_64"          # (fm1-base's scheme; fm1/build.sh gives every package FM-1_639 instead, for M-UPGRADE)
 usb_manufacturer = "GlyphBox"
 usb_product = "GlyphBox FM-1"
 words = "words.tsv"
