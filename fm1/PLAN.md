@@ -79,12 +79,17 @@ INSTRUMENT) on the SELECT knob; the PRESET knob moves up and down, ALGO across; 
 command, value; INSTRUMENT: the field, or on the envelope attack, decay, sustain, release); the waveform and a solid
 envelope on INSTRUMENT; SEL opens what is under the cursor; HOME is SONG; pages on their buttons: GLO PROJECT (name,
 tempo, transpose, theme, slot, save, load, new song), ARP HELP, SEQ MIXER (volume, pan, mute per track, master,
-meters), ENV (the envelope full size), EDIT (clone, clear, transpose, copy, paste the phrase), FX and LFO (to come);
+meters), ENV (the envelope full size), EDIT (clone, clear, transpose, copy, paste the phrase), FX and LFO (stage 2);
 SAVE a quick save. Song cells hold phrases (no chains: each plays as a desktop chain of that phrase would). The
 desktop's core commands: 0A 0U 0D 0G 0V 0I 0O 0T 0C 0Q 0R 0X 0Y, with its codes and meanings, checked event for event
 against the desktop's sequencer (pitch, level, legato, retrigger) and a sounding note's pitch and gain against its
-voice. The five desktop themes. 15 golden images. Stage 2: FX (per-track filter, drive, delay send) and LFO (per
-instrument: pitch, volume, duty). Stage 3: SAVE, save and load (P3).
+voice. The five desktop themes. 15 golden images. Stage 2 *done*: FX, each track's filter (the desktop rack's
+FILTER: LOW, HIGH, BAND, cutoff, resonance) and drive (its DRIVE: amount and tone, the mix full, the output C0) before
+the strip, and a post-fader send to one delay (the desktop's send A: time, feedback, tone, return; at most 500 ms, the
+line 16-bit in the RAM pool), ALGO choosing the track; LFO, each instrument's (the desktop's VoiceSettings LFO: pitch,
+volume, pan, and for a pulse its duty; sine, triangle, square, saw, random; 0.05-30 Hz, or SYNC to a note value),
+with a picture of it. Each checked against the desktop's own code (Filter, Drive, BusDelay, ChipVoice with
+VoiceSettings); 18 golden images. On the FM-1 (fm1-emu, 9 s, the demo playing from 1.5 s): 15.5 % of the CPU in the audio interrupt with no FX (stage 1: 14.4 %; the delay skips itself while silent), 33 % with filter, drive and send on all eight tracks; the RAM pool 321 of 344 KB. Stage 3: SAVE, save and load (P3).
 
 **P3: keeping songs.** SAVE and PROJECT's save and load in the flash (four slots), and import of a desktop project's
 chip parts (its chains flattened into song rows).

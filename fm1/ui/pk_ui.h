@@ -17,6 +17,10 @@
  *                  INSTRUMENT  K1 the field under the cursor; on the envelope: K1 attack, K2 decay, K3 sustain,
  *                              K4 release
  *                  pages       K1 the field under the cursor (MIXER: K1 volume, K2 pan, K3 mute, K4 master)
+ *   FX page      a track's filter (mode, cutoff, resonance), drive (amount, tone) and delay send, ALGO choosing
+ *                the track; below them the delay every send goes to (time, feedback, tone, return)
+ *   LFO page     an instrument's LFO: target (pitch, volume, pan, a pulse's duty), shape, rate (free, or a note
+ *                value with SYNC), depth
  *   SEL          open what is under the cursor: a song cell's phrase (an empty cell gets a new one), a phrase
  *                step's instrument; on PROJECT and EDIT, do the row's action
  *   HOME         SONG                          GLO   PROJECT (name, tempo, theme, save, load)

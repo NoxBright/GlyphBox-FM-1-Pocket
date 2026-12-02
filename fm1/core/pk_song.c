@@ -37,8 +37,16 @@ void pk_song_clear(PkSong *s)
     for (int t = 0; t < PK_TRACKS; t++) {
         s->mix.volume[t] = 0xC0;
         s->mix.pan[t] = 0x80;
+        s->mix.filter[t] = PK_FILTER_OFF;          /* the desktop rack's defaults */
+        s->mix.cutoff[t] = 0xFF;
+        s->mix.resonance[t] = 0x20;
+        s->mix.tone[t] = 0xFF;
     }
     s->mix.master = 0xFF;
+    s->mix.delay_time = 0xA0;
+    s->mix.delay_feedback = 0x80;
+    s->mix.delay_tone = 0xC0;
+    s->mix.delay_return = 0xC0;
 }
 
 PkInstrument pk_instrument(uint8_t type, const char *name)

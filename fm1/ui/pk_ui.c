@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /* GlyphBox Pocket: the screens and their controls (pk_ui.h). */
 #include "pk_ui.h"
+#include "../core/pk_math.h"
 
 /* ------------------------------------------------------------------ colours --- */
 
@@ -577,6 +578,10 @@ static const char *const HELP[] = {
     "",
     "# PAGES",
     "FX ENV LFO EDIT  THEIR PAGES",
+    "FX    A TRACK'S FILTER, DRIVE, DELAY",
+    "      SEND (ALGO: THE TRACK); THE DELAY",
+    "LFO   AN INSTRUMENT'S: PITCH, VOLUME,",
+    "      PAN OR DUTY",
     "GLO   PROJECT: NAME, TEMPO, THEME,",
     "      SAVE AND LOAD",
     "SEQ   MIXER    ARP  THIS HELP",
@@ -714,16 +719,250 @@ static void draw_mixer_line(const Canvas *c, const PkUi *ui, const PkSong *s, in
     }
 }
 
-static const char *const FX_TEXT[] = {
-    "# FX",
-    "EACH TRACK'S FILTER, DRIVE AND DELAY",
-    "SEND COME HERE NEXT.",
-};
-static const char *const LFO_TEXT[] = {
-    "# LFO",
-    "EACH INSTRUMENT'S LFO (ON PITCH,",
-    "VOLUME OR DUTY) COMES HERE NEXT.",
-};
+/* v as decimal digits */
+static void decn(char *out, unsigned v)
+{
+    char t[12];
+    int n = 0;
+    do {
+        t[n++] = (char)('0' + v % 10u);
+        v /= 10u;
+    } while (v);
+    for (int i = 0; i < n; i++)
+        out[i] = t[n - 1 - i];
+    out[n] = 0;
+}
+
+/* hz with two significant decimals at most: 0.05, 1.25, 12.5, 440, 20000 */
+static void hz_text(char *out, float hz)
+{
+    out[0] = 0;
+    if (hz < 10.0f) {
+        const unsigned c = (unsigned)(hz * 100.0f + 0.5f);
+        decn(out, c / 100u);
+        const char frac[4] = {'.', (char)('0' + c / 10u % 10u), (char)('0' + c % 10u), 0};
+        cat(out, frac);
+    } else if (hz < 100.0f) {
+        const unsigned c = (unsigned)(hz * 10.0f + 0.5f);
+        decn(out, c / 10u);
+        const char frac[3] = {'.', (char)('0' + c % 10u), 0};
+        cat(out, frac);
+    } else {
+        decn(out, (unsigned)(hz + 0.5f));
+    }
+    cat(out, "HZ");
+}
+
+/* "C0 20000HZ": a byte and its unit */
+static void byte_and(char *out, uint8_t v, const char *unit)
+{
+    hex2(out, v);
+    cat(out, " ");
+    cat(out, unit);
+}
+
+/* A label at x 0 and its value at x 120, so the values line up. */
+static void row_field(const Canvas *c, const char *label, const char *value, int role, int selected)
+{
+    text(c, 0, c->y0, label, 2, selected ? PK_C_TEXT : PK_C_LABEL);
+    if (selected)
+        cursor_text(c, 120, c->y0, value, 2);
+    else
+        text(c, 120, c->y0, value, 2, role);
+}
+
+/* FX's rows, and the line each is on */
+enum { FX_MODE, FX_CUTOFF, FX_RESO, FX_DRIVE, FX_TONE, FX_SEND, FX_TIME, FX_FEEDBACK, FX_DTONE, FX_RETURN, FX_ROWS };
+static const uint8_t FX_LINE[FX_ROWS] = {2, 3, 4, 6, 7, 8, 10, 11, 12, 13};
+static const char *const FILTER_NAMES[4] = {"OFF", "LOW", "HIGH", "BAND"};
+
+static void draw_fx_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
+{
+    const PkMix *m = &s->mix;
+    const int t = ui->page_col, y = c->y0;
+    char v[20];
+    if (i == 0) {
+        int x = text(c, 0, y, "TRACK", 2, PK_C_LABEL) + 12;
+        for (int k = 0; k < PK_TRACKS; k++, x += 18) {
+            v[0] = (char)('1' + k);
+            v[1] = 0;
+            if (k == t)
+                cursor_text(c, x, y, v, 2);
+            else
+                text(c, x, y, v, 2, m->filter[k] || m->drive[k] || m->send[k] ? PK_C_VALUE : PK_C_EMPTY);
+        }
+        return;
+    }
+    if (i == 1 || i == 5 || i == 9) {
+        text(c, 4, y + 4, i == 1 ? "FILTER" : i == 5 ? "DRIVE" : "DELAY: EVERY TRACK'S SEND", 1, PK_C_TITLE);
+        return;
+    }
+    if (i == 15) {
+        text(c, 4, y + 4, "ALGO THE TRACK  K1 THE VALUE", 1, PK_C_LABEL);
+        return;
+    }
+    int row = -1;
+    for (int r = 0; r < FX_ROWS; r++)
+        if (FX_LINE[r] == i)
+            row = r;
+    if (row < 0)
+        return;
+    const int sel = ui->page_row == row;
+    char hz[12];
+    switch (row) {
+    case FX_MODE:
+        row_field(c, "MODE", FILTER_NAMES[m->filter[t] & 3u], m->filter[t] ? PK_C_NAME : PK_C_EMPTY, sel);
+        break;
+    case FX_CUTOFF:
+        hz_text(hz, pk_fx_cutoff_hz(m->cutoff[t]));
+        byte_and(v, m->cutoff[t], hz);
+        row_field(c, "CUTOFF", v, m->filter[t] ? PK_C_VALUE : PK_C_EMPTY, sel);
+        break;
+    case FX_RESO:
+        hex2(v, m->resonance[t]);
+        row_field(c, "RESO", v, m->filter[t] ? PK_C_VALUE : PK_C_EMPTY, sel);
+        break;
+    case FX_DRIVE:
+        if (m->drive[t]) {
+            hex2(v, m->drive[t]);
+        } else {
+            v[0] = 0;
+            cat(v, "OFF");
+        }
+        row_field(c, "DRIVE", v, m->drive[t] ? PK_C_VALUE : PK_C_EMPTY, sel);
+        break;
+    case FX_TONE:
+        hz_text(hz, pk_fx_tone_hz(m->tone[t]));
+        byte_and(v, m->tone[t], hz);
+        row_field(c, "TONE", v, m->drive[t] ? PK_C_VALUE : PK_C_EMPTY, sel);
+        break;
+    case FX_SEND:
+        hex2(v, m->send[t]);
+        row_field(c, "SEND", v, m->send[t] ? PK_C_VALUE : PK_C_EMPTY, sel);
+        break;
+    case FX_TIME: {
+        char ms[8];
+        decn(ms, (unsigned)(pk_fx_delay_ms(m->delay_time) + 0.5f));
+        cat(ms, "MS");
+        byte_and(v, m->delay_time, ms);
+        row_field(c, "TIME", v, PK_C_VALUE, sel);
+        break;
+    }
+    case FX_FEEDBACK:
+        hex2(v, m->delay_feedback);
+        row_field(c, "FEEDBACK", v, PK_C_VALUE, sel);
+        break;
+    case FX_DTONE:
+        hz_text(hz, pk_fx_tone_hz(m->delay_tone));
+        byte_and(v, m->delay_tone, hz);
+        row_field(c, "TONE", v, PK_C_VALUE, sel);
+        break;
+    default:
+        hex2(v, m->delay_return);
+        row_field(c, "RETURN", v, PK_C_VALUE, sel);
+        break;
+    }
+}
+
+/* LFO's rows */
+enum { LF_INS, LF_TARGET, LF_SHAPE, LF_RATE, LF_DEPTH, LF_SYNC, LF_ROWS };
+static const uint8_t LFO_TARGETS[5] = {PK_LFO_OFF, PK_LFO_PITCH, PK_LFO_VOLUME, PK_LFO_PAN, PK_LFO_DUTY};
+static const char *const LFO_TARGET_NAMES[5] = {"OFF", "PITCH", "VOLUME", "PAN", "DUTY"};
+static const char *const LFO_SHAPE_NAMES[PK_LFO_SHAPES] = {"SINE", "TRIANGLE", "SQUARE", "SAW", "RANDOM"};
+static const char *const LFO_NOTE_NAMES[12] = {"1/1", "1/2", "1/4.", "1/4", "1/8.", "1/4T", "1/8", "1/8T", "1/16",
+                                               "1/16T", "1/32", "1/64"};   /* the desktop's TREMOLO RATE */
+
+static int lfo_target_index(uint8_t target)
+{
+    for (int k = 0; k < 5; k++)
+        if (LFO_TARGETS[k] == target)
+            return k;
+    return 0;
+}
+
+/* The LFO's value at p turns (-1..1), as the voice makes it; RANDOM holds a made-up value a cycle. */
+static float lfo_picture(int shape, float p)
+{
+    const float f = p - pk_floorf(p);
+    switch (shape) {
+    case 1: return f < 0.5f ? 4.0f * f - 1.0f : 3.0f - 4.0f * f;
+    case 2: return f < 0.5f ? 1.0f : -1.0f;
+    case 3: return 1.0f - 2.0f * f;
+    case 4: {
+        static const float held[8] = {0.6f, -0.3f, 0.9f, -0.8f, 0.1f, -0.6f, 0.4f, -0.1f};
+        return held[(int)pk_floorf(p) & 7];
+    }
+    default: return pk_sin_turnf(f);
+    }
+}
+
+static void draw_lfo_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
+{
+    const PkInstrument *in = &s->instruments[ui->instrument];
+    const int y = c->y0, row = ui->page_row;
+    char v[20];
+    switch (i) {
+    case 0:
+        hex2(v, ui->instrument);
+        field(c, 0, y, "INS", v, PK_C_VALUE, row == LF_INS);
+        copy_name(v, in->name, PK_NAME);
+        text(c, 96, y, v, 2, PK_C_NAME);
+        break;
+    case 2: {
+        const int on = in->lfo_target != PK_LFO_OFF && !(in->lfo_target == PK_LFO_DUTY && in->type != PK_PULSE);
+        row_field(c, "TARGET", LFO_TARGET_NAMES[lfo_target_index(in->lfo_target)], on ? PK_C_NAME : PK_C_EMPTY,
+                  row == LF_TARGET);
+        break;
+    }
+    case 3:
+        row_field(c, "SHAPE", LFO_SHAPE_NAMES[in->lfo_shape % PK_LFO_SHAPES], PK_C_NAME, row == LF_SHAPE);
+        break;
+    case 4: {
+        char unit[10];
+        if (in->lfo_sync) {
+            unit[0] = 0;
+            cat(unit, LFO_NOTE_NAMES[((int)in->lfo_rate * 22 + 255) / 510]);
+        } else {
+            hz_text(unit, 0.05f * pk_exp2f(9.2288187f * (float)in->lfo_rate / 255.0f));
+        }
+        byte_and(v, in->lfo_rate, unit);
+        row_field(c, "RATE", v, PK_C_VALUE, row == LF_RATE);
+        break;
+    }
+    case 5:
+        hex2(v, in->lfo_depth);
+        row_field(c, "DEPTH", v, in->lfo_depth ? PK_C_VALUE : PK_C_EMPTY, row == LF_DEPTH);
+        break;
+    case 6:
+        row_field(c, "SYNC", in->lfo_sync ? "TEMPO" : "OFF", in->lfo_sync ? PK_C_NAME : PK_C_EMPTY, row == LF_SYNC);
+        break;
+    case 14:
+        if (in->type == PK_NOISE || in->type == PK_WAVE)
+            text(c, 4, y + 4, "DUTY MOVES A PULSE'S WIDTH ONLY.", 1, PK_C_LABEL);
+        break;
+    case 15:
+        text(c, 4, y + 4, "K1 THE VALUE. KEYS PLAY THE INSTRUMENT.", 1, PK_C_LABEL);
+        break;
+    default: break;
+    }
+    /* the LFO's shape over two cycles (RANDOM: six held steps), at its depth, on lines 8-13 */
+    if (i >= 7 && i <= 12) {
+        const int top = pk_ui_line_y(8), h = 6 * PK_UI_LINE_H, x0 = 4, w = 232, mid = top + h / 2;
+        frame_rect(c, x0, top, w, h, PK_C_GRID);
+        fill_rect(c, x0 + 1, mid, w - 2, 1, PK_C_GRID);
+        if (in->lfo_target == PK_LFO_OFF)
+            return;
+        const float amp = (float)(h / 2 - 4) * (float)in->lfo_depth / 255.0f;
+        const float cycles = in->lfo_shape == 4 ? 6.0f : 2.0f;
+        int prev = mid - (int)(lfo_picture(in->lfo_shape, 0.0f) * amp);
+        for (int k = 0; k < w - 8; k++) {
+            const int cur = mid - (int)(lfo_picture(in->lfo_shape, cycles * (float)k / (float)(w - 8)) * amp);
+            const int lo = cur < prev ? cur : prev, hi = cur < prev ? prev : cur;
+            fill_rect(c, x0 + 4 + k, lo, 1, hi - lo + 1, PK_C_ACCENT2);
+            prev = cur;
+        }
+    }
+}
 
 void pk_ui_draw_line(const PkUi *ui, const PkSong *song, const PkSeq *seq, int line, uint16_t *buf)
 {
@@ -743,8 +982,8 @@ void pk_ui_draw_line(const PkUi *ui, const PkSong *song, const PkSeq *seq, int l
     case PK_PG_PROJECT: draw_project_line(&c, ui, song, i); break;
     case PK_PG_HELP: draw_text_page_line(&c, HELP, HELP_LINES, ui->help_top, i); break;
     case PK_PG_MIXER: draw_mixer_line(&c, ui, song, i); break;
-    case PK_PG_FX: draw_text_page_line(&c, FX_TEXT, 3, 0, i); break;
-    default: draw_text_page_line(&c, LFO_TEXT, 3, 0, i); break;
+    case PK_PG_FX: draw_fx_line(&c, ui, song, i); break;
+    default: draw_lfo_line(&c, ui, song, i); break;
     }
 }
 
@@ -809,6 +1048,8 @@ static int page_rows(int screen)
     case PK_PG_ENV: return 2;
     case PK_PG_EDIT: return ED_ROWS;
     case PK_PG_PROJECT: return PJ_ROWS;
+    case PK_PG_FX: return FX_ROWS;
+    case PK_PG_LFO: return LF_ROWS;
     default: return 1;
     }
 }
@@ -848,6 +1089,10 @@ static void move_cursor(PkUi *ui, const PkSong *s, int rows, int cols)
         break;
     case PK_PG_MIXER:
         ui->page_col = (uint8_t)ui_clamp(ui->page_col + cols, 0, PK_TRACKS);
+        break;
+    case PK_PG_FX:
+        ui->page_row = (uint8_t)ui_clamp(ui->page_row + rows, 0, FX_ROWS - 1);
+        ui->page_col = (uint8_t)ui_clamp(ui->page_col + cols, 0, PK_TRACKS - 1);
         break;
     case PK_PG_PROJECT:
         ui->page_row = (uint8_t)ui_clamp(ui->page_row + rows, 0, PJ_ROWS - 1);
@@ -995,6 +1240,54 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
             s->mix.master = clamp_byte(s->mix.master + accel(k4));
         return 1;
     }
+    case PK_PG_FX: {
+        if (!k1)
+            return 0;
+        PkMix *m = &s->mix;
+        const int t = ui->page_col;
+        switch (ui->page_row) {
+        case FX_MODE: m->filter[t] = (uint8_t)ui_clamp(m->filter[t] + k1, PK_FILTER_OFF, PK_FILTER_BAND); break;
+        case FX_CUTOFF: m->cutoff[t] = clamp_byte(m->cutoff[t] + accel(k1)); break;
+        case FX_RESO: m->resonance[t] = clamp_byte(m->resonance[t] + accel(k1)); break;
+        case FX_DRIVE: m->drive[t] = clamp_byte(m->drive[t] + accel(k1)); break;
+        case FX_TONE: m->tone[t] = clamp_byte(m->tone[t] + accel(k1)); break;
+        case FX_SEND: m->send[t] = clamp_byte(m->send[t] + accel(k1)); break;
+        case FX_TIME: m->delay_time = clamp_byte(m->delay_time + accel(k1)); break;
+        case FX_FEEDBACK: m->delay_feedback = clamp_byte(m->delay_feedback + accel(k1)); break;
+        case FX_DTONE: m->delay_tone = clamp_byte(m->delay_tone + accel(k1)); break;
+        default: m->delay_return = clamp_byte(m->delay_return + accel(k1)); break;
+        }
+        return 1;
+    }
+    case PK_PG_LFO: {
+        if (!k1)
+            return 0;
+        PkInstrument *in = &s->instruments[ui->instrument];
+        switch (ui->page_row) {
+        case LF_INS:
+            ui->instrument = (uint8_t)ui_clamp(ui->instrument + k1, 0, PK_INSTRUMENTS - 1);
+            ui->last_instrument = ui->instrument;
+            return 0;
+        case LF_TARGET:
+            in->lfo_target = LFO_TARGETS[ui_clamp(lfo_target_index(in->lfo_target) + k1, 0, 4)];
+            if (in->lfo_target != PK_LFO_OFF && in->lfo_depth == 0)
+                in->lfo_depth = 0x40;              /* something to hear at once */
+            break;
+        case LF_SHAPE: in->lfo_shape = (uint8_t)ui_clamp(in->lfo_shape + k1, 0, PK_LFO_SHAPES - 1); break;
+        case LF_RATE:
+            /* synced, a detent is a note value */
+            if (in->lfo_sync) {
+                const int note = ui_clamp(((int)in->lfo_rate * 22 + 255) / 510 + k1, 0, 11);
+                in->lfo_rate = (uint8_t)((note * 255 + 5) / 11);
+            } else {
+                in->lfo_rate = clamp_byte(in->lfo_rate + accel(k1));
+            }
+            break;
+        case LF_DEPTH: in->lfo_depth = clamp_byte(in->lfo_depth + accel(k1)); break;
+        default: in->lfo_sync = (uint8_t)(k1 > 0); break;
+        }
+        return 1;
+    }
     case PK_PG_PROJECT:
         if (!k1 && !k2)
             return 0;
@@ -1067,6 +1360,8 @@ static void open_page(PkUi *ui, int page)
         ui->tab = ui->screen;
     ui->screen = (uint8_t)page;
     ui->page_row = ui->page_col = 0;
+    if (page == PK_PG_FX)
+        ui->page_col = ui->tab == PK_SCR_SONG ? ui->song_track : ui->track;
 }
 
 static void go_tab(PkUi *ui, int tab)
@@ -1199,7 +1494,7 @@ PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
         if (seq && pk_seq_playing(seq)) {
             out.play = PK_DO_STOP;
         } else if (ui->screen == PK_SCR_PHRASE || ui->screen == PK_SCR_INSTRUMENT || ui->screen == PK_PG_EDIT ||
-                   ui->screen == PK_PG_ENV) {
+                   ui->screen == PK_PG_ENV || ui->screen == PK_PG_LFO) {
             out.play = PK_DO_PHRASE;
             out.track = ui->track;
             out.id = ui->phrase;
@@ -1211,7 +1506,8 @@ PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
 
     if (in->key_down >= 0) {
         const int note = ui_clamp(ui->octave * 12 + 5 + in->key_down, 0, PK_NOTES - 1);
-        uint8_t inst = ui->screen == PK_SCR_INSTRUMENT || ui->screen == PK_PG_ENV ? ui->instrument : ui->last_instrument;
+        uint8_t inst = ui->screen == PK_SCR_INSTRUMENT || ui->screen == PK_PG_ENV || ui->screen == PK_PG_LFO
+                           ? ui->instrument : ui->last_instrument;
         if (ui->screen == PK_SCR_PHRASE) {
             PkStep *st = &s->phrases[ui->phrase].steps[ui->phrase_row];
             st->note = (uint8_t)note;

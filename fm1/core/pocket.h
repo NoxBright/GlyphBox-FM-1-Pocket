@@ -100,16 +100,35 @@ typedef struct {
     uint8_t sustain;        /* FF = full */
     uint8_t release;        /* 00 = the 5 ms de-click */
     uint8_t repeat;         /* 01: attack and decay cycle while held */
-    uint8_t reserved;
+    /* the LFO: the desktop's VoiceShaper LFO (decision 0072), its target ids; DUTY is the Pocket's own */
+    uint8_t lfo_target;     /* PK_LFO_* */
+    uint8_t lfo_shape;      /* SINE, TRIANGLE, SQUARE, SAW, RANDOM */
+    uint8_t lfo_rate;       /* free: 0.05-30 Hz; synced: one of 12 note values */
+    uint8_t lfo_depth;
+    uint8_t lfo_sync;       /* 0 free, 1 a note value at the tempo */
     char name[PK_NAME];
 } PkInstrument;
+enum { PK_LFO_OFF = 0, PK_LFO_PITCH = 1, PK_LFO_VOLUME = 2, PK_LFO_PAN = 4, PK_LFO_DUTY = 5 };
+enum { PK_LFO_SHAPES = 5 };
 
-/* The mixer: each track's channel strip as the desktop's (volume (v/FF)^2, pan as a balance, 80 the centre). */
+/* The mixer: each track's channel strip as the desktop's (volume (v/FF)^2, pan as a balance, 80 the centre), its
+ * FX (the desktop's rack Filter and Drive, its delay send) and the delay bus (the desktop's send A). */
+enum { PK_FILTER_OFF = 0, PK_FILTER_LOW, PK_FILTER_HIGH, PK_FILTER_BAND, PK_FILTER_MODES };
 typedef struct {
     uint8_t volume[PK_TRACKS];  /* C0 */
     uint8_t pan[PK_TRACKS];     /* 80 */
     uint8_t mute;               /* a bit per track */
     uint8_t master;             /* FF = unity */
+    uint8_t filter[PK_TRACKS];  /* PK_FILTER_* */
+    uint8_t cutoff[PK_TRACKS];  /* 20 Hz .. 20 kHz, exponential; FF */
+    uint8_t resonance[PK_TRACKS]; /* 0-100 %; 20 */
+    uint8_t drive[PK_TRACKS];   /* 0-36 dB; 00 = no drive */
+    uint8_t tone[PK_TRACKS];    /* the drive's lowpass, 500 Hz .. 20 kHz; FF */
+    uint8_t send[PK_TRACKS];    /* to the delay, (v/FF)^2, after the strip; 00 */
+    uint8_t delay_time;         /* 20 .. 1000 ms, exponential, at most 500 ms on the Pocket; A0 */
+    uint8_t delay_feedback;     /* 0-95 %; 80 */
+    uint8_t delay_tone;         /* 500 Hz .. 20 kHz; C0 */
+    uint8_t delay_return;       /* (v/FF)^2; C0 */
 } PkMix;
 
 typedef struct {
@@ -223,10 +242,16 @@ typedef struct {
     uint32_t tick16;
     PkEnvelope env;
     float gain, gain_target, gain_step, fade, fade_step;
+    /* the LFO */
+    uint8_t lfo_target, lfo_shape;
+    uint32_t lfo_ph, lfo_dph;
+    float lfo_depth, lfo_now, lfo_held, lfo_pitch, duty_base;
+    uint32_t lfo_rng;
 } PkVoice;
 
+/* `beat_frames`: a beat at the tempo, for an LFO synced to it (rate * 60 / tempo). */
 void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain, uint32_t rate,
-                    const int16_t *tables);
+                    const int16_t *tables, float beat_frames);
 void pk_voice_release(PkVoice *v);      /* the envelope's release, or the 5 ms de-click */
 void pk_voice_set_pitch(PkVoice *v, float semitones);   /* an offset on the note (commands) */
 void pk_voice_set_note(PkVoice *v, uint8_t note);       /* a new note on the same voice (0G) */
@@ -265,7 +290,25 @@ typedef struct {
     float instrument_gain, column_gain;
     uint8_t level;
     float gain_l, gain_r;   /* the strip's gains reached, gliding to the mixer's */
+    float send;             /* the delay send reached */
+    /* the filter (a state-variable filter per channel) and the drive, their settings when last computed */
+    float ic1[2], ic2[2], a1, a2, a3, k;
+    uint8_t f_cut, f_res, f_set;
+    float drive_gain, drive_coef, drive_lp[2];
+    uint8_t d_amt, d_tone, d_set;
 } PkTrackVoices;
+
+/* The delay bus: a stereo line of 16-bit frames the caller owns (the FM-1: its RAM pool). */
+typedef struct {
+    int16_t *line;
+    uint32_t size, pos;     /* frames in the line, the next to write */
+    float lowpass[2];
+    float time_frames, feedback, coef, ret;
+    uint8_t t, f, tn, r, set;
+    uint32_t quiet;         /* frames in a row written as silence: the whole line, and nothing sent, skips it */
+} PkDelay;
+enum { PK_DELAY_MAX_MS = 500 };
+#define PK_DELAY_FRAMES(rate) ((uint32_t)(rate) / 2u + 8u)   /* 500 ms and a little */
 
 typedef struct {
     PkSeq seq;
@@ -274,6 +317,8 @@ typedef struct {
     uint32_t rate;
     float mix[2 * PK_ENGINE_BLOCK];
     float track[2 * PK_ENGINE_BLOCK];
+    float bus[2 * PK_ENGINE_BLOCK];
+    PkDelay delay;
     PkEvent events[PK_ENGINE_EVENTS];
     uint8_t peak[PK_TRACKS];  /* each track's peak since the mixer last looked, 0-255 */
 } PkEngine;
@@ -282,6 +327,12 @@ void pk_engine_init(PkEngine *e, uint32_t rate, const int16_t *tables);
 /* Renders `frames` stereo frames of the song as floats (full scale 1.0), adding nothing: out is overwritten. */
 void pk_engine_render(PkEngine *e, const PkSong *s, float *out, uint32_t frames);
 void pk_engine_panic(PkEngine *e);       /* silence at once */
+/* The delay's line: `frames` stereo frames (PK_DELAY_FRAMES(rate)); without one there is no delay. */
+void pk_engine_set_delay(PkEngine *e, int16_t *line, uint32_t frames);
+/* The FX's units, for the screens: a cutoff or tone byte in Hz, a delay time in ms. */
+float pk_fx_cutoff_hz(uint8_t v);
+float pk_fx_tone_hz(uint8_t v);
+float pk_fx_delay_ms(uint8_t v);
 /* The strip's gains for volume v and pan p (the desktop's balance: centre leaves both sides at unity). */
 void pk_strip_gains(uint8_t v, uint8_t p, float *left, float *right);
 

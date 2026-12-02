@@ -3,8 +3,163 @@
  * the desktop engine's chip path does (engine/src/engine.cpp): a new note moves the sounding one to the track's
  * tail, where it fades out; 0G changes the note on the same voice; OFF releases; the gain is instrument volume x
  * column volume x level, volumes (v/FF)^2; the commands' pitch reaches the voice from a note's first sample. Each
- * track then goes through its channel strip (PkMix: volume, balance pan, mute), and the master. */
+ * track then goes through its FX (PkMix: the desktop rack's Filter, then its Drive), its channel strip (volume,
+ * balance pan, mute), and sends post-fader to the delay bus (the desktop's send A: BusDelay), whose return joins the
+ * master. Parameters are taken as the desktop's at their defaults where the Pocket has no control: the drive's mix
+ * is full and its output C0 (-6 dB). */
 #include "pocket.h"
+#include "pk_math.h"
+
+/* ---- the units (the desktop's parameter curves) ---- */
+
+float pk_fx_cutoff_hz(uint8_t v) { return 20.0f * pk_exp2f(9.9657843f * (float)v / 255.0f); }   /* 20 .. 20000 */
+float pk_fx_tone_hz(uint8_t v) { return 500.0f * pk_exp2f(5.3219281f * (float)v / 255.0f); }    /* 500 .. 20000 */
+float pk_fx_delay_ms(uint8_t v)
+{
+    const float ms = 20.0f * pk_exp2f(5.6438562f * (float)v / 255.0f);                             /* 20 .. 1000 */
+    return ms < (float)PK_DELAY_MAX_MS ? ms : (float)PK_DELAY_MAX_MS;                              /* the Pocket's line */
+}
+
+static float one_pole(float hz, uint32_t rate)
+{
+    const float top = 0.45f * (float)rate;
+    return 1.0f - pk_expf(-2.0f * PK_PI * (hz < top ? hz : top) / (float)rate);
+}
+
+/* The desktop's Filter: a state-variable filter (the Cytomic form), LOW / HIGH / BAND. */
+static void filter(PkTrackVoices *tv, const PkMix *m, int t, float *x, uint32_t n, uint32_t rate)
+{
+    const uint8_t mode = m->filter[t];
+    if (mode == PK_FILTER_OFF) {
+        tv->f_set = 0;
+        return;
+    }
+    if (!tv->f_set || tv->f_cut != m->cutoff[t] || tv->f_res != m->resonance[t]) {
+        if (!tv->f_set)
+            tv->ic1[0] = tv->ic1[1] = tv->ic2[0] = tv->ic2[1] = 0.0f;
+        tv->f_set = 1;
+        tv->f_cut = m->cutoff[t];
+        tv->f_res = m->resonance[t];
+        float hz = pk_fx_cutoff_hz(tv->f_cut);
+        const float top = 0.45f * (float)rate;
+        hz = hz < top ? hz : top;
+        tv->k = 2.0f - 1.9f * (float)tv->f_res / 255.0f;
+        const float g = pk_tanf(PK_PI * hz / (float)rate);
+        tv->a1 = 1.0f / (1.0f + g * (g + tv->k));
+        tv->a2 = g * tv->a1;
+        tv->a3 = g * tv->a2;
+    }
+    const float k = tv->k, a1 = tv->a1, a2 = tv->a2, a3 = tv->a3;
+    for (uint32_t i = 0; i < 2u * n; i++) {
+        const int c = (int)(i & 1u);
+        const float in = x[i], s1 = tv->ic1[c], s2 = tv->ic2[c];
+        const float v3 = in - s2;
+        const float v1 = a1 * s1 + a2 * v3;
+        const float v2 = s2 + a2 * s1 + a3 * v3;
+        tv->ic1[c] = 2.0f * v1 - s1;
+        tv->ic2[c] = 2.0f * v2 - s2;
+        x[i] = mode == PK_FILTER_LOW ? v2 : mode == PK_FILTER_HIGH ? in - k * v1 - v2 : k * v1;
+    }
+}
+
+/* The desktop's Drive: tanh at 0..36 dB, a one-pole tone after it, the mix full, the output -6 dB. */
+#define DRIVE_OUTPUT 0.50527686f   /* 10^((-24 + 24 * C0 / FF) / 20) */
+static void drive(PkTrackVoices *tv, const PkMix *m, int t, float *x, uint32_t n, uint32_t rate)
+{
+    if (m->drive[t] == 0) {
+        tv->d_set = 0;
+        return;
+    }
+    if (!tv->d_set || tv->d_amt != m->drive[t] || tv->d_tone != m->tone[t]) {
+        if (!tv->d_set)
+            tv->drive_lp[0] = tv->drive_lp[1] = 0.0f;
+        tv->d_set = 1;
+        tv->d_amt = m->drive[t];
+        tv->d_tone = m->tone[t];
+        tv->drive_gain = pk_exp2f(36.0f * (float)tv->d_amt / 255.0f * 0.16609640f);   /* 10^(dB / 20) */
+        tv->drive_coef = one_pole(pk_fx_tone_hz(tv->d_tone), rate);
+    }
+    const float g = tv->drive_gain, coef = tv->drive_coef;
+    for (uint32_t i = 0; i < 2u * n; i++) {
+        const int c = (int)(i & 1u);
+        tv->drive_lp[c] += coef * (pk_tanhf(x[i] * g) - tv->drive_lp[c]);
+        x[i] = tv->drive_lp[c] * DRIVE_OUTPUT;
+    }
+}
+
+/* The delay line holds 16-bit frames at half scale (headroom for feedback). */
+#define LINE_SCALE 16384.0f
+static inline int16_t to_line(float v)
+{
+    v *= LINE_SCALE;
+    v = v > 32767.0f ? 32767.0f : v < -32768.0f ? -32768.0f : v;
+    return (int16_t)(v < 0.0f ? v - 0.5f : v + 0.5f);
+}
+
+void pk_engine_set_delay(PkEngine *e, int16_t *line, uint32_t frames)
+{
+    PkDelay *d = &e->delay;
+    pk_zero(d, sizeof *d);
+    if (!line || frames < 4)
+        return;
+    d->line = line;
+    d->size = frames;
+    d->quiet = frames;                  /* zeroed below */
+    for (uint32_t i = 0; i < 2u * frames; i++)
+        line[i] = 0;
+}
+
+/* The desktop's BusDelay: the bus into a line, read back with linear interpolation, a one-pole tone in the feedback,
+ * the wet returned at RETURN's (v/FF)^2. Adds the return to mix. */
+static void delay_bus(PkDelay *d, const PkMix *m, const float *bus, int fed, float *mix, uint32_t n, uint32_t rate)
+{
+    if (!d->line)
+        return;
+    /* nothing in the line, its tone settled and nothing coming: the frames would be silence, so skip them */
+    if (!fed && d->quiet >= d->size && d->lowpass[0] == 0.0f && d->lowpass[1] == 0.0f)
+        return;
+    if (!d->set || d->f != m->delay_feedback || d->tn != m->delay_tone || d->r != m->delay_return) {
+        d->f = m->delay_feedback;
+        d->tn = m->delay_tone;
+        d->r = m->delay_return;
+        d->feedback = 0.95f * (float)d->f / 255.0f;
+        d->coef = one_pole(pk_fx_tone_hz(d->tn), rate);
+        d->ret = pk_volume_gain(d->r);
+    }
+    float target = pk_fx_delay_ms(m->delay_time) * (float)rate / 1000.0f;
+    const float top = (float)(d->size - 2u);
+    target = target < 1.0f ? 1.0f : target > top ? top : target;
+    if (!d->set)
+        d->time_frames = target;
+    d->t = m->delay_time;
+    d->set = 1;
+    const float step = (target - d->time_frames) / (float)n;   /* a new time glides over the block */
+    const uint32_t size = d->size;
+    for (uint32_t i = 0; i < n; i++) {
+        d->time_frames += step;
+        const float del = d->time_frames;
+        const uint32_t k = (uint32_t)del;
+        const float f = del - (float)k;
+        const uint32_t i0 = d->pos >= k ? d->pos - k : d->pos + size - k;   /* k <= size - 2 */
+        const uint32_t i1 = i0 ? i0 - 1u : size - 1u;
+        float wet[2];
+        for (int c = 0; c < 2; c++) {
+            const float a = (float)d->line[2u * i0 + (uint32_t)c] / LINE_SCALE;
+            const float b = (float)d->line[2u * i1 + (uint32_t)c] / LINE_SCALE;
+            wet[c] = a + (b - a) * f;
+            d->lowpass[c] += d->coef * (wet[c] - d->lowpass[c]);
+        }
+        const int16_t wl = to_line(bus[2u * i] + d->feedback * d->lowpass[0]);
+        const int16_t wr = to_line(bus[2u * i + 1u] + d->feedback * d->lowpass[1]);
+        d->line[2u * d->pos] = wl;
+        d->line[2u * d->pos + 1u] = wr;
+        d->quiet = (wl | wr) ? 0u : d->quiet + 1u;
+        d->pos = d->pos + 1u == size ? 0u : d->pos + 1u;
+        mix[2u * i] += wet[0] * d->ret;
+        mix[2u * i + 1u] += wet[1] * d->ret;
+    }
+    d->time_frames = target;
+}
 
 void pk_strip_gains(uint8_t v, uint8_t p, float *left, float *right)
 {
@@ -67,7 +222,7 @@ static void apply(PkEngine *e, const PkSong *s, const PkEvent *ev)
             tv->level = ev->level;
             tv->instrument_gain = pk_volume_gain(in->volume);
             pk_voice_start(main, in, ev->note, tv->instrument_gain * tv->column_gain * level_gain(ev->level),
-                           e->rate, e->tables);
+                           e->rate, e->tables, (float)e->rate * 60.0f / (float)(s->tempo ? s->tempo : 120));
         }
         break;
     case PK_ACT_OFF:
@@ -102,7 +257,8 @@ void pk_engine_render(PkEngine *e, const PkSong *s, float *out, uint32_t frames)
         const uint32_t n = frames < PK_ENGINE_BLOCK ? frames : PK_ENGINE_BLOCK;
         const int count = pk_seq_advance(&e->seq, s, n, e->events, PK_ENGINE_EVENTS);
         for (uint32_t i = 0; i < 2u * n; i++)
-            e->mix[i] = 0.0f;
+            e->mix[i] = e->bus[i] = 0.0f;
+        int fed = 0;
         for (int t = 0; t < PK_TRACKS; t++) {
             PkTrackVoices *tv = &e->tracks[t];
             for (uint32_t i = 0; i < 2u * n; i++)
@@ -121,12 +277,18 @@ void pk_engine_render(PkEngine *e, const PkSong *s, float *out, uint32_t frames)
             }
             if (at < n)
                 render_voices(e, e->track + 2u * at, n - at, t);
+            filter(tv, &s->mix, t, e->track, n, e->rate);
+            drive(tv, &s->mix, t, e->track, n, e->rate);
             /* the strip, gliding over the block to the mixer's gains (no zipper as they change) */
             float to_l, to_r;
             pk_strip_gains(s->mix.volume[t], s->mix.pan[t], &to_l, &to_r);
             if (s->mix.mute & (1u << t))
                 to_l = to_r = 0.0f;
+            const float to_send = pk_volume_gain(s->mix.send[t]);
             const float dl = (to_l - tv->gain_l) / (float)n, dr = (to_r - tv->gain_r) / (float)n;
+            const float ds = (to_send - tv->send) / (float)n;
+            const int sends = e->delay.line && (to_send > 0.0f || tv->send > 0.0f);
+            fed |= sends;
             float peak = 0.0f;
             for (uint32_t i = 0; i < n; i++) {
                 tv->gain_l += dl;
@@ -134,16 +296,23 @@ void pk_engine_render(PkEngine *e, const PkSong *s, float *out, uint32_t frames)
                 const float l = e->track[2u * i] * tv->gain_l, r = e->track[2u * i + 1u] * tv->gain_r;
                 e->mix[2u * i] += l;
                 e->mix[2u * i + 1u] += r;
+                if (sends) {                             /* post-fader */
+                    tv->send += ds;
+                    e->bus[2u * i] += l * tv->send;
+                    e->bus[2u * i + 1u] += r * tv->send;
+                }
                 const float a = (l < 0.0f ? -l : l) > (r < 0.0f ? -r : r) ? (l < 0.0f ? -l : l) : (r < 0.0f ? -r : r);
                 peak = a > peak ? a : peak;
             }
             tv->gain_l = to_l;
             tv->gain_r = to_r;
+            tv->send = to_send;
             const int p = (int)(peak * 255.0f * 2.0f);   /* a voice peaks at 0.5: full is 255 */
             const uint8_t pk = (uint8_t)(p > 255 ? 255 : p);
             if (pk > e->peak[t])
                 e->peak[t] = pk;
         }
+        delay_bus(&e->delay, &s->mix, e->bus, fed, e->mix, n, e->rate);
         for (uint32_t i = 0; i < 2u * n; i++)
             out[i] = e->mix[i] * master;
         out += 2u * n;

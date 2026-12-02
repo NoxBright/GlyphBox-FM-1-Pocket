@@ -17,6 +17,7 @@ static PkSong song;
 static PkEngine engine;
 static PkVoice audition;
 static int16_t waves[PK_WAVES_LEN] PLAT_POOL;   /* the WAVE instrument's tables, built at boot */
+static int16_t delay_line[2 * PK_DELAY_FRAMES(44100)] PLAT_POOL;   /* the delay bus (500 ms, stereo) */
 static float mix[2u * APP_BLOCK];
 
 /* The mailbox: the main loop fills it, the audio interrupt takes it (a request is whole once `seq` moves). */
@@ -42,7 +43,7 @@ static void take_requests(void)
     }
     if (req.note >= 0)
         pk_voice_start(&audition, &song.instruments[req.note_instrument], (uint8_t)req.note, pk_volume_gain(0xC0),
-                       44100u, waves);
+                       44100u, waves, 44100.0f * 60.0f / (float)song.tempo);
     else if (req.release)
         pk_voice_release(&audition);
 }
@@ -74,6 +75,7 @@ void app_init(void)
     pk_waves_build(waves);
     pk_song_demo(&song);
     pk_engine_init(&engine, 44100u, waves);
+    pk_engine_set_delay(&engine, delay_line, PK_DELAY_FRAMES(44100));
 }
 
 /* --------------------------------------------------------------------- UI --- */

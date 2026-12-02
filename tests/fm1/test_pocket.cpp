@@ -7,6 +7,9 @@
 #include "tracker/engine/sequencer.hpp"
 #include "tracker/engine/synth/chip_params.hpp"
 #include "tracker/engine/synth/chip_voice.hpp"
+#include "tracker/engine/rack/bus_effects.hpp"
+#include "tracker/engine/rack/drive.hpp"
+#include "tracker/engine/rack/effects.hpp"
 
 #include <doctest.h>
 
@@ -268,7 +271,7 @@ Diff compareVoice(const PkInstrument& in, std::uint8_t note, float gain, int fra
 {
     constexpr int kRate = 44100;
     PkVoice pv;
-    pk_voice_start(&pv, &in, note, gain, kRate, waves().data());
+    pk_voice_start(&pv, &in, note, gain, kRate, waves().data(), 22050.0f);
     ChipVoice dv;
     ChipParams cp;
     cp.volume = in.volume;
@@ -371,7 +374,7 @@ TEST_CASE("pocket: a sounding note's pitch and gain change as the desktop's (com
     for (int type : {PK_PULSE, PK_WAVE}) {
         PkInstrument in = chip(type, type == PK_PULSE ? 0x60 : 2);
         PkVoice pv;
-        pk_voice_start(&pv, &in, 50, 0.6f, 44100, waves().data());
+        pk_voice_start(&pv, &in, 50, 0.6f, 44100, waves().data(), 22050.0f);
         ChipVoice dv;
         ChipParams cp;
         cp.volume = in.volume;
@@ -438,4 +441,252 @@ TEST_CASE("pocket: the engine sounds the same rendered in any block size, and st
     CHECK(peak < 1.0f);
     CHECK(a == b);
     CHECK(a == c);
+}
+
+namespace {
+
+double shareOff(const std::vector<float>& got, const std::vector<float>& want, double& ref)
+{
+    double err = 0.0;
+    ref = 0.0;
+    for (std::size_t i = 0; i < want.size(); ++i) {
+        ref += static_cast<double>(want[i]) * want[i];
+        err += static_cast<double>(got[i] - want[i]) * (got[i] - want[i]);
+    }
+    return err / std::max(ref, 1e-30);
+}
+
+// The pocket engine playing one held note on track 0 (a WAVE SAW, something to filter), with the mix as `setup`
+// leaves it.
+template <typename Setup>
+std::vector<float> renderHeld(int frames, Setup setup, std::vector<std::int16_t>* line = nullptr)
+{
+    auto s = std::make_unique<PkSong>();
+    pk_song_clear(s.get());
+    s->instruments[0] = pk_instrument(PK_WAVE, "SAW");
+    s->instruments[0].shape = 2;
+    s->phrases[0].steps[0].note = 45;
+    s->phrases[0].steps[0].instrument = 0;
+    s->rows[0][0] = 0;
+    setup(*s);
+    auto e = std::make_unique<PkEngine>();
+    pk_engine_init(e.get(), 44100, waves().data());
+    if (line != nullptr) {
+        line->assign(2 * PK_DELAY_FRAMES(44100), 0);
+        pk_engine_set_delay(e.get(), line->data(), PK_DELAY_FRAMES(44100));
+    }
+    pk_seq_play_phrase(&e->seq, s.get(), 0, 0);
+    std::vector<float> out(static_cast<std::size_t>(frames) * 2);
+    pk_engine_render(e.get(), s.get(), out.data(), static_cast<std::uint32_t>(frames));
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("pocket: a track's FILTER is the desktop rack's (low, high and band, at several cutoffs and resonances)")
+{
+    constexpr int kFrames = 12000;
+    const std::vector<float> dry = renderHeld(kFrames, [](PkSong&) {});
+    struct Case {
+        std::uint8_t mode, desktopMode, cutoff, resonance;
+    };
+    const Case cases[] = {{PK_FILTER_LOW, 0x00, 0x90, 0x20}, {PK_FILTER_LOW, 0x00, 0x50, 0xE0},
+                          {PK_FILTER_HIGH, 0x80, 0xA0, 0x40}, {PK_FILTER_BAND, 0xFF, 0x98, 0xC0},
+                          {PK_FILTER_LOW, 0x00, 0xFF, 0x00}};
+    for (const Case& c : cases) {
+        const std::vector<float> wet = renderHeld(kFrames, [&](PkSong& s) {
+            s.mix.filter[0] = c.mode;
+            s.mix.cutoff[0] = c.cutoff;
+            s.mix.resonance[0] = c.resonance;
+        });
+        Filter f;
+        const std::uint8_t params[3] = {c.desktopMode, c.cutoff, c.resonance};
+        f.reset(44100, params);
+        std::vector<float> want = dry;
+        f.process(want.data(), kFrames);
+        double ref = 0.0;
+        const double share = shareOff(wet, want, ref);
+        INFO("mode ", int(c.mode), " cutoff ", int(c.cutoff), " resonance ", int(c.resonance), " error share ", share);
+        CHECK(ref > 1.0);
+        CHECK(share < 1e-6);
+    }
+}
+
+TEST_CASE("pocket: a track's DRIVE is the desktop rack's (its mix full, its output C0)")
+{
+    constexpr int kFrames = 12000;
+    const std::vector<float> dry = renderHeld(kFrames, [](PkSong&) {});
+    const float strip = pk_volume_gain(0xC0); // the drive is before the strip; the strip is a constant gain here
+    for (std::uint8_t amount : {std::uint8_t{0x10}, std::uint8_t{0x80}, std::uint8_t{0xFF}}) {
+        for (std::uint8_t tone : {std::uint8_t{0xFF}, std::uint8_t{0x60}}) {
+            const std::vector<float> wet = renderHeld(kFrames, [&](PkSong& s) {
+                s.mix.drive[0] = amount;
+                s.mix.tone[0] = tone;
+            });
+            Drive d;
+            const std::uint8_t params[4] = {amount, tone, 0xFF, 0xC0};
+            d.reset(44100, params);
+            std::vector<float> want = dry;
+            for (float& v : want) {
+                v /= strip;
+            }
+            d.process(want.data(), kFrames);
+            for (float& v : want) {
+                v *= strip;
+            }
+            double ref = 0.0;
+            const double share = shareOff(wet, want, ref);
+            INFO("amount ", int(amount), " tone ", int(tone), " error share ", share);
+            CHECK(ref > 1.0);
+            CHECK(share < 1e-6);
+        }
+    }
+}
+
+TEST_CASE("pocket: the delay bus is the desktop's send A (post-fader send, the echoes at RETURN)")
+{
+    constexpr int kFrames = 44100;
+    // a short note, then its echoes; on the second step, so the send has reached its level (it glides a block)
+    const auto shortNote = [](PkSong& s) {
+        s.phrases[0].steps[1] = s.phrases[0].steps[0];
+        s.phrases[0].steps[0].note = PK_NOTE_EMPTY;
+        s.phrases[0].steps[0].instrument = PK_EMPTY;
+        s.phrases[0].steps[2].note = PK_NOTE_OFF;
+    };
+    const std::vector<float> dry = renderHeld(kFrames, shortNote);
+    struct Case {
+        std::uint8_t time, feedback, tone, ret;
+    };
+    for (const Case& c : {Case{0xA0, 0x80, 0xC0, 0xC0}, Case{0x60, 0xE0, 0x70, 0xFF}, Case{0xC4, 0x30, 0xFF, 0x90}}) {
+        std::vector<std::int16_t> line;
+        const std::vector<float> wet = renderHeld(
+            kFrames,
+            [&](PkSong& s) {
+                shortNote(s);
+                s.mix.send[0] = 0xFF;
+                s.mix.delay_time = c.time;
+                s.mix.delay_feedback = c.feedback;
+                s.mix.delay_tone = c.tone;
+                s.mix.delay_return = c.ret;
+            },
+            &line);
+        BusDelay d;
+        const std::uint8_t params[4] = {c.time, c.feedback, c.tone, c.ret};
+        d.reset(44100, params);
+        std::vector<float> echoes = dry;
+        d.process(echoes.data(), kFrames);
+        std::vector<float> want = dry;
+        for (std::size_t i = 0; i < want.size(); ++i) {
+            want[i] += echoes[i] * pk_volume_gain(c.ret);
+        }
+        double ref = 0.0;
+        const double share = shareOff(wet, want, ref);
+        INFO("time ", int(c.time), " feedback ", int(c.feedback), " error share ", share);
+        CHECK(share < 1e-6); // the line's 16 bits are the difference
+        // and there are echoes: after the note, the sound goes on
+        double tail = 0.0;
+        for (std::size_t i = 2 * 4725 * 3; i < want.size(); ++i) {
+            tail += static_cast<double>(wet[i]) * wet[i];
+        }
+        CHECK(tail > 0.05 * ref);
+    }
+}
+
+TEST_CASE("pocket: an instrument's LFO is the desktop's VoiceSettings LFO (pitch, level, pan; free and synced)")
+{
+    struct Case {
+        std::uint8_t target, desktopTarget, shape, rate, depth, sync;
+    };
+    const Case cases[] = {
+        {PK_LFO_PITCH, 1, 0, 0xA0, 0x60, 0}, {PK_LFO_PITCH, 1, 1, 0xC0, 0xFF, 0}, {PK_LFO_VOLUME, 2, 2, 0x90, 0xC0, 0},
+        {PK_LFO_VOLUME, 2, 3, 0x70, 0xFF, 1}, {PK_LFO_PAN, 4, 0, 0xB0, 0x80, 0}, {PK_LFO_PAN, 4, 4, 0xD0, 0xFF, 0},
+        {PK_LFO_PITCH, 1, 4, 0xE0, 0x90, 1},
+    };
+    constexpr float kBeat = 44100.0f * 60.0f / 140.0f;
+    for (const Case& c : cases) {
+        PkInstrument in = chip(PK_WAVE, 0);
+        in.lfo_target = c.target;
+        in.lfo_shape = c.shape;
+        in.lfo_rate = c.rate;
+        in.lfo_depth = c.depth;
+        in.lfo_sync = c.sync;
+        PkVoice pv;
+        pk_voice_start(&pv, &in, 57, 0.7f, 44100, waves().data(), kBeat);
+        ChipVoice dv;
+        ChipParams cp;
+        cp.volume = in.volume;
+        cp.shape = in.shape;
+        model::VoiceSettings vs;
+        vs.lfoTarget = c.desktopTarget;
+        vs.lfoShape = c.shape;
+        vs.lfoRate = c.rate;
+        vs.lfoDepth = c.depth;
+        vs.lfoSync = c.sync;
+        dv.start(InstrumentType::Wave, cp, EnvelopeParams{}, 57, 0.7f, 44100, nullptr, &vs, static_cast<double>(kBeat));
+        constexpr int kFrames = 44100;
+        std::vector<float> a(2 * kFrames, 0.0f), b(a.size(), 0.0f);
+        for (int at = 0; at < kFrames; at += 101) {
+            const int n = std::min(101, kFrames - at);
+            pk_voice_render(&pv, a.data() + 2 * at, static_cast<unsigned>(n));
+            dv.render(b.data() + 2 * at, n);
+        }
+        double ref = 0.0;
+        const double share = shareOff(a, b, ref);
+        INFO("target ", int(c.target), " shape ", int(c.shape), " rate ", int(c.rate), " sync ", int(c.sync),
+             " error share ", share);
+        CHECK(ref > 1.0);
+        CHECK(share < 1e-3);
+    }
+}
+
+TEST_CASE("pocket: DUTY moves a pulse's width with the LFO; other types ignore it")
+{
+    PkInstrument in = chip(PK_PULSE, 0x80);
+    in.lfo_target = PK_LFO_DUTY;
+    in.lfo_shape = 2; // square: the duty jumps between two widths
+    in.lfo_rate = 0x80;
+    in.lfo_depth = 0x80;
+    PkVoice pv;
+    pk_voice_start(&pv, &in, 45, 1.0f, 44100, waves().data(), 22050.0f);
+    const float base = pv.duty;
+    std::vector<float> out(2 * 100);
+    pk_voice_render(&pv, out.data(), 100); // the square's first half: up
+    CHECK(pv.duty == doctest::Approx(base + 0.5f * (128.0f / 255.0f)).epsilon(1e-4));
+    PkInstrument wave = chip(PK_WAVE, 0);
+    wave.lfo_target = PK_LFO_DUTY;
+    wave.lfo_depth = 0xFF;
+    pk_voice_start(&pv, &wave, 45, 1.0f, 44100, waves().data(), 22050.0f);
+    CHECK(pv.lfo_target == PK_LFO_OFF);
+}
+
+TEST_CASE("pocket: the engine with FX and the delay sounds the same rendered in any block size")
+{
+    const auto s = randomSong(9);
+    for (int t = 0; t < PK_TRACKS; ++t) {
+        s->mix.filter[t] = static_cast<std::uint8_t>(t % 4);
+        s->mix.cutoff[t] = static_cast<std::uint8_t>(0x60 + 0x10 * t);
+        s->mix.drive[t] = static_cast<std::uint8_t>(t & 1 ? 0x70 : 0);
+        s->mix.send[t] = static_cast<std::uint8_t>(0x20 * t);
+    }
+    auto render = [&](unsigned block, std::vector<float>& out) {
+        auto e = std::make_unique<PkEngine>();
+        std::vector<std::int16_t> line(2 * PK_DELAY_FRAMES(44100));
+        pk_engine_init(e.get(), 44100, waves().data());
+        pk_engine_set_delay(e.get(), line.data(), PK_DELAY_FRAMES(44100));
+        pk_seq_play(&e->seq, s.get(), 0);
+        const unsigned total = 44100 * 2;
+        out.assign(total * 2, 0.0f);
+        for (unsigned at = 0; at < total; at += block) {
+            pk_engine_render(e.get(), s.get(), out.data() + 2 * at, std::min(block, total - at));
+        }
+    };
+    std::vector<float> a, b;
+    render(256, a);
+    render(23, b);
+    float peak = 0.0f;
+    for (float v : a) {
+        peak = std::max(peak, std::fabs(v));
+    }
+    CHECK(peak > 0.01f);
+    CHECK(a == b);
 }

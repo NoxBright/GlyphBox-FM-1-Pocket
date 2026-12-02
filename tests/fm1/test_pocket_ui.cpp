@@ -371,6 +371,62 @@ TEST_CASE("pocket ui: the MIXER's knobs; EDIT clones, clears, transposes, copies
     CHECK(r.song->phrases[7].steps[0].note == r.song->phrases[0].steps[0].note + 2);
 }
 
+TEST_CASE("pocket ui: FX sets a track's filter, drive and send (ALGO the track) and the delay; LFO an instrument's")
+{
+    Rig r;
+    r.turn(PK_E_COL, 1); // the bass's cell
+    r.press(PK_B_FX);
+    CHECK(r.ui.screen == PK_PG_FX);
+    CHECK(r.ui.page_col == 1); // FX opens on the cursor's track
+    r.turn(PK_E_K1, 1);
+    CHECK(r.song->mix.filter[1] == PK_FILTER_LOW);
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, -3); // a quick turn: eight a detent
+    CHECK(r.song->mix.cutoff[1] == 0xFF - 24);
+    r.turn(PK_E_ROW, 2); // DRIVE
+    r.turn(PK_E_K1, 2);
+    CHECK(r.song->mix.drive[1] == 4);
+    r.turn(PK_E_ROW, 2); // SEND
+    r.turn(PK_E_COL, 1); // track 3
+    r.turn(PK_E_K1, 1);
+    CHECK(r.song->mix.send[2] == 1);
+    CHECK(r.song->mix.send[1] == 0);
+    r.turn(PK_E_ROW, 9); // the last row: RETURN
+    r.turn(PK_E_K1, -1);
+    CHECK(r.song->mix.delay_return == 0xBF);
+    r.turn(PK_E_ROW, -3); // TIME
+    r.turn(PK_E_K1, 1);
+    CHECK(r.song->mix.delay_time == 0xA1);
+
+    r.press(PK_B_HOME);
+    r.turn(PK_E_TAB, 2); // INSTRUMENT 00, the lead
+    r.press(PK_B_LFO);
+    CHECK(r.ui.screen == PK_PG_LFO);
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, 1);
+    PkInstrument& lead = r.song->instruments[0];
+    CHECK(lead.lfo_target == PK_LFO_PITCH);
+    CHECK(lead.lfo_depth == 0x40); // a target with no depth gets some
+    r.turn(PK_E_K1, 2);
+    CHECK(lead.lfo_target == PK_LFO_PAN);
+    r.turn(PK_E_K1, 5);
+    CHECK(lead.lfo_target == PK_LFO_DUTY);
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, 1);
+    CHECK(lead.lfo_shape == 1);
+    r.turn(PK_E_ROW, 3); // SYNC, then RATE by note values
+    r.turn(PK_E_K1, 1);
+    CHECK(lead.lfo_sync == 1);
+    r.turn(PK_E_ROW, -2);
+    r.turn(PK_E_K1, 3);
+    CHECK(lead.lfo_rate == (3 * 255 + 5) / 11); // 1/4
+    r.turn(PK_E_ROW, -10); // INS
+    r.turn(PK_E_K1, 1);
+    CHECK(r.ui.instrument == 1);
+    CHECK(r.key(5, true).instrument == 1); // the keys play the page's instrument
+    CHECK(r.press(PK_B_PLAY).play == PK_DO_PHRASE);
+}
+
 TEST_CASE("pocket ui: PLAY plays the song row or the phrase on screen, or stops")
 {
     Rig r;
@@ -458,7 +514,29 @@ TEST_CASE("pocket ui: every screen matches its golden image")
         r.press(PK_B_EDIT);
         checkGolden("edit", r.screen());
         r.press(PK_B_FX);
+        r.song->mix.filter[0] = PK_FILTER_LOW;
+        r.song->mix.cutoff[0] = 0x90;
+        r.song->mix.resonance[0] = 0x60;
+        r.song->mix.drive[2] = 0x30;
+        r.song->mix.send[0] = 0x80;
+        r.turn(PK_E_ROW, 1);
         checkGolden("fx", r.screen());
+    }
+    {
+        Rig r;
+        r.turn(PK_E_TAB, 2);
+        PkInstrument& lead = r.song->instruments[0];
+        lead.lfo_target = PK_LFO_PITCH;
+        lead.lfo_shape = 1;
+        lead.lfo_rate = 0x80;
+        lead.lfo_depth = 0xA0;
+        r.press(PK_B_LFO);
+        r.turn(PK_E_ROW, 3);
+        checkGolden("lfo", r.screen());
+        lead.lfo_shape = 4;
+        lead.lfo_sync = 1;
+        lead.lfo_target = PK_LFO_DUTY;
+        checkGolden("lfo_random_sync", r.screen());
     }
     {
         Rig r;
