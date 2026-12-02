@@ -1,18 +1,11 @@
-// GlyphBox Pocket (fm1/core, the FM-1's engine in C) against the desktop engine it follows (fm1/PLAN.md):
-// the same songs give the same events from both sequencers, and the same notes the same sound from both chip voices.
+// GlyphBox Pocket engine, sequencer, and audio request queue tests.
 
 #include "../../fm1/core/pocket.h"
-
-#include "tracker/engine/model/song.hpp"
-#include "tracker/engine/sequencer.hpp"
-#include "tracker/engine/synth/chip_params.hpp"
-#include "tracker/engine/synth/chip_voice.hpp"
-#include "tracker/engine/rack/bus_effects.hpp"
-#include "tracker/engine/rack/drive.hpp"
-#include "tracker/engine/rack/effects.hpp"
+#include "../../fm1/core/pk_queue.h"
 
 #include <doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -20,9 +13,6 @@
 #include <vector>
 
 namespace {
-
-using namespace tracker::engine;
-using model::InstrumentType;
 
 struct Rng {
     std::uint32_t s;
@@ -80,132 +70,65 @@ std::unique_ptr<PkSong> randomSong(std::uint32_t seed)
     return s;
 }
 
-// The desktop song a Pocket song plays as: chain n holds phrase n alone, and the song's cells name those chains.
-std::unique_ptr<model::Song> toDesktop(const PkSong& p)
+std::vector<std::int16_t>& waves()
 {
-    auto s = std::make_unique<model::Song>();
-    s->project.tempo = p.tempo;
-    s->project.transpose = p.transpose;
-    s->project.randomSeed = p.seed;
-    // The Pocket's song walk on the desktop: an empty cell in a row that has a phrase on any track is a rest as long
-    // as a phrase, so it gets a chain of one empty phrase (80, which the Pocket never uses).
-    constexpr std::uint8_t kRest = 0x80;
-    s->chains[kRest].steps[0].phrase = kRest;
-    for (int r = 0; r < PK_ROWS; ++r) {
-        bool used = false;
-        for (int t = 0; t < PK_TRACKS; ++t) {
-            used = used || p.rows[r][t] < PK_PHRASES;
-        }
-        for (int t = 0; t < PK_TRACKS; ++t) {
-            const std::uint8_t c = p.rows[r][t];
-            s->rows[static_cast<std::size_t>(r)].chain[static_cast<std::size_t>(t)] = c < PK_PHRASES ? c : used ? kRest : c;
-        }
-    }
-    for (int ph = 0; ph < PK_PHRASES; ++ph) {
-        s->chains[static_cast<std::size_t>(ph)].steps[0].phrase = static_cast<std::uint8_t>(ph);
-        for (int i = 0; i < PK_STEPS; ++i) {
-            const PkStep& a = p.phrases[ph].steps[i];
-            auto& d = s->phrases[static_cast<std::size_t>(ph)].steps[static_cast<std::size_t>(i)];
-            d.note = a.note;
-            d.instrument = a.instrument;
-            d.volume = a.volume;
-            d.flags = (a.flags & PK_HAS_VOLUME) ? model::kStepHasVolume : 0;
-            d.cmd = a.cmd;
-            d.cmdValue = a.cmd_value;
-        }
-    }
-    return s;
+    static std::vector<std::int16_t> t = [] {
+        std::vector<std::int16_t> v(PK_WAVES_LEN);
+        pk_waves_build(v.data());
+        return v;
+    }();
+    return t;
 }
 
-struct Ev {
-    std::uint64_t frame;
-    int track, action, note, instrument, hasVolume, volume, pitch, level, legato, retrigger, cmd, cmdValue;
-    bool operator==(const Ev&) const = default;
-};
-
-int pkAction(StepEvent::NoteAction a)
+PkInstrument chip(int type, int shape)
 {
-    return a == StepEvent::NoteAction::NoteOn ? PK_ACT_ON : a == StepEvent::NoteAction::NoteOff ? PK_ACT_OFF : PK_ACT_NONE;
+    PkInstrument in = pk_instrument(static_cast<std::uint8_t>(type), "T");
+    in.shape = static_cast<std::uint8_t>(shape);
+    return in;
 }
 
-enum class Mode { Song, Phrase };
-
-// Both sequencers from the same start, in the same random blocks, for `frames`; then stopped for one block.
-void compareSequencers(std::uint32_t seed, Mode mode, int start, int track, std::uint64_t frames)
+double shareOff(const std::vector<float>& got, const std::vector<float>& want, double& ref)
 {
-    const auto pk = randomSong(seed);
-    const auto song = toDesktop(*pk);
-    constexpr int kRate = 44100;
-    PkSeq q;
-    pk_seq_init(&q, kRate);
-    Sequencer d(kRate);
-    if (mode == Mode::Song) {
-        pk_seq_play(&q, pk.get(), start);
-        d.play(*song, start);
-    } else {
-        pk_seq_play_phrase(&q, pk.get(), track, start);
-        d.playPhrase(*song, track, start);
+    double err = 0.0;
+    ref = 0.0;
+    for (std::size_t i = 0; i < want.size(); ++i) {
+        ref += static_cast<double>(want[i]) * want[i];
+        err += static_cast<double>(got[i] - want[i]) * (got[i] - want[i]);
     }
-    std::vector<Ev> a, b;
-    std::vector<PkEvent> pe(256);
-    std::vector<StepEvent> de(256);
-    Rng r{seed * 7u + 1u};
-    std::uint64_t at = 0;
-    bool stopped = false;
-    while (true) {
-        const int n = 1 + r.below(700);
-        if (at >= frames && !stopped) {
-            pk_seq_stop(&q);
-            d.stop();
-            stopped = true;
-        }
-        const int ca = pk_seq_advance(&q, pk.get(), static_cast<std::uint32_t>(n), pe.data(), static_cast<int>(pe.size()));
-        const int cb = d.advance(*song, n, de);
-        for (int i = 0; i < ca; ++i) {
-            const PkEvent& e = pe[static_cast<std::size_t>(i)];
-            a.push_back({at + e.frame, e.track, e.action, e.action == PK_ACT_ON ? e.note : 0, e.instrument, e.has_volume,
-                         e.has_volume ? e.volume : 0, e.pitch, e.level, e.legato, e.retrigger, e.cmd, e.cmd_value});
-        }
-        for (int i = 0; i < cb; ++i) {
-            const StepEvent& e = de[static_cast<std::size_t>(i)];
-            const int act = pkAction(e.action);
-            b.push_back({at + e.frame, e.track, act, act == PK_ACT_ON ? e.note : 0, e.instrument, e.hasVolume ? 1 : 0,
-                         e.hasVolume ? e.volume : 0, e.pitch, e.level, e.legato ? 1 : 0, e.retrigger ? 1 : 0, e.cmd,
-                         e.cmdValue});
-        }
-        at += static_cast<std::uint64_t>(n);
-        if (stopped) {
-            break;
+    return err / std::max(ref, 1e-30);
+}
+
+// One note on a Pocket voice for `frames`, in odd blocks; its output.
+std::vector<float> pocketNote(const PkInstrument& in, std::uint8_t note, int frames, int releaseAt = -1)
+{
+    PkVoice v;
+    pk_voice_start(&v, &in, note, 0.7f, 44100, waves().data(), 22050.0f);
+    std::vector<float> out(static_cast<std::size_t>(frames) * 2, 0.0f);
+    for (int at = 0; at < frames; at += 97) {
+        const int n = std::min(97, frames - at);
+        if (releaseAt >= at && releaseAt < at + n) {
+            pk_voice_render(&v, out.data() + 2 * at, static_cast<unsigned>(releaseAt - at));
+            pk_voice_release(&v);
+            pk_voice_render(&v, out.data() + 2 * releaseAt, static_cast<unsigned>(n - (releaseAt - at)));
+        } else {
+            pk_voice_render(&v, out.data() + 2 * at, static_cast<unsigned>(n));
         }
     }
-    CHECK(q.dropped == 0);
-    CHECK(a.size() == b.size());
-    for (std::size_t i = 0; i < std::min(a.size(), b.size()); ++i) {
-        INFO("seed ", seed, " event ", i, " frame ", a[i].frame, " vs ", b[i].frame, " track ", a[i].track, " vs ",
-             b[i].track, " action ", a[i].action, " vs ", b[i].action, " cmd ", a[i].cmd, " pitch ", a[i].pitch, " vs ",
-             b[i].pitch, " level ", a[i].level, " vs ", b[i].level);
-        CHECK(a[i] == b[i]);
-        if (!(a[i] == b[i])) {
-            break; // the first difference says what it is
+    return out;
+}
+
+double energy(const std::vector<float>& a, std::size_t from, std::size_t to, int channel = -1)
+{
+    double e = 0.0;
+    for (std::size_t i = from; i < to && i < a.size(); ++i) {
+        if (channel < 0 || static_cast<int>(i & 1u) == channel) {
+            e += static_cast<double>(a[i]) * a[i];
         }
     }
-    CHECK(!a.empty());
+    return e;
 }
 
 } // namespace
-
-TEST_CASE("pocket: the sequencer's events are the desktop's (song and phrase play, every core command, stop)")
-{
-    for (std::uint32_t seed = 1; seed <= 24; ++seed) {
-        const auto pk = randomSong(seed);
-        int row = 0;
-        while (row < 12 && pk->rows[row][0] == PK_EMPTY) {
-            ++row;
-        }
-        compareSequencers(seed, Mode::Song, row, 0, 44100u * 6u);
-        compareSequencers(seed, Mode::Phrase, static_cast<int>(seed % 12), static_cast<int>(seed % 8), 44100u * 3u);
-    }
-}
 
 TEST_CASE("pocket: the tick clock keeps the exact fraction (a step at 140 BPM is 4725 frames at 44.1 kHz)")
 {
@@ -235,191 +158,6 @@ TEST_CASE("pocket: the tick clock keeps the exact fraction (a step at 140 BPM is
     for (std::size_t i = 0; i < on.size(); ++i) {
         CHECK(on[i] == i * 4725u);
     }
-}
-
-TEST_CASE("pocket: the demo song plays on the desktop's sequencer the same")
-{
-    auto pk = std::make_unique<PkSong>();
-    pk_song_demo(pk.get());
-    const auto song = toDesktop(*pk);
-    PkSeq q;
-    pk_seq_init(&q, 44100);
-    Sequencer d(44100);
-    pk_seq_play(&q, pk.get(), 0);
-    d.play(*song, 0);
-    std::vector<PkEvent> pe(256);
-    std::vector<StepEvent> de(256);
-    int count = 0;
-    for (int block = 0; block < 44100 * 8 / 512; ++block) {
-        const int ca = pk_seq_advance(&q, pk.get(), 512, pe.data(), 256);
-        const int cb = d.advance(*song, 512, de);
-        REQUIRE(ca == cb);
-        for (int i = 0; i < ca; ++i) {
-            CHECK(pe[static_cast<std::size_t>(i)].pitch == de[static_cast<std::size_t>(i)].pitch);
-            CHECK(pe[static_cast<std::size_t>(i)].level == de[static_cast<std::size_t>(i)].level);
-            CHECK(pe[static_cast<std::size_t>(i)].frame == de[static_cast<std::size_t>(i)].frame);
-        }
-        count += ca;
-    }
-    CHECK(count > 100);
-}
-
-namespace {
-
-std::vector<std::int16_t>& waves()
-{
-    static std::vector<std::int16_t> t = [] {
-        std::vector<std::int16_t> v(PK_WAVES_LEN);
-        pk_waves_build(v.data());
-        return v;
-    }();
-    return t;
-}
-
-struct Diff {
-    double ref = 0.0, err = 0.0;
-};
-
-// One note on both voices for `frames`, released at `releaseAt`: the energy of the desktop's, and of the difference.
-Diff compareVoice(const PkInstrument& in, std::uint8_t note, float gain, int frames, int releaseAt)
-{
-    constexpr int kRate = 44100;
-    PkVoice pv;
-    pk_voice_start(&pv, &in, note, gain, kRate, waves().data(), 22050.0f);
-    ChipVoice dv;
-    ChipParams cp;
-    cp.volume = in.volume;
-    cp.shape = in.shape;
-    cp.sweep = in.sweep;
-    cp.fineTune = in.fine;
-    cp.crush = in.crush;
-    EnvelopeParams ep;
-    ep.attack = in.attack;
-    ep.decay = in.decay;
-    ep.sustain = in.sustain;
-    ep.release = in.release;
-    ep.repeat = in.repeat != 0;
-    const auto type = in.type == PK_PULSE ? InstrumentType::Pulse : in.type == PK_WAVE ? InstrumentType::Wave : InstrumentType::Noise;
-    dv.start(type, cp, ep, note, gain, kRate);
-    std::vector<float> a(static_cast<std::size_t>(frames) * 2, 0.0f), b(a.size(), 0.0f);
-    int at = 0;
-    while (at < frames) {
-        const int n = std::min(97, frames - at);
-        if (at <= releaseAt && releaseAt < at + n) {
-            const int k = releaseAt - at;
-            pk_voice_render(&pv, a.data() + 2 * at, static_cast<unsigned>(k));
-            dv.render(b.data() + 2 * at, k);
-            pk_voice_release(&pv);
-            dv.release();
-            pk_voice_render(&pv, a.data() + 2 * releaseAt, static_cast<unsigned>(n - k));
-            dv.render(b.data() + 2 * releaseAt, n - k);
-        } else {
-            pk_voice_render(&pv, a.data() + 2 * at, static_cast<unsigned>(n));
-            dv.render(b.data() + 2 * at, n);
-        }
-        at += n;
-    }
-    Diff d;
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        d.ref += static_cast<double>(b[i]) * b[i];
-        d.err += static_cast<double>(a[i] - b[i]) * (a[i] - b[i]);
-    }
-    CHECK(pk_voice_active(&pv) == dv.active());
-    return d;
-}
-
-PkInstrument chip(int type, int shape)
-{
-    PkInstrument in = pk_instrument(static_cast<std::uint8_t>(type), "T");
-    in.shape = static_cast<std::uint8_t>(shape);
-    return in;
-}
-
-} // namespace
-
-TEST_CASE("pocket: the chip voices sound as the desktop's")
-{
-    struct Case {
-        PkInstrument in;
-        std::uint8_t note;
-        double tolerance; // the difference's energy, as a share of the note's
-    };
-    std::vector<Case> cases;
-    for (int duty : {0x80, 0x40, 0x10, 0xE0}) {
-        cases.push_back({chip(PK_PULSE, duty), 45, 1e-4});
-    }
-    for (int shape = 0; shape < PK_WAVE_SHAPES; ++shape) {
-        cases.push_back({chip(PK_WAVE, shape), 33, 1e-4});
-        cases.push_back({chip(PK_WAVE, shape), 81, 1e-4});
-    }
-    for (int mode : {PK_NOISE_LONG, PK_NOISE_SHORT, PK_NOISE_METAL}) {
-        cases.push_back({chip(PK_NOISE, mode), 60, 1e-3});
-    }
-    for (int mode : {PK_NOISE_WHITE, PK_NOISE_PINK, PK_NOISE_BROWN}) {
-        cases.push_back({chip(PK_NOISE, mode), 60, 1e-4});
-    }
-    PkInstrument sweep = chip(PK_PULSE, 0x80);
-    sweep.sweep = -40;
-    sweep.fine = 37;
-    cases.push_back({sweep, 70, 1e-3});
-    PkInstrument env = chip(PK_WAVE, 2);
-    env.attack = 0x30;
-    env.decay = 0x40;
-    env.sustain = 0x60;
-    env.release = 0x50;
-    cases.push_back({env, 52, 1e-4});
-    env.repeat = 1;
-    cases.push_back({env, 52, 1e-4});
-    PkInstrument crush = chip(PK_WAVE, 0);
-    crush.crush = 0x0C;
-    cases.push_back({crush, 40, 1e-3});
-    crush.crush = 0x0F;
-    cases.push_back({crush, 40, 1e-3});
-    for (const Case& c : cases) {
-        const Diff d = compareVoice(c.in, c.note, 0.7f, 30000, 20000);
-        INFO("type ", int(c.in.type), " shape ", int(c.in.shape), " note ", int(c.note), " error share ", d.err / d.ref);
-        CHECK(d.ref > 1.0);
-        CHECK(d.err <= c.tolerance * d.ref);
-    }
-}
-
-TEST_CASE("pocket: a sounding note's pitch and gain change as the desktop's (commands' slides and fades)")
-{
-    for (int type : {PK_PULSE, PK_WAVE}) {
-        PkInstrument in = chip(type, type == PK_PULSE ? 0x60 : 2);
-        PkVoice pv;
-        pk_voice_start(&pv, &in, 50, 0.6f, 44100, waves().data(), 22050.0f);
-        ChipVoice dv;
-        ChipParams cp;
-        cp.volume = in.volume;
-        cp.shape = in.shape;
-        dv.start(type == PK_PULSE ? InstrumentType::Pulse : InstrumentType::Wave, cp, EnvelopeParams{}, 50, 0.6f, 44100);
-        std::vector<float> a(2 * 20000, 0.0f), b(a.size(), 0.0f);
-        for (int at = 0; at < 20000; at += 500) {
-            const float semis = static_cast<float>((at / 500) % 7) * 0.375f - 1.0f;
-            const float gain = 0.2f + 0.1f * static_cast<float>((at / 500) % 5);
-            pk_voice_set_pitch(&pv, semis);
-            dv.setPitch(static_cast<double>(semis));
-            pk_voice_set_gain(&pv, gain);
-            dv.setGain(gain);
-            pk_voice_render(&pv, a.data() + 2 * at, 500);
-            dv.render(b.data() + 2 * at, 500);
-        }
-        double ref = 0.0, err = 0.0;
-        for (std::size_t i = 0; i < a.size(); ++i) {
-            ref += static_cast<double>(b[i]) * b[i];
-            err += static_cast<double>(a[i] - b[i]) * (a[i] - b[i]);
-        }
-        INFO("type ", type, " error share ", err / ref);
-        CHECK(err <= 1e-3 * ref);
-    }
-}
-
-TEST_CASE("pocket: CRACKLE crackles about as much as the desktop's")
-{
-    const Diff d = compareVoice(chip(PK_NOISE, PK_NOISE_CRACKLE), 90, 1.0f, 44100, 40000);
-    CHECK(d.ref > 0.1);
-    CHECK(d.err < 0.5 * d.ref); // the same clicks (one decided a hair differently is the most it may differ by)
 }
 
 TEST_CASE("pocket: the engine sounds the same rendered in any block size, and stops to silence")
@@ -455,205 +193,6 @@ TEST_CASE("pocket: the engine sounds the same rendered in any block size, and st
     CHECK(peak < 1.0f);
     CHECK(a == b);
     CHECK(a == c);
-}
-
-namespace {
-
-double shareOff(const std::vector<float>& got, const std::vector<float>& want, double& ref)
-{
-    double err = 0.0;
-    ref = 0.0;
-    for (std::size_t i = 0; i < want.size(); ++i) {
-        ref += static_cast<double>(want[i]) * want[i];
-        err += static_cast<double>(got[i] - want[i]) * (got[i] - want[i]);
-    }
-    return err / std::max(ref, 1e-30);
-}
-
-// The pocket engine playing one held note on track 0 (a WAVE SAW, something to filter), with the mix as `setup`
-// leaves it.
-template <typename Setup>
-std::vector<float> renderHeld(int frames, Setup setup, std::vector<std::int16_t>* line = nullptr)
-{
-    auto s = std::make_unique<PkSong>();
-    pk_song_clear(s.get());
-    s->instruments[0] = pk_instrument(PK_WAVE, "SAW");
-    s->instruments[0].shape = 2;
-    s->phrases[0].steps[0].note = 45;
-    s->phrases[0].steps[0].instrument = 0;
-    s->rows[0][0] = 0;
-    setup(*s);
-    auto e = std::make_unique<PkEngine>();
-    pk_engine_init(e.get(), 44100, waves().data());
-    if (line != nullptr) {
-        line->assign(2 * PK_DELAY_FRAMES(44100), 0);
-        pk_engine_set_delay(e.get(), line->data(), PK_DELAY_FRAMES(44100));
-    }
-    pk_seq_play_phrase(&e->seq, s.get(), 0, 0);
-    std::vector<float> out(static_cast<std::size_t>(frames) * 2);
-    pk_engine_render(e.get(), s.get(), out.data(), static_cast<std::uint32_t>(frames));
-    return out;
-}
-
-} // namespace
-
-TEST_CASE("pocket: a track's FILTER is the desktop rack's (low, high and band, at several cutoffs and resonances)")
-{
-    constexpr int kFrames = 12000;
-    const std::vector<float> dry = renderHeld(kFrames, [](PkSong&) {});
-    struct Case {
-        std::uint8_t mode, desktopMode, cutoff, resonance;
-    };
-    const Case cases[] = {{PK_FILTER_LOW, 0x00, 0x90, 0x20}, {PK_FILTER_LOW, 0x00, 0x50, 0xE0},
-                          {PK_FILTER_HIGH, 0x80, 0xA0, 0x40}, {PK_FILTER_BAND, 0xFF, 0x98, 0xC0},
-                          {PK_FILTER_LOW, 0x00, 0xFF, 0x00}};
-    for (const Case& c : cases) {
-        const std::vector<float> wet = renderHeld(kFrames, [&](PkSong& s) {
-            s.mix.filter[0] = c.mode;
-            s.mix.cutoff[0] = c.cutoff;
-            s.mix.resonance[0] = c.resonance;
-        });
-        Filter f;
-        const std::uint8_t params[3] = {c.desktopMode, c.cutoff, c.resonance};
-        f.reset(44100, params);
-        std::vector<float> want = dry;
-        f.process(want.data(), kFrames);
-        double ref = 0.0;
-        const double share = shareOff(wet, want, ref);
-        INFO("mode ", int(c.mode), " cutoff ", int(c.cutoff), " resonance ", int(c.resonance), " error share ", share);
-        CHECK(ref > 1.0);
-        CHECK(share < 1e-6);
-    }
-}
-
-TEST_CASE("pocket: a track's DRIVE is the desktop rack's (amount, tone, mix and output)")
-{
-    constexpr int kFrames = 12000;
-    const std::vector<float> dry = renderHeld(kFrames, [](PkSong&) {});
-    const float strip = pk_volume_gain(0xC0); // the drive is before the strip; the strip is a constant gain here
-    for (std::uint8_t amount : {std::uint8_t{0x10}, std::uint8_t{0x80}, std::uint8_t{0xFF}}) {
-        for (std::uint8_t tone : {std::uint8_t{0xFF}, std::uint8_t{0x60}}) {
-            const std::uint8_t mix = tone == 0xFF ? 0xFF : 0x90, out = tone == 0xFF ? 0xC0 : 0xE8;
-            const std::vector<float> wet = renderHeld(kFrames, [&](PkSong& s) {
-                s.mix.drive[0] = amount;
-                s.mix.tone[0] = tone;
-                s.mix.drive_mix[0] = mix;
-                s.mix.drive_out[0] = out;
-            });
-            Drive d;
-            const std::uint8_t params[4] = {amount, tone, mix, out};
-            d.reset(44100, params);
-            std::vector<float> want = dry;
-            for (float& v : want) {
-                v /= strip;
-            }
-            d.process(want.data(), kFrames);
-            for (float& v : want) {
-                v *= strip;
-            }
-            double ref = 0.0;
-            const double share = shareOff(wet, want, ref);
-            INFO("amount ", int(amount), " tone ", int(tone), " error share ", share);
-            CHECK(ref > 1.0);
-            CHECK(share < 1e-6);
-        }
-    }
-}
-
-TEST_CASE("pocket: the delay bus is the desktop's send A (post-fader send, the echoes at RETURN)")
-{
-    constexpr int kFrames = 44100;
-    // a short note, then its echoes; on the second step, so the send has reached its level (it glides a block)
-    const auto shortNote = [](PkSong& s) {
-        s.phrases[0].steps[1] = s.phrases[0].steps[0];
-        s.phrases[0].steps[0].note = PK_NOTE_EMPTY;
-        s.phrases[0].steps[0].instrument = PK_EMPTY;
-        s.phrases[0].steps[2].note = PK_NOTE_OFF;
-    };
-    const std::vector<float> dry = renderHeld(kFrames, shortNote);
-    struct Case {
-        std::uint8_t time, feedback, tone, ret;
-    };
-    for (const Case& c : {Case{0xA0, 0x80, 0xC0, 0xC0}, Case{0x60, 0xE0, 0x70, 0xFF}, Case{0xC4, 0x30, 0xFF, 0x90}}) {
-        std::vector<std::int16_t> line;
-        const std::vector<float> wet = renderHeld(
-            kFrames,
-            [&](PkSong& s) {
-                shortNote(s);
-                s.mix.send[0] = 0xFF;
-                s.mix.delay_time = c.time;
-                s.mix.delay_feedback = c.feedback;
-                s.mix.delay_tone = c.tone;
-                s.mix.delay_return = c.ret;
-            },
-            &line);
-        BusDelay d;
-        const std::uint8_t params[4] = {c.time, c.feedback, c.tone, c.ret};
-        d.reset(44100, params);
-        std::vector<float> echoes = dry;
-        d.process(echoes.data(), kFrames);
-        std::vector<float> want = dry;
-        for (std::size_t i = 0; i < want.size(); ++i) {
-            want[i] += echoes[i] * pk_volume_gain(c.ret);
-        }
-        double ref = 0.0;
-        const double share = shareOff(wet, want, ref);
-        INFO("time ", int(c.time), " feedback ", int(c.feedback), " error share ", share);
-        CHECK(share < 1e-6); // the line's 16 bits are the difference
-        // and there are echoes: after the note, the sound goes on
-        double tail = 0.0;
-        for (std::size_t i = 2 * 4725 * 3; i < want.size(); ++i) {
-            tail += static_cast<double>(wet[i]) * wet[i];
-        }
-        CHECK(tail > 0.05 * ref);
-    }
-}
-
-TEST_CASE("pocket: an instrument's LFO is the desktop's VoiceSettings LFO (pitch, level, pan; free and synced)")
-{
-    struct Case {
-        std::uint8_t target, desktopTarget, shape, rate, depth, sync;
-    };
-    const Case cases[] = {
-        {PK_LFO_PITCH, 1, 0, 0xA0, 0x60, 0}, {PK_LFO_PITCH, 1, 1, 0xC0, 0xFF, 0}, {PK_LFO_VOLUME, 2, 2, 0x90, 0xC0, 0},
-        {PK_LFO_VOLUME, 2, 3, 0x70, 0xFF, 1}, {PK_LFO_PAN, 4, 0, 0xB0, 0x80, 0}, {PK_LFO_PAN, 4, 4, 0xD0, 0xFF, 0},
-        {PK_LFO_PITCH, 1, 4, 0xE0, 0x90, 1},
-    };
-    constexpr float kBeat = 44100.0f * 60.0f / 140.0f;
-    for (const Case& c : cases) {
-        PkInstrument in = chip(PK_WAVE, 0);
-        in.lfo_target = c.target;
-        in.lfo_shape = c.shape;
-        in.lfo_rate = c.rate;
-        in.lfo_depth = c.depth;
-        in.lfo_sync = c.sync;
-        PkVoice pv;
-        pk_voice_start(&pv, &in, 57, 0.7f, 44100, waves().data(), kBeat);
-        ChipVoice dv;
-        ChipParams cp;
-        cp.volume = in.volume;
-        cp.shape = in.shape;
-        model::VoiceSettings vs;
-        vs.lfoTarget = c.desktopTarget;
-        vs.lfoShape = c.shape;
-        vs.lfoRate = c.rate;
-        vs.lfoDepth = c.depth;
-        vs.lfoSync = c.sync;
-        dv.start(InstrumentType::Wave, cp, EnvelopeParams{}, 57, 0.7f, 44100, nullptr, &vs, static_cast<double>(kBeat));
-        constexpr int kFrames = 44100;
-        std::vector<float> a(2 * kFrames, 0.0f), b(a.size(), 0.0f);
-        for (int at = 0; at < kFrames; at += 101) {
-            const int n = std::min(101, kFrames - at);
-            pk_voice_render(&pv, a.data() + 2 * at, static_cast<unsigned>(n));
-            dv.render(b.data() + 2 * at, n);
-        }
-        double ref = 0.0;
-        const double share = shareOff(a, b, ref);
-        INFO("target ", int(c.target), " shape ", int(c.shape), " rate ", int(c.rate), " sync ", int(c.sync),
-             " error share ", share);
-        CHECK(ref > 1.0);
-        CHECK(share < 1e-3);
-    }
 }
 
 TEST_CASE("pocket: DUTY moves a pulse's width with the LFO; other types ignore it")
@@ -707,8 +246,6 @@ TEST_CASE("pocket: the engine with FX and the delay sounds the same rendered in 
     CHECK(peak > 0.01f);
     CHECK(a == b);
 }
-
-#include "../../fm1/core/pk_queue.h"
 
 TEST_CASE("pocket queue: requests arrive whole and in order; a full queue never loses STOP or a release")
 {
@@ -914,117 +451,6 @@ TEST_CASE("pocket: panic (and so New Song and LOAD) silences the delay's echoes 
     CHECK(after == 0.0f);
 }
 
-namespace {
-
-// One note on a Pocket voice for `frames`, in odd blocks; its output.
-std::vector<float> pocketNote(const PkInstrument& in, std::uint8_t note, int frames, int releaseAt = -1)
-{
-    PkVoice v;
-    pk_voice_start(&v, &in, note, 0.7f, 44100, waves().data(), 22050.0f);
-    std::vector<float> out(static_cast<std::size_t>(frames) * 2, 0.0f);
-    for (int at = 0; at < frames; at += 97) {
-        const int n = std::min(97, frames - at);
-        if (releaseAt >= at && releaseAt < at + n) {
-            pk_voice_render(&v, out.data() + 2 * at, static_cast<unsigned>(releaseAt - at));
-            pk_voice_release(&v);
-            pk_voice_render(&v, out.data() + 2 * releaseAt, static_cast<unsigned>(n - (releaseAt - at)));
-        } else {
-            pk_voice_render(&v, out.data() + 2 * at, static_cast<unsigned>(n));
-        }
-    }
-    return out;
-}
-
-double energy(const std::vector<float>& a, std::size_t from, std::size_t to, int channel = -1)
-{
-    double e = 0.0;
-    for (std::size_t i = from; i < to && i < a.size(); ++i) {
-        if (channel < 0 || static_cast<int>(i & 1u) == channel) {
-            e += static_cast<double>(a[i]) * a[i];
-        }
-    }
-    return e;
-}
-
-} // namespace
-
-TEST_CASE("pocket: an instrument's filter, pitch envelope and pan are the desktop's voice settings")
-{
-    struct Case {
-        std::uint8_t mode, cutoff, reso;
-        std::int8_t pitch;
-        std::uint8_t time;
-        std::int8_t pan;
-        std::uint8_t lfoTarget, lfoDepth;
-    };
-    const Case cases[] = {
-        {PK_FILTER_LOW, 0x90, 0x80, 0, 0, 0, 0, 0},     {PK_FILTER_HIGH, 0xA0, 0x20, 0, 0, 0, 0, 0},
-        {PK_FILTER_BAND, 0x98, 0xC0, 0, 0, 0, 0, 0},    {PK_FILTER_OFF, 0xFF, 0x00, 24, 0x50, 0, 0, 0},
-        {PK_FILTER_LOW, 0x70, 0x60, -12, 0x30, 0, 0, 0}, {PK_FILTER_OFF, 0xFF, 0x00, 0, 0, -60, 0, 0},
-        {PK_FILTER_OFF, 0xFF, 0x00, 0, 0, 100, 0, 0},    {PK_FILTER_LOW, 0x80, 0x90, 0, 0, 0, PK_LFO_CUTOFF, 0xC0},
-    };
-    for (const Case& c : cases) {
-        // a saw, something to filter; a sine under a pitch sweep (a saw's band-limited tables change with the pitch,
-        // a moment apart on the two sides, and with them the harmonics: not this test's subject)
-        PkInstrument in = chip(PK_WAVE, c.pitch ? 0 : 2);
-        in.flt_mode = c.mode;
-        in.flt_cutoff = c.cutoff;
-        in.flt_reso = c.reso;
-        in.pitch_amt = c.pitch;
-        in.pitch_time = c.time;
-        in.pan = c.pan;
-        in.lfo_target = c.lfoTarget;
-        in.lfo_depth = c.lfoDepth;
-        in.lfo_rate = 0x90;
-        const std::vector<float> a = pocketNote(in, 45, 30000);
-        ChipVoice dv;
-        ChipParams cp;
-        cp.volume = in.volume;
-        cp.shape = in.shape;
-        model::VoiceSettings vs;
-        vs.filter = c.mode;
-        vs.cutoffDrop = static_cast<std::uint8_t>(0xFF - c.cutoff);
-        vs.resonance = c.reso;
-        vs.pitchAmount = c.pitch;
-        vs.pitchTime = c.time;
-        vs.pan = c.pan;
-        vs.lfoTarget = c.lfoTarget;
-        vs.lfoDepth = c.lfoDepth;
-        vs.lfoRate = 0x90;
-        dv.start(InstrumentType::Wave, cp, EnvelopeParams{}, 45, 0.7f, 44100, nullptr, &vs, 22050.0);
-        std::vector<float> b(a.size(), 0.0f);
-        for (int at = 0; at < 30000; at += 97) {
-            dv.render(b.data() + 2 * at, std::min(97, 30000 - at));
-        }
-        INFO("mode ", int(c.mode), " cutoff ", int(c.cutoff), " pitch ", int(c.pitch), " pan ", int(c.pan), " lfo ",
-             int(c.lfoTarget));
-        if (c.pitch == 0) {
-            double ref = 0.0;
-            const double share = shareOff(a, b, ref);
-            INFO("error share ", share);
-            CHECK(ref > 1.0);
-            CHECK(share < 1e-3);
-        } else {
-            // a pitch sweep: single precision (the FM-1's) and the desktop's double drift apart in phase, so the
-            // two are compared as heard, window by window: the pitch (zero crossings) and the loudness
-            for (int w = 0; w + 2500 <= 30000; w += 2500) {
-                int za = 0, zb = 0;
-                double ea = 0.0, eb = 0.0;
-                for (int i = w + 1; i < w + 2500; ++i) {
-                    const std::size_t k = 2 * static_cast<std::size_t>(i);
-                    za += (a[k] >= 0.0f) != (a[k - 2] >= 0.0f);
-                    zb += (b[k] >= 0.0f) != (b[k - 2] >= 0.0f);
-                    ea += static_cast<double>(a[k]) * a[k];
-                    eb += static_cast<double>(b[k]) * b[k];
-                }
-                INFO("window ", w, " crossings ", za, " vs ", zb, " energy ", ea, " vs ", eb);
-                CHECK(std::abs(za - zb) <= 2);
-                CHECK(std::abs(ea - eb) <= 0.03 * eb);
-            }
-        }
-    }
-}
-
 TEST_CASE("pocket: the modulator's routes (ENV 2 or LFO 2: pitch, cutoff, volume, pan)")
 {
     // ENV 2 held full, PITCH at +127: the note an octave up, exactly
@@ -1131,9 +557,8 @@ TEST_CASE("pocket: an instrument's glide makes the same events as 0G on every st
     CHECK(legato >= 3); // every note after the very first glides in
 }
 
-TEST_CASE("pocket: 0I on a new note starts it silent and rises past its step (the desktop's, decision 0076)")
+TEST_CASE("pocket: 0I on a new note starts it silent and rises past its step")
 {
-    // the Pocket and the desktop sequencer, event for event, on a phrase of fades
     auto pk = std::make_unique<PkSong>();
     pk_song_clear(pk.get());
     pk->instruments[0] = pk_instrument(PK_PULSE, "A");
@@ -1149,30 +574,20 @@ TEST_CASE("pocket: 0I on a new note starts it silent and rises past its step (th
         st.cmd_value = vals[i];
     }
     pk->rows[0][0] = 0;
-    const auto song = toDesktop(*pk);
     PkSeq q;
     pk_seq_init(&q, 44100);
-    Sequencer d(44100);
     pk_seq_play(&q, pk.get(), 0);
-    d.play(*song, 0);
     std::vector<PkEvent> pe(64);
-    std::vector<StepEvent> de(64);
-    std::vector<std::tuple<std::uint64_t, int, int>> a, b; // frame, action, level
+    std::vector<std::tuple<std::uint64_t, int, int>> a; // frame, action, level
     for (std::uint64_t at = 0; at < 44100u * 4u; at += 300) {
         const int ca = pk_seq_advance(&q, pk.get(), 300, pe.data(), 64);
-        const int cb = d.advance(*song, 300, de);
         for (int i = 0; i < ca; ++i) {
             a.emplace_back(at + pe[static_cast<std::size_t>(i)].frame, pe[static_cast<std::size_t>(i)].action,
                            pe[static_cast<std::size_t>(i)].level);
         }
-        for (int i = 0; i < cb; ++i) {
-            b.emplace_back(at + de[static_cast<std::size_t>(i)].frame, pkAction(de[static_cast<std::size_t>(i)].action),
-                           de[static_cast<std::size_t>(i)].level);
-        }
     }
-    CHECK(a == b);
-    // and the first note did start silent
     REQUIRE(!a.empty());
     CHECK(std::get<1>(a[0]) == PK_ACT_ON);
     CHECK(std::get<2>(a[0]) == 0);
+    CHECK(std::any_of(a.begin(), a.end(), [](const auto& event) { return std::get<2>(event) > 0; }));
 }

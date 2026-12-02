@@ -250,7 +250,7 @@ TEST_CASE("pocket file: values out of range are read as empty or their defaults,
     b[inst] = 9;                    // type 9
     b[inst + PK_FILE_INSTRUMENT + 2] = 0;   // instrument 01 (a WAVE): shape 0, fine
     b[inst + PK_FILE_INSTRUMENT + 5] = 0x40; // crush 40
-    b[inst + PK_FILE_INSTRUMENT + 11] = 6;  // LFO target 6 (the desktop's TIMBRE: not the Pocket's)
+    b[inst + PK_FILE_INSTRUMENT + 11] = 6;  // unsupported LFO target
     b[inst + PK_FILE_INSTRUMENT + 12] = 9;  // LFO shape 9
     const std::size_t mix = inst + std::size_t{PK_INSTRUMENTS} * PK_FILE_INSTRUMENT;
     b[mix + 16] = 7;                // filter 7

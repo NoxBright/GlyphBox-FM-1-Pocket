@@ -4,8 +4,8 @@
  * takes the screens' requests (play, stop, a note to hear) from a queue (core/pk_queue.h: STOP and a key's release
  * never lost).
  * Part of fm1-base's unity build, after the platform (plat.h, gfx.c's RGB, lcd_blit and lcd_sync are in scope). */
-#include "torrent.inc"                   /* TORRENT[95][7], from assets/fonts/torrent_6x7.h (fm1.toml gen) */
-#include "banner.inc"                    /* BANNER, from assets/icons/glyphbox-banner.png (fm1.toml gen) */
+#include "torrent.inc"                   /* TORRENT[95][7], from assets/torrent_6x7.h (fm1.toml gen) */
+#include "banner.inc"                    /* BANNER, from assets/glyphbox-banner.png (fm1.toml gen) */
 #include "../core/pocket.h"
 #include "../ui/pk_ui.h"
 #include "../core/pk_file.h"

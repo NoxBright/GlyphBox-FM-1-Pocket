@@ -4,8 +4,7 @@
 
 GlyphBox Pocket is a small edition of the GlyphBox tracker for the M-VAVE FM-1. It has eight tracks of chip
 instruments (pulse, wave and noise), a filter, drive and delay on every track, an LFO on every instrument, and four
-song slots kept on the FM-1. Its sound follows desktop GlyphBox: its sequencer, voices and effects are checked against
-the desktop's own code.
+song slots kept on the FM-1.
 
 On the FM-1 itself, **ARP** opens HELP at the part about the screen you are on.
 
@@ -58,7 +57,7 @@ screens every click is one step.
   back to the top of that block; an empty row ends a block, so blocks lower down are separate songs to start with
   PLAY.
 
-Values are hexadecimal, as on the desktop. A note shows as `C-4`, `D#6`; `OFF` releases the note; `---` is empty.
+Values are hexadecimal. A note shows as `C-4`, `D#6`; `OFF` releases the note; `---` is empty.
 
 ## 4. The tabs
 
@@ -87,11 +86,11 @@ under the cursor and the step's instrument.
 - **SEL** opens the step's instrument on INSTRUMENT.
 - **PLAY** loops the phrase on its track.
 
-The volume is `(v/FF)²`, as on the desktop: `C0` is about −5 dB, `FF` full.
+The volume is `(v/FF)²`: `C0` is about −5 dB, `FF` full.
 
 ### Commands
 
-A step is 6 ticks; a beat is 4 steps. Each command acts on its own step, as on the desktop.
+A step is 6 ticks; a beat is 4 steps. Each command acts on its own step.
 
 | Code | Name | What x and y (or xx) do | Example |
 |---|---|---|---|
@@ -125,7 +124,7 @@ One instrument, with a picture of its waveform and of its envelope.
 | TYPE | NONE, PULSE, WAVE, NOISE (a new type starts from its defaults; the name stays) |
 | VOL | `00`–`FF`, `(v/FF)²` |
 | DUTY (pulse) | `01`–`FF`, `80` = 50 % |
-| WAVE (wave) | SINE, TRIANGLE, SAW, SQUARE, PULSE25, PULSE12, ORGAN, HOLLOW (band-limited, as on the desktop) |
+| WAVE (wave) | SINE, TRIANGLE, SAW, SQUARE, PULSE25, PULSE12, ORGAN, HOLLOW (band-limited) |
 | NOISE (noise) | LONG, SHORT (the chip noises), WHITE, PINK, BROWN, METAL, CRACKLE |
 | FINE | −128…127, 1/128 semitone |
 | CRU | `0` clean, `1`–`F` fewer levels (bit crush) |
@@ -151,8 +150,6 @@ on), **VOL** (volume: full at the modulator's top, a negative amount at its bott
 the only timbre yet) or **RAT** (LFO 1's rate, ±2 octaves). Choosing a destination with no amount gives it `+40`.
 Nothing routed, the modulator does nothing and costs nothing.
 
-The filter, the pitch envelope and pan are the desktop's voice settings (its VOICE screen), the same sound; the
-modulator and its routes, key tracking and glide are the Pocket's own, and a desktop project has nothing like them.
 
 ### ENV
 
@@ -190,8 +187,7 @@ Each track's filter, drive and send, and the one delay every track shares.
 | DELAY | Time 20–500 ms, feedback 0–95 %, tone 500 Hz–20 kHz (in the feedback), return | The echoes over two seconds at this track's send |
 
 A track goes through its filter, then its drive, then its mixer strip; the send to the delay is taken after the
-strip (post-fader). The delay's echoes join the master. The settings are the desktop's, on the same curves (the
-Pocket's delay is at most 500 ms; the desktop's goes to 1 s).
+strip (post-fader). The delay's echoes join the master. The maximum delay time is 500 ms.
 
 ### MIXER
 
@@ -219,7 +215,7 @@ Tools for the phrase on the PHRASE tab. **PRESET** chooses a row, **SEL** does i
 | NAME | Up to 12 characters: ALGO the character, K1 changes it |
 | TEMPO | 20–999 BPM: K1 by 1, K2 by 10 |
 | TRANSPOSE | Every note: K1 a semitone, K2 an octave |
-| THEME | DEFAULT, HIGH CONTRAST, AMBER, MOSS, PAPER (the desktop's) |
+| THEME | DEFAULT, HIGH CONTRAST, AMBER, MOSS, PAPER |
 | SLOT | 1–4, with the song saved there named beside it (or EMPTY) |
 | SAVE, LOAD | SEL saves the song to the slot, or loads the slot's song |
 | NEW SONG | SEL starts an empty song; the instruments stay |
@@ -242,13 +238,12 @@ The screen is 240 × 240, in Torrent, GlyphBox's pixel font. The header and the 
 use it at 1×; the screens' own text uses it at 2×, and every line, frame and picture drawn with it sits on that
 2-pixel grid. The cursor is a block one font pixel around the characters. PROJECT's THEME chooses the colours.
 
-## 8. Limits, and what is not built yet
+## 8. Limits
 
 - 8 tracks, 64 song rows, 128 phrases of 16 steps, 32 instruments, 4 song slots.
-- Chip instruments only: no samples, no CEPH or SHARK, no MIDI.
-- No chains: a song cell holds a phrase (it plays as a desktop chain of that one phrase would).
-- One send (the delay); the desktop's second send (reverb) is not here.
-- Not yet: importing a desktop project's chip parts (its chains flattened into song rows).
+- Pulse, wave and noise instruments.
+- Each song cell holds a phrase.
+- Each track has one send to the shared delay.
 
 ## 9. Trying it without an FM-1
 
@@ -270,7 +265,7 @@ install that was cut off):
 
 Or with M-VAVE's own updater, **M-UPGRADE**: choose GlyphBox's `.fwsc` there as you would M-VAVE's firmware
 (GlyphBox's package identity is `FM-1_639`). The FM-1 goes back to M-VAVE's firmware either way, with M-VAVE's own
-package. Building the package is in [README.md](README.md).
+package. See the [repository README](../README.md#install) for the firmware download.
 
 ## 11. Licence
 

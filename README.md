@@ -58,17 +58,26 @@ The release package is `fm1/app/build/glyphbox-0.1.fwsc`. Run
 fm1-live --fwsc fm1/app/build/glyphbox.fwsc
 ```
 
+## Test Pocket on a computer
+
+The host tests exercise the firmware engine, song storage and screens. They need
+CMake 3.25 or later and C11 and C++20 compilers.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
 ## Source layout
 
 | Path | Purpose |
 | --- | --- |
 | [fm1/](fm1/) | Pocket firmware and screens |
-| [tests/fm1/](tests/fm1/) | Pocket tests, including comparisons with the desktop audio engine |
-| [README.desktop.md](README.desktop.md) | Desktop GlyphBox, its controls, and its build instructions |
+| [tests/fm1/](tests/fm1/) | Pocket host tests |
 | [fmhub.json](fmhub.json) | The Firmware Hub card metadata |
 
-[Hardware notes](fm1/HARDWARE.md), [the Pocket plan](fm1/PLAN.md), and the
-[decision archive](docs/decisions/) record design and development history.
+The [hardware notes](fm1/HARDWARE.md) document the FM-1 board.
 
 GlyphBox source is [MIT-licensed](LICENSE). The built FM-1 firmware is distributed
 under GPL-3.0-only. [Third-party notices](THIRD_PARTY.md)

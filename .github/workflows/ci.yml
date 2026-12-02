@@ -1,10 +1,8 @@
-# Build and test on every push and pull request (PLAN.md §5.1).
-# Linux and macOS use Clang and the Ninja Multi-Config preset.
-name: CI
+name: FM-1
 
 on:
   push:
-    branches: [main, "m*/**"]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -12,95 +10,27 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: macOS (Clang)
-            os: macos-latest
-          - name: Linux (Clang)
-            os: ubuntu-latest
-
+  tests:
+    name: Pocket host tests
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-
-      - name: Install Ninja (macOS)
-        if: runner.os == 'macOS'
-        run: brew install ninja
-
-      # SDL3 finds what it can drive when it is configured: audio (ALSA, PulseAudio, PipeWire),
-      # X11 and Wayland, OpenGL/EGL, and udev for gamepads (the Steam Deck's own controls too).
-      - name: Install build dependencies (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build clang \
-            libasound2-dev libpulse-dev libpipewire-0.3-dev \
-            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
-            libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev \
-            libdbus-1-dev libudev-dev
-          echo "CC=clang" >> "$GITHUB_ENV"
-          echo "CXX=clang++" >> "$GITHUB_ENV"
-
-      - name: Configure
-        run: cmake --preset ninja
-
-      - name: Build (Debug)
-        run: cmake --build --preset ninja-debug
-
-      - name: Test (Debug)
-        run: ctest --preset ninja-debug
-
-      - name: Build (Release)
-        run: cmake --build --preset ninja-release
-
-      - name: Test (Release)
-        run: ctest --preset ninja-release
-
-      # When a unit test crashes, CI says only which test case: run the failing cases again with
-      # every check printed (doctest -s), so the last line before the crash shows where it is.
-      - name: Where the unit tests stopped (on failure)
-        if: failure()
-        shell: bash
-        run: |
-          set +e # a diagnostic: every part runs, whatever an earlier one returned
-          for config in Release Debug; do
-            exe=build/ninja/tests/$config/tracker_unit_tests
-            [ -x "$exe" ] || continue
-            echo "== $config"
-            "$exe" --duration=true 2>&1 | tail -n 40 || true # each test as it finishes: the last one shown came before the stop
-          done
-
-      # M5.4: the desktop Release build as a zip.
-      - name: Package
-        run: cpack --config build/ninja/CPackConfig.cmake -C Release -B build/package
-
-      - name: Check the package
-        shell: bash
-        run: |
-          ls -l build/package
-          if [ "$RUNNER_OS" = "macOS" ]; then
-            unzip -l build/package/*.zip | grep -q "GlyphBox.app/Contents/Resources/demos/1-kit-groove.trk"
-            unzip -l build/package/*.zip | grep -q "GlyphBox.app/Contents/MacOS/GlyphBox"
-          else
-            unzip -l build/package/*.zip | grep -q "demos/1-kit-groove.trk"
-            unzip -l build/package/*.zip | grep -qE "GlyphBox-[^/]+-Linux/GlyphBox$"
-          fi
-
-      - name: Upload the package
-        uses: actions/upload-artifact@v7
-        with:
-          name: glyphbox-${{ runner.os }}
-          path: build/package/*.zip
-          if-no-files-found: error
-
-      - name: Upload golden-screen diffs
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --parallel
+      - run: ctest --test-dir build --output-on-failure
+      - name: Upload screen differences
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: golden-out-${{ runner.os }}
-          path: build/ninja/tests/golden_out/
+          name: fm1-golden-diffs
+          path: build/golden_out/
           if-no-files-found: ignore
+
+  firmware:
+    name: FM-1 firmware build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh fm1/setup.sh
+      - run: sh fm1/base/tools/setup_toolchain.sh --only jieli,ac79-sdk,uv,python
+      - run: sh fm1/build.sh

@@ -18,10 +18,6 @@ Thumbs.db
 __pycache__/
 *.pyc
 
-# District Digital (ZX Origins, DamienG): its licence forbids redistributing it, so it stays
-# local; the FONT setting builds it in when present (decision 0068).
-/District Digital/
-
 # Local reading material: kept on this machine, never committed
 /reference/
 

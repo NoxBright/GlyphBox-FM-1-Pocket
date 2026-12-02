@@ -1,11 +1,11 @@
 // GlyphBox Pocket's screens (fm1/ui): what the controls do to the song, and each screen as a golden image
-// (tests/golden/fm1/*.png, 240 x 240). To accept an intended change: set TRACKER_UPDATE_GOLDENS=1, run the
+// (tests/golden/fm1/*.png, 240 x 240). To accept an intended change: set POCKET_UPDATE_GOLDENS=1, run the
 // fm1_pocket test, then review the changed PNGs before committing.
 
 #include "../../fm1/core/pocket.h"
 #include "../../fm1/ui/pk_ui.h"
 
-#include "../../assets/fonts/torrent_6x7.h"
+#include "../../fm1/app/assets/torrent_6x7.h"
 
 #include <doctest.h>
 
@@ -105,7 +105,7 @@ struct Rig {
 
 bool updating()
 {
-    constexpr const char* kVar = "TRACKER_UPDATE_GOLDENS";
+    constexpr const char* kVar = "POCKET_UPDATE_GOLDENS";
     std::string value;
 #if defined(_MSC_VER)
     char* v = nullptr;
@@ -143,8 +143,8 @@ void writePng(const fs::path& p, const std::vector<std::uint8_t>& rgb)
 
 void checkGolden(const char* name, const std::vector<std::uint16_t>& px)
 {
-    const fs::path golden = fs::path(TRACKER_GOLDEN_DIR) / "fm1" / (std::string(name) + ".png");
-    const fs::path actual = fs::path(TRACKER_GOLDEN_OUT) / "fm1" / (std::string(name) + ".actual.png");
+    const fs::path golden = fs::path(POCKET_GOLDEN_DIR) / "fm1" / (std::string(name) + ".png");
+    const fs::path actual = fs::path(POCKET_GOLDEN_OUT) / "fm1" / (std::string(name) + ".actual.png");
     const std::vector<std::uint8_t> rgb = toRgb(px);
     if (updating()) {
         writePng(golden, rgb);
@@ -156,7 +156,7 @@ void checkGolden(const char* name, const std::vector<std::uint16_t>& px)
     if (expected == nullptr) {
         writePng(actual, rgb);
         FAIL_CHECK("no reference image ", golden.string(), "; wrote ", actual.string(),
-                   ". Review it, then set TRACKER_UPDATE_GOLDENS=1 to accept.");
+                   ". Review it, then set POCKET_UPDATE_GOLDENS=1 to accept.");
         return;
     }
     REQUIRE(w == PK_UI_W);
@@ -169,7 +169,7 @@ void checkGolden(const char* name, const std::vector<std::uint16_t>& px)
     if (diffs != 0) {
         writePng(actual, rgb);
     }
-    CHECK_MESSAGE(diffs == 0, name, ": ", diffs, " channel values differ; see the .actual.png in ", TRACKER_GOLDEN_OUT);
+    CHECK_MESSAGE(diffs == 0, name, ": ", diffs, " channel values differ; see the .actual.png in ", POCKET_GOLDEN_OUT);
 }
 
 } // namespace
