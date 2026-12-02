@@ -58,6 +58,11 @@ The release package is `fm1/app/build/glyphbox-0.1.fwsc`. Run
 fm1-live --fwsc fm1/app/build/glyphbox.fwsc
 ```
 
+`sh fm1/build.sh --test` makes `fm1/app/build/glyphbox-test.fwsc`, a test firmware that tells which FM-1 it runs on:
+its flash chip on the PROJECT page (`856014 P25Q80`, the first units; `B36014 UC25HQ80`, the newer ones) and in its
+identity reply over USB. It is not for the hubs: The Firmware Hub's installer takes an identity reply carrying the
+flash ID for no FM-1 at all, so releases leave it out.
+
 ## Test Pocket on a computer
 
 The host tests exercise the firmware engine, song storage and screens. They need
