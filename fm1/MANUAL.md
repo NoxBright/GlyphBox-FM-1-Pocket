@@ -38,7 +38,7 @@ time.
 | **SEQ** | MIXER. |
 | **ARP** | HELP, at the part about the screen you are on. Pressed again: back where you were. |
 | **SAVE** | Quick save: the song to its slot. |
-| **PLAY** | Play or stop. On SONG and its pages it plays the song; on PHRASE, INSTRUMENT, ENV, LFO and EDIT it loops the phrase. |
+| **PLAY** | Play or stop. It plays what the screen you came from plays: from SONG the song, from PHRASE or INSTRUMENT the phrase, looped. A page (FX, ENV, LFO, EDIT, MIXER, PROJECT) and HELP play what the tab they were opened over plays. |
 | **REC** | Clears the field under the cursor. On an empty note: OFF. |
 | **OCT−**, **OCT+** | Move the keyboard by an octave. |
 | Note keys | On PHRASE: write the note, then move down. Elsewhere: play the instrument. |
@@ -53,6 +53,10 @@ screens every click is one step.
 - An **instrument** (`00`–`1F`) is PULSE, WAVE or NOISE, with an envelope and an LFO.
 - Phrases are shared: the same phrase can sit in many cells. **EDIT → CLONE TO NEW** makes a copy to change on its
   own.
+- The song plays **a row at a time, on every track together**. An empty cell is a rest as long as a phrase (every
+  phrase is 16 steps, so a row is always 16 steps). After the last row of a block of rows that have phrases, it goes
+  back to the top of that block; an empty row ends a block, so blocks lower down are separate songs to start with
+  PLAY.
 
 Values are hexadecimal, as on the desktop. A note shows as `C-4`, `D#6`; `OFF` releases the note; `---` is empty.
 
@@ -62,10 +66,13 @@ Values are hexadecimal, as on the desktop. A note shows as `C-4`, `D#6`; `OFF` r
 
 The cells of the song: 8 tracks across, 16 rows at a time. The row numbers on the left turn green as they play.
 
-- **K1** changes the cell's phrase, **K2** by 16. An empty cell takes the phrase used last.
+- **K1** changes the cell's phrase, **K2** by 16. Below `00` the cell is empty again; an empty cell turned either
+  way takes the phrase used last.
 - **SEL** opens the cell's phrase on PHRASE. On an empty cell it makes a new, empty phrase first.
-- **SELECT** one click right also opens the cell's phrase (an empty cell keeps the phrase shown before).
-- **PLAY** plays the song from the cursor's row. A row with no phrase on any track does not start.
+- **SELECT** turned to PHRASE (however many clicks) also opens the cell's phrase, on its track (an empty cell keeps
+  the phrase shown before).
+- **PLAY** plays the song from the cursor's row: every track moves down together, empty cells resting, and the row
+  numbers and cells turn green as they play. A row with no phrase on any track does not start.
 - **REC** empties the cell.
 
 ### PHRASE
@@ -200,9 +207,11 @@ Tools for the phrase on the PHRASE tab. **PRESET** chooses a row, **SEL** does i
 - The FM-1 opens the song saved last when it starts.
 - A save writes the song's second copy and makes it current only when it has been read back whole. If the power goes
   during a save, the song saved before it is still there. A damaged copy is passed over for the other.
-- The sound stops for a moment (about 60 ms) while a save erases the flash.
+- Saving while the song plays does not interrupt the sound: the flash is erased a millisecond at a time, the sound
+  going on in between.
 - **LOAD** replaces the song on screen without asking: save first if you want to keep it. Loading stops the playing
-  and clears the delay's echoes; so does NEW SONG.
+  and clears the delay's echoes; so does NEW SONG. Nothing asked for before (a PLAY, a note) plays on the new song:
+  press PLAY again.
 
 ## 7. Themes and the screen
 

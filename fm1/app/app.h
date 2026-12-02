@@ -10,6 +10,7 @@
 #define APP_TAGLINE "POCKET TRACKER"
 #define APP_BLOCK 256u                   /* frames per audio block: 5.8 ms at 44.1 kHz */
 #define APP_BLE_AT_BOOT 0
+#define FM1B_ERASE_SLICED 1             /* a save erases in ~1 ms windows, the sound going on between them */
 
 /* the store: the platform's panel calibration and Bluetooth record, and their flash offsets (fm1-base's) */
 enum { OBJ_PANEL, OBJ_BLE, OBJ_NOBJ };

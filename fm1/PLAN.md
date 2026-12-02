@@ -127,6 +127,16 @@ below the header is on the large font's 2 px grid: frames, curves, the cursor's 
 INSTRUMENT, ENV, LFO, FX, MIXER, EDIT, PROJECT, the buttons); ARP opens it at the part about the screen it was pressed
 on, and ARP again goes back to that screen as it was. The manual for users: [MANUAL.md](MANUAL.md).
 
+**Review fixes and the song walk (2026-12-02).** A release build (`--release X.Y`) has its install link and
+screenshot (`fm1/docs/screen.png`). A save while playing no longer drops out: fm1-base's sliced erase
+(`FM1B_ERASE_SLICED`), checked in fm1-emu on both flash parts. The screens edit the song with the audio interrupt kept
+out (`plat_lock` around `pk_ui_input`), so each edit is seen whole. LOAD and NEW SONG move the request queue's
+generation on, so a play or note sent for the old song is dropped, and nothing of the same poll plays on the new one.
+SELECT resolves its tab before opening the song cursor's phrase. PLAY plays what the tab under a page or HELP plays.
+K1 or K2 below `00` empties a song cell. The song walk is now the owner's: every track moves down a row at a time
+together, an empty cell a rest, the block of used rows looping; the desktop comparison gives the desktop an empty
+phrase in those cells. It found a real bug: the arpeggio's tick was a byte and slipped a note every 256 ticks.
+
 **P4: on the device.** The owner installs it; nothing is flashed to hardware without them.
 
 Later, if the processor allows: CEPH and SHARK, samples, MIDI in, Bluetooth.

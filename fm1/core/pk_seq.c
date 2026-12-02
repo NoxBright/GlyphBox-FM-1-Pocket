@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: MIT */
-/* GlyphBox Pocket: the sequencer. The desktop's rules (engine/src/sequencer.cpp) for what the Pocket has: the song
- * walk (a song cell plays as a desktop chain of that one phrase), note, instrument, volume and the core commands,
- * OFF, the exact tick clock. */
+/* GlyphBox Pocket: the sequencer. The desktop's rules (engine/src/sequencer.cpp) for what the Pocket has: note,
+ * instrument, volume and the core commands, OFF, the exact tick clock. The song walk is the Pocket's own: every track
+ * moves down the song together, a row at a time (a cell plays as a desktop chain of that one phrase; an empty cell is
+ * a rest as long as a phrase), and after the last row of a block of rows with phrases, back to the block's top. That
+ * is the desktop's walk with an empty phrase in each empty cell of the block. */
 #include "pocket.h"
 
 static int valid_phrase(uint8_t id) { return id < PK_PHRASES; }
@@ -17,10 +19,19 @@ static const int8_t SINE[64] = {
     0,    -12,  -25,  -37,  -49,  -60,  -71,  -81,  -90,  -98,  -106, -112, -117, -122, -125, -126,
     -127, -126, -125, -122, -117, -112, -106, -98,  -90,  -81,  -71,  -60,  -49,  -37,  -25,  -12};
 
-/* First row of the block of filled cells that contains `row` (row must be filled). */
-static int block_start(const PkSong *s, int row, int track)
+/* A song row with a phrase on any track. */
+static int row_used(const PkSong *s, int row)
 {
-    while (row > 0 && valid_phrase(cell(s, row - 1, track)))
+    for (int t = 0; t < PK_TRACKS; t++)
+        if (valid_phrase(cell(s, row, t)))
+            return 1;
+    return 0;
+}
+
+/* First row of the block of used rows that contains `row` (row must be used). */
+static int block_start(const PkSong *s, int row)
+{
+    while (row > 0 && row_used(s, row - 1))
         row--;
     return row;
 }
@@ -82,26 +93,22 @@ static void reset_tracks(PkSeq *q, const PkSong *s)
     q->release_pending = (uint8_t)sounding;
 }
 
-/* Points the track at the start of the phrase in song row `row`; 0 if that cell is empty. */
-static int enter_row(const PkSong *s, PkTrack *t, int track, int row)
+/* Points the track at the start of song row `row` (its cell's phrase, or a rest). */
+static void enter_row(PkTrack *t, int row)
 {
-    if (!valid_phrase(cell(s, row, track)))
-        return 0;
     t->row = (uint8_t)row;
     t->phrase_step = 0;
-    return 1;
 }
 
 void pk_seq_play(PkSeq *q, const PkSong *s, int row)
 {
     row = clampi(row, 0, PK_ROWS - 1);
     reset_tracks(q, s);                          /* (what sounded is released, playing or not) */
-    int any = 0;
+    const int any = row_used(s, row);
     for (int i = 0; i < PK_TRACKS; i++) {
         PkTrack *t = &q->tracks[i];
-        t->row = (uint8_t)row;
-        t->active = (uint8_t)enter_row(s, t, i, row);
-        any |= t->active;
+        enter_row(t, row);                       /* every track, its cell empty or not: they move down together */
+        t->active = (uint8_t)any;
     }
     q->mode = any ? PK_PLAY_SONG : PK_STOPPED;   /* an empty row: nothing to play, so the transport stays stopped */
 }
@@ -160,24 +167,26 @@ static void event_init(PkEvent *e, uint32_t frame, int track, uint8_t instrument
     e->level = 0xFF;
 }
 
-/* Phrase -> song row, with looping. */
-static void advance_step(const PkSong *s, PkTrack *t, int track)
+/* Phrase -> song row, with looping: every track the same way, so they stay together. */
+static void advance_step(const PkSong *s, PkTrack *t)
 {
     if (++t->phrase_step < PK_STEPS)
         return;
     t->phrase_step = 0;
     if (t->preview_phrase >= 0)
         return;                                 /* phrase preview: the same phrase again */
-    /* The phrase is done: the next song row, or back to the top of this block. */
+    /* The row is done: the next song row, or back to the top of this block of used rows. */
     const int next = t->row + 1;
     int row = next;
-    if (next >= PK_ROWS || !valid_phrase(cell(s, next, track))) {
-        /* If our own cell was emptied by an edit, the block is the filled run just above it. */
-        const int from = valid_phrase(cell(s, t->row, track)) ? t->row : t->row - 1;
-        row = (from >= 0 && valid_phrase(cell(s, from, track))) ? block_start(s, from, track) : -1;
+    if (next >= PK_ROWS || !row_used(s, next)) {
+        /* If our own row was emptied by an edit, the block is the used run just above it. */
+        const int from = row_used(s, t->row) ? t->row : t->row - 1;
+        row = (from >= 0 && row_used(s, from)) ? block_start(s, from) : -1;
     }
-    if (row < 0 || !enter_row(s, t, track, row))
+    if (row < 0)
         t->active = 0;                          /* edited away: nothing left to play */
+    else
+        enter_row(t, row);
 }
 
 /* Fills e from the track's current phrase step; 0 if the step asks for nothing. */
@@ -293,8 +302,8 @@ static int modulate(PkTrack *t, PkEvent *e)
     int pitch = t->pitch;
     if (t->arp_x != 0 || t->arp_y != 0) {
         const int arp[3] = {0, t->arp_x, t->arp_y};
-        pitch += arp[t->arp_tick % 3] * 16;
-        t->arp_tick++;
+        pitch += arp[t->arp_tick] * 16;
+        t->arp_tick = (uint8_t)(t->arp_tick == 2 ? 0 : t->arp_tick + 1);   /* kept 0-2: a byte never wraps out of step */
     }
     if (t->vib_depth != 0) {
         pitch += SINE[t->vib_phase & 63] * t->vib_depth / 64;
@@ -317,7 +326,7 @@ static void tick(PkSeq *q, const PkSong *s, uint32_t frame)
     for (int i = 0; i < PK_TRACKS; i++) {
         PkTrack *t = &q->tracks[i];
         if (t->active && t->ticks_left == 0 && t->started)
-            advance_step(s, t, i);
+            advance_step(s, t);
     }
     /* A track that just stopped (an edit left it nothing) releases its note. */
     for (int i = 0; i < PK_TRACKS; i++) {

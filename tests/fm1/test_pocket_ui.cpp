@@ -525,6 +525,62 @@ TEST_CASE("pocket ui: ARP opens HELP at the part about the screen it was pressed
     CHECK(fx < mixer);
 }
 
+TEST_CASE("pocket ui: PLAY plays what the screen came from: FX, MIXER, HELP over PHRASE loop the phrase")
+{
+    Rig r;
+    r.turn(PK_E_TAB, 1); // PHRASE
+    for (int button : {PK_B_FX, PK_B_SEQ, PK_B_ENV, PK_B_LFO, PK_B_GLO}) {
+        r.press(button);
+        CHECK(r.press(PK_B_PLAY).play == PK_DO_PHRASE);
+        r.press(PK_B_ARP); // HELP over the page: still the phrase
+        CHECK(r.press(PK_B_PLAY).play == PK_DO_PHRASE);
+        r.press(PK_B_ARP);
+        r.press(button); // back to PHRASE
+    }
+    r.press(PK_B_ARP); // HELP straight over PHRASE
+    CHECK(r.press(PK_B_PLAY).play == PK_DO_PHRASE);
+    r.press(PK_B_ARP);
+    r.press(PK_B_HOME); // and over SONG: the song
+    for (int button : {PK_B_FX, PK_B_SEQ, PK_B_ARP, PK_B_LFO}) {
+        r.press(button);
+        CHECK(r.press(PK_B_PLAY).play == PK_DO_SONG);
+        r.press(button);
+    }
+}
+
+TEST_CASE("pocket ui: SELECT turned several clicks to PHRASE opens the song cursor's phrase too")
+{
+    Rig r;
+    r.song->rows[3][2] = 0x13; // phrase 19 decimal, under the cursor
+    r.turn(PK_E_ROW, 3);
+    r.turn(PK_E_COL, 2);
+    r.turn(PK_E_TAB, -2); // SONG - 2 = PHRASE
+    CHECK(r.ui.screen == PK_SCR_PHRASE);
+    CHECK(r.ui.phrase == 0x13);
+    CHECK(r.ui.track == 2);
+    r.press(PK_B_HOME);
+    r.turn(PK_E_TAB, 4); // SONG + 4 = PHRASE
+    CHECK(r.ui.phrase == 0x13);
+    r.press(PK_B_HOME);
+    r.turn(PK_E_TAB, 2); // INSTRUMENT: no phrase looked up
+    CHECK(r.ui.screen == PK_SCR_INSTRUMENT);
+}
+
+TEST_CASE("pocket ui: on SONG, K1 below 00 (or K2 below it) leaves the cell empty")
+{
+    Rig r;
+    CHECK(r.song->rows[0][0] == 0);
+    r.turn(PK_E_K1, -1);
+    CHECK(r.song->rows[0][0] == PK_EMPTY);
+    r.turn(PK_E_K1, 1); // back: the phrase used last
+    CHECK(r.song->rows[0][0] == 0);
+    r.turn(PK_E_COL, 1); // phrase 01
+    r.turn(PK_E_K2, -1); // 01 - 16: below 00
+    CHECK(r.song->rows[0][1] == PK_EMPTY);
+    r.turn(PK_E_K1, -1); // an empty cell, turned either way, takes the phrase used last
+    CHECK(r.song->rows[0][1] == 0x00);
+}
+
 TEST_CASE("pocket ui: PLAY plays the song row or the phrase on screen, or stops")
 {
     Rig r;

@@ -86,9 +86,18 @@ std::unique_ptr<model::Song> toDesktop(const PkSong& p)
     s->project.tempo = p.tempo;
     s->project.transpose = p.transpose;
     s->project.randomSeed = p.seed;
+    // The Pocket's song walk on the desktop: an empty cell in a row that has a phrase on any track is a rest as long
+    // as a phrase, so it gets a chain of one empty phrase (80, which the Pocket never uses).
+    constexpr std::uint8_t kRest = 0x80;
+    s->chains[kRest].steps[0].phrase = kRest;
     for (int r = 0; r < PK_ROWS; ++r) {
+        bool used = false;
         for (int t = 0; t < PK_TRACKS; ++t) {
-            s->rows[static_cast<std::size_t>(r)].chain[static_cast<std::size_t>(t)] = p.rows[r][t];
+            used = used || p.rows[r][t] < PK_PHRASES;
+        }
+        for (int t = 0; t < PK_TRACKS; ++t) {
+            const std::uint8_t c = p.rows[r][t];
+            s->rows[static_cast<std::size_t>(r)].chain[static_cast<std::size_t>(t)] = c < PK_PHRASES ? c : used ? kRest : c;
         }
     }
     for (int ph = 0; ph < PK_PHRASES; ++ph) {
@@ -169,11 +178,15 @@ void compareSequencers(std::uint32_t seed, Mode mode, int start, int track, std:
         }
     }
     CHECK(q.dropped == 0);
-    REQUIRE(a.size() == b.size());
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        INFO("seed ", seed, " event ", i, " frame ", a[i].frame, " vs ", b[i].frame, " track ", a[i].track, " cmd ",
-             a[i].cmd, " pitch ", a[i].pitch, " vs ", b[i].pitch, " level ", a[i].level, " vs ", b[i].level);
+    CHECK(a.size() == b.size());
+    for (std::size_t i = 0; i < std::min(a.size(), b.size()); ++i) {
+        INFO("seed ", seed, " event ", i, " frame ", a[i].frame, " vs ", b[i].frame, " track ", a[i].track, " vs ",
+             b[i].track, " action ", a[i].action, " vs ", b[i].action, " cmd ", a[i].cmd, " pitch ", a[i].pitch, " vs ",
+             b[i].pitch, " level ", a[i].level, " vs ", b[i].level);
         CHECK(a[i] == b[i]);
+        if (!(a[i] == b[i])) {
+            break; // the first difference says what it is
+        }
     }
     CHECK(!a.empty());
 }
@@ -751,6 +764,74 @@ TEST_CASE("pocket queue: requests arrive whole and in order; a full queue never 
         REQUIRE(pk_queue_take(&q, &got));
         CHECK(got.note == i);
     }
+}
+
+TEST_CASE("pocket: the song moves down a row at a time on every track; an empty cell rests; the block loops")
+{
+    auto s = std::make_unique<PkSong>();
+    pk_song_clear(s.get());
+    s->instruments[0] = pk_instrument(PK_PULSE, "A");
+    s->phrases[0].steps[0].note = 48;
+    s->phrases[0].steps[0].instrument = 0;
+    s->phrases[1].steps[0].note = 60;
+    s->phrases[1].steps[0].instrument = 0;
+    s->rows[0][0] = 0; // row 00: track 1 only
+    s->rows[1][1] = 1; // row 01: track 2 only (it used to never start from row 00)
+    s->rows[2][0] = 0; // row 02: track 1 again, after track 1's rest on row 01
+    PkSeq q;
+    pk_seq_init(&q, 44100);
+    pk_seq_play(&q, s.get(), 0);
+    const std::uint32_t step = 44100u * 60u / (PK_DEFAULT_TEMPO * 4u) + 1u, rowFrames = step * PK_STEPS;
+    std::vector<PkEvent> ev(64);
+    std::vector<std::pair<std::uint64_t, int>> ons; // (frame, track)
+    for (std::uint64_t at = 0; at < 4ull * rowFrames - step; at += 64) {
+        const int n = pk_seq_advance(&q, s.get(), 64, ev.data(), 64);
+        for (int i = 0; i < n; ++i) {
+            if (ev[static_cast<std::size_t>(i)].action == PK_ACT_ON) {
+                ons.emplace_back(at + ev[static_cast<std::size_t>(i)].frame, ev[static_cast<std::size_t>(i)].track);
+            }
+        }
+    }
+    // a note at the top of each row: track 1, track 2, track 1, then the block again from row 00: track 1
+    REQUIRE(ons.size() == 4);
+    const int tracks[4] = {0, 1, 0, 0};
+    for (std::size_t i = 0; i < 4; ++i) {
+        CHECK(ons[i].second == tracks[i]);
+        CHECK((ons[i].first + rowFrames / 2) / rowFrames == i); // at the top of its own row, in order
+    }
+}
+
+TEST_CASE("pocket queue: a play or note sent before the song is replaced goes stale; STOP and RELEASE never do")
+{
+    PkQueue q{};
+    PkRequest r{}, got{};
+    r.kind = PK_REQ_SONG;
+    CHECK(pk_queue_send(&q, &r) == 0);
+    r.kind = PK_REQ_NOTE;
+    CHECK(pk_queue_send(&q, &r) == 0);
+    r.kind = PK_REQ_STOP;
+    CHECK(pk_queue_send(&q, &r) == 0);
+    pk_queue_new_song(&q); // LOAD or NEW SONG before the interrupt ran
+    r.kind = PK_REQ_PHRASE;
+    CHECK(pk_queue_send(&q, &r) == 0); // made for the new song
+    int stale = 0, kinds[4] = {};
+    for (int i = 0; i < 4; ++i) {
+        REQUIRE(pk_queue_take(&q, &got));
+        kinds[i] = got.kind;
+        stale += pk_queue_stale(&q, &got);
+        if (got.kind == PK_REQ_STOP || got.kind == PK_REQ_PHRASE) {
+            CHECK(!pk_queue_stale(&q, &got));
+        }
+    }
+    CHECK(stale == 2); // the old song's play and note
+    CHECK(kinds[3] == PK_REQ_PHRASE);
+    // 256 songs later the generation wraps; a request is still judged by equality
+    for (int i = 0; i < 256; ++i) {
+        pk_queue_new_song(&q);
+    }
+    CHECK(pk_queue_send(&q, &r) == 0);
+    REQUIRE(pk_queue_take(&q, &got));
+    CHECK(!pk_queue_stale(&q, &got));
 }
 
 TEST_CASE("pocket: PLAY on an empty song row stays stopped (and releases what sounded)")

@@ -598,11 +598,14 @@ static const char *const HELP[] = {
     "ARP     THIS HELP, AT THE SCREEN'S PART",
     "",
     "# SONG",
-    "EACH CELL PLAYS A PHRASE (--: NONE).",
-    "K1 THE PHRASE, K2 BY 16. SEL OR SELECT",
-    "RIGHT OPENS IT; SEL ON AN EMPTY CELL",
-    "MAKES A NEW ONE. PLAY PLAYS FROM THE",
-    "CURSOR'S ROW. REC EMPTIES THE CELL.",
+    "EACH CELL PLAYS A PHRASE (--: A REST).",
+    "ROWS PLAY IN TURN ON EVERY TRACK, THEN",
+    "BACK TO THE TOP OF THE BLOCK OF ROWS.",
+    "K1 THE PHRASE (BELOW 00: EMPTY), K2 BY",
+    "16. SEL OR SELECT RIGHT OPENS IT; SEL",
+    "ON AN EMPTY CELL MAKES A NEW ONE. PLAY",
+    "PLAYS FROM THE CURSOR'S ROW. REC",
+    "EMPTIES THE CELL.",
     "",
     "# PHRASE",
     "K1 NOTE K2 VOLUME K3 COMMAND K4 VALUE",
@@ -1475,9 +1478,15 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
     switch (ui->screen) {
     case PK_SCR_SONG: {
         uint8_t *cellp = &s->rows[ui->song_row][ui->song_track];
-        if (k1 || k2)
-            *cellp = turn_id(*cellp, k1 + k2 * 16, ui->last_phrase, PK_PHRASES);
-        ui->last_phrase = *cellp;
+        const int d = k1 + k2 * 16;
+        if (!d)
+            return 0;
+        if (*cellp < PK_PHRASES && *cellp + d < 0)
+            *cellp = PK_EMPTY;                   /* below 00: the cell empty again */
+        else
+            *cellp = turn_id(*cellp, d, ui->last_phrase, PK_PHRASES);
+        if (*cellp < PK_PHRASES)
+            ui->last_phrase = *cellp;
         return 1;
     }
     case PK_SCR_PHRASE: {
@@ -1804,6 +1813,16 @@ static void select_button(PkUi *ui, PkSong *s, PkUiOut *out)
     }
 }
 
+/* What PLAY plays: the tab the screen belongs to (a page: the tab it was opened from; HELP: the screen under it).
+ * SONG plays the song; PHRASE and INSTRUMENT loop the phrase. */
+static int play_target(const PkUi *ui)
+{
+    int from = ui->screen == PK_PG_HELP ? ui->help_from : ui->screen;
+    if (from >= PK_TABS)
+        from = ui->tab;
+    return from == PK_SCR_SONG ? PK_SCR_SONG : PK_SCR_PHRASE;
+}
+
 PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
 {
     PkUiOut out;
@@ -1815,9 +1834,12 @@ PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
     if (in->enc[PK_E_TAB] && ui->screen == PK_PG_FX) {
         ui->page_col = (uint8_t)ui_clamp(ui->page_col + in->enc[PK_E_TAB], 0, PK_TRACKS - 1);   /* FX: the track */
     } else if (in->enc[PK_E_TAB]) {
-        /* SONG -> PHRASE: the phrase under the song's cursor, as SEL would (an empty cell: the phrase shown before) */
+        const int to = ui->screen < PK_TABS ? ((ui->screen + in->enc[PK_E_TAB]) % PK_TABS + PK_TABS) % PK_TABS
+                                            : ui->tab;
+        /* SONG -> PHRASE, however many clicks it took: the phrase under the song's cursor, as SEL would (an empty
+         * cell: the phrase shown before) */
         const uint8_t cell = s->rows[ui->song_row][ui->song_track];
-        if (ui->screen == PK_SCR_SONG && in->enc[PK_E_TAB] == 1 && cell < PK_PHRASES) {
+        if (ui->screen == PK_SCR_SONG && to == PK_SCR_PHRASE && cell < PK_PHRASES) {
             if (cell != ui->phrase)
                 ui->phrase_row = 0;
             ui->phrase = cell;
@@ -1825,7 +1847,7 @@ PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
             ui->track = ui->song_track;
         }
         if (ui->screen < PK_TABS)
-            go_tab(ui, ((ui->screen + in->enc[PK_E_TAB]) % PK_TABS + PK_TABS) % PK_TABS);
+            go_tab(ui, to);
         else
             go_tab(ui, ui->tab);
     }
@@ -1871,8 +1893,7 @@ PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
     if (p & (1u << PK_B_PLAY)) {
         if (seq && pk_seq_playing(seq)) {
             out.play = PK_DO_STOP;
-        } else if (ui->screen == PK_SCR_PHRASE || ui->screen == PK_SCR_INSTRUMENT || ui->screen == PK_PG_EDIT ||
-                   ui->screen == PK_PG_ENV || ui->screen == PK_PG_LFO) {
+        } else if (play_target(ui) != PK_SCR_SONG) {
             out.play = PK_DO_PHRASE;
             out.track = ui->track;
             out.id = ui->phrase;

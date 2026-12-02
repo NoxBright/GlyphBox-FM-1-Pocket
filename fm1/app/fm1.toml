@@ -15,3 +15,5 @@ credits = "GlyphBox's code is MIT. Built on fm1-base (MPL-2.0) and felucca-bsp (
 author = "NoxBright"
 description = "GlyphBox, a controller-first music tracker, in a pocket edition for the M-VAVE FM-1."
 tags = ["sequencer"]
+install = "https://github.com/NoxBright/Tracker/blob/main/fm1/README.md#install"   # how to install it (no installer site yet)
+screenshot = "docs/screen.png" # relative to fm1/ (the folder holding app/): the SONG screen playing, 240 x 240

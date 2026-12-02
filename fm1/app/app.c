@@ -32,6 +32,8 @@ static void take_requests(void)
 {
     PkRequest r;
     while (pk_queue_take(&gb_requests, &r)) {
+        if (pk_queue_stale(&gb_requests, &r))
+            continue;                            /* for the song before a LOAD or NEW SONG */
         switch (r.kind) {
         case PK_REQ_STOP: pk_seq_stop(&engine.seq); break;
         case PK_REQ_SONG: pk_seq_play(&engine.seq, &song, r.id); break;
@@ -96,6 +98,7 @@ static int load_slot(int slot)
     pk_seq_stop(&engine.seq);
     pk_engine_panic(&engine);
     audition.active = 0;
+    pk_queue_new_song(&gb_requests);             /* a play or note still queued was for the old song */
     const int rc = pk_song_read(&song, bytes, n);
     plat_unlock(f);
     if (rc == 0)
@@ -177,13 +180,19 @@ static void input(void)
     in.keys_up = up;                             /* every key let go: the sounding one is found among them */
     held_keys = keys;
     held_buttons = buttons;
+    /* the screens change the song with the interrupt kept out, so it sees each edit whole (a note and its
+     * instrument, a pasted phrase): tens of microseconds, well inside an audio block */
+    uint32_t f = plat_lock();
     const PkUiOut out = pk_ui_input(&ui, &song, &engine.seq, &in);
+    plat_unlock(f);
+    int replaced = 0;                            /* the song replaced this poll: nothing of this poll plays on it */
     if (out.save)
         save_slot(out.save - 1);
     if (out.load) {
         char m[21] = "LOADED SLOT 1";
         m[12] = (char)('1' + out.load - 1);
         if (load_slot(out.load - 1) == 0) {
+            replaced = 1;
             pk_ui_say(&ui, m);
         } else {
             pk_ui_say(&ui, "THAT SLOT IS EMPTY");   /* (or its copies are both damaged: no song to read) */
@@ -194,10 +203,12 @@ static void input(void)
         static PkInstrument keep[PK_INSTRUMENTS];
         for (int i = 0; i < PK_INSTRUMENTS; i++)
             keep[i] = song.instruments[i];
-        const uint32_t f = plat_lock();          /* the interrupt kept out while the song changes */
+        replaced = 1;
+        f = plat_lock();                         /* the interrupt kept out while the song changes */
         pk_seq_stop(&engine.seq);
         pk_engine_panic(&engine);                /* the old song's notes and echoes gone */
         audition.active = 0;
+        pk_queue_new_song(&gb_requests);         /* a play or note still queued was for the old song */
         pk_song_clear(&song);
         for (int i = 0; i < PK_INSTRUMENTS; i++)
             song.instruments[i] = keep[i];
@@ -209,11 +220,11 @@ static void input(void)
         gb_send(PK_REQ_RELEASE, 0, 0, -1, 0);
     if (out.play == PK_DO_STOP)
         gb_send(PK_REQ_STOP, 0, 0, -1, 0);
-    else if (out.play == PK_DO_SONG)
+    else if (out.play == PK_DO_SONG && !replaced)
         gb_send(PK_REQ_SONG, 0, out.id, -1, 0);
-    else if (out.play == PK_DO_PHRASE)
+    else if (out.play == PK_DO_PHRASE && !replaced)
         gb_send(PK_REQ_PHRASE, out.track, out.id, -1, 0);
-    if (out.note >= 0)
+    if (out.note >= 0 && !replaced)
         gb_send(PK_REQ_NOTE, 0, 0, out.note, out.instrument);
     plat_leds(buttons | (pk_seq_playing(&engine.seq) ? 1u << B_PLAY : 0u), keys);
 }
