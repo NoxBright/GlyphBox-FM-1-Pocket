@@ -388,7 +388,7 @@ TEST_CASE("pocket ui: FX sets a track's filter, drive and send (ALGO the track) 
     r.turn(PK_E_K1, 2);
     CHECK(r.song->mix.drive[1] == 4);
     r.turn(PK_E_ROW, 2); // SEND
-    r.turn(PK_E_COL, 1); // track 3
+    r.turn(PK_E_TAB, 1); // SELECT, on FX: track 3
     r.turn(PK_E_K1, 1);
     CHECK(r.song->mix.send[2] == 1);
     CHECK(r.song->mix.send[1] == 0);
@@ -426,6 +426,58 @@ TEST_CASE("pocket ui: FX sets a track's filter, drive and send (ALGO the track) 
     CHECK(r.ui.instrument == 1);
     CHECK(r.key(5, true).instrument == 1); // the keys play the page's instrument
     CHECK(r.press(PK_B_PLAY).play == PK_DO_PHRASE);
+}
+
+TEST_CASE("pocket ui: FX in detail: ALGO right opens the field's effect, K1-K4 a step a click, ALGO left back")
+{
+    Rig r;
+    r.press(PK_B_FX);
+    r.turn(PK_E_TAB, 1); // SELECT: track 2 (not the tabs)
+    CHECK(r.ui.screen == PK_PG_FX);
+    CHECK(r.ui.page_col == 1);
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_COL, 3); // a quick spin right: into the filter, no further
+    CHECK(r.ui.fx_detail == 1);
+    PkMix& m = r.song->mix;
+    r.turn(PK_E_K1, 2);
+    r.turn(PK_E_K2, -3); // no acceleration here: three steps
+    r.turn(PK_E_K3, 5);
+    CHECK(m.filter[1] == PK_FILTER_HIGH);
+    CHECK(m.cutoff[1] == 0xFC);
+    CHECK(m.resonance[1] == 0x25);
+    r.turn(PK_E_ROW, 4); // PRESET does nothing in detail
+    CHECK(r.ui.page_row == 1);
+    r.turn(PK_E_TAB, 1); // SELECT in detail: the same effect, the next track
+    CHECK(r.ui.page_col == 2);
+    CHECK(r.ui.fx_detail == 1);
+    r.turn(PK_E_COL, -1);
+    CHECK(r.ui.fx_detail == 0);
+    r.turn(PK_E_ROW, 2); // DRIVE
+    r.turn(PK_E_COL, 1);
+    CHECK(r.ui.fx_detail == 2);
+    r.turn(PK_E_K1, 1);
+    r.turn(PK_E_K2, -1);
+    r.turn(PK_E_K3, -2);
+    r.turn(PK_E_K4, 3);
+    CHECK(m.drive[2] == 1);
+    CHECK(m.tone[2] == 0xFE);
+    CHECK(m.drive_mix[2] == 0xFD);
+    CHECK(m.drive_out[2] == 0xC3);
+    r.turn(PK_E_COL, -1);
+    r.turn(PK_E_ROW, 2); // SEND: the delay
+    r.turn(PK_E_COL, 1);
+    CHECK(r.ui.fx_detail == 3);
+    r.turn(PK_E_K1, 1);
+    r.turn(PK_E_K2, 1);
+    r.turn(PK_E_K3, 1);
+    r.turn(PK_E_K4, -1);
+    CHECK(m.delay_time == 0xA1);
+    CHECK(m.delay_feedback == 0x81);
+    CHECK(m.delay_tone == 0xC1);
+    CHECK(m.delay_return == 0xBF);
+    r.press(PK_B_FX); // FX again: back to the tab; opened again, the overview
+    r.press(PK_B_FX);
+    CHECK(r.ui.fx_detail == 0);
 }
 
 TEST_CASE("pocket ui: PLAY plays the song row or the phrase on screen, or stops")
@@ -524,6 +576,21 @@ TEST_CASE("pocket ui: every screen matches its golden image")
         r.song->mix.send[0] = 0x80;
         r.turn(PK_E_ROW, 1);
         checkGolden("fx", r.screen());
+        r.turn(PK_E_ROW, 1);        // the cutoff's row: ALGO right, the filter in detail
+        r.turn(PK_E_COL, 1);
+        r.song->mix.resonance[0] = 0xC0;
+        checkGolden("fx_filter", r.screen());
+        r.turn(PK_E_COL, -1);
+        r.turn(PK_E_TAB, 2);        // track 3, its drive
+        r.turn(PK_E_ROW, 2);
+        r.turn(PK_E_COL, 1);
+        r.song->mix.drive_mix[2] = 0xC0;
+        checkGolden("fx_drive", r.screen());
+        r.turn(PK_E_COL, -1);
+        r.turn(PK_E_TAB, -2);       // track 1, the delay
+        r.turn(PK_E_ROW, 5);
+        r.turn(PK_E_COL, 1);
+        checkGolden("fx_delay", r.screen());
     }
     {
         Rig r;

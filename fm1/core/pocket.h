@@ -129,6 +129,8 @@ typedef struct {
     uint8_t delay_feedback;     /* 0-95 %; 80 */
     uint8_t delay_tone;         /* 500 Hz .. 20 kHz; C0 */
     uint8_t delay_return;       /* (v/FF)^2; C0 */
+    uint8_t drive_mix[PK_TRACKS];   /* the drive's wet share, 0-100 %; FF */
+    uint8_t drive_out[PK_TRACKS];   /* the drive's output, -24 .. 0 dB; C0 */
 } PkMix;
 
 typedef struct {
@@ -295,7 +297,8 @@ typedef struct {
     float ic1[2], ic2[2], a1, a2, a3, k;
     uint8_t f_cut, f_res, f_set;
     float drive_gain, drive_coef, drive_lp[2];
-    uint8_t d_amt, d_tone, d_set;
+    uint8_t d_amt, d_tone, d_mix, d_out, d_set;
+    float drive_wet, drive_gain_out;
 } PkTrackVoices;
 
 /* The delay bus: a stereo line of 16-bit frames the caller owns (the FM-1: its RAM pool). */
@@ -335,6 +338,7 @@ void pk_engine_set_delay(PkEngine *e, int16_t *line, uint32_t frames);
 float pk_fx_cutoff_hz(uint8_t v);
 float pk_fx_tone_hz(uint8_t v);
 float pk_fx_delay_ms(uint8_t v);
+float pk_fx_drive_out(uint8_t v);         /* the drive's output byte as a gain */
 /* The strip's gains for volume v and pan p (the desktop's balance: centre leaves both sides at unity). */
 void pk_strip_gains(uint8_t v, uint8_t p, float *left, float *right);
 

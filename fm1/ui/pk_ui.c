@@ -98,11 +98,12 @@ static int text(const Canvas *c, int x, int y, const char *s, int scale, int rol
     return x;
 }
 
-/* A field under the cursor: a solid block across the line, the text in the cursor's colour. */
+/* A field under the cursor: a solid block across the line, the text in the cursor's colour. Its margin is one of
+ * the font's pixels at that scale (2 px at the large size), so it sits on the font's grid. */
 static void cursor_text(const Canvas *c, int x, int y, const char *s, int scale)
 {
-    fill_rect(c, x - 1, y - (scale == 2 ? 0 : 3), text_len(s) * 6 * scale + 2, scale == 2 ? PK_UI_LINE_H : 13,
-              PK_C_CURSOR);
+    fill_rect(c, x - scale, y - (scale == 2 ? 0 : 3), text_len(s) * 6 * scale + 2 * scale,
+              scale == 2 ? PK_UI_LINE_H : 13, PK_C_CURSOR);
     text(c, x, y, s, scale, PK_C_CURSOR_TEXT);
 }
 
@@ -115,12 +116,36 @@ static void play_mark(const Canvas *c, int x, int y, int h, int role)
     }
 }
 
+/* The play mark at the large size: the triangle in 2 px blocks, 8 px high. */
+static void play_mark2(const Canvas *c, int x, int y, int role)
+{
+    static const uint8_t w[4] = {2, 4, 4, 2};
+    for (int j = 0; j < 4; j++)
+        fill_rect(c, x, y + 2 * j, w[j], 2, role);
+}
+
+/* Below the header everything is on the large font's 2 px grid: frames 2 px thick, at even places. */
 static void frame_rect(const Canvas *c, int x, int y, int w, int h, int role)
 {
-    fill_rect(c, x, y, w, 1, role);
-    fill_rect(c, x, y + h - 1, w, 1, role);
-    fill_rect(c, x, y, 1, h, role);
-    fill_rect(c, x + w - 1, y, 1, h, role);
+    fill_rect(c, x, y, w, 2, role);
+    fill_rect(c, x, y + h - 2, w, 2, role);
+    fill_rect(c, x, y, 2, h, role);
+    fill_rect(c, x + w - 2, y, 2, h, role);
+}
+
+/* A curve in 2 px dots, one a column pair: ys[k] the top of dot k (made even), each joined to the one before. */
+static void draw_curve(const Canvas *c, int x, const int *ys, int n, int lo, int hi, int role)
+{
+    int prev = 0;
+    for (int k = 0; k < n; k++) {
+        int y = ys[k] & ~1;
+        y = y < lo ? lo : y > hi - 2 ? hi - 2 : y;
+        if (k == 0)
+            prev = y;
+        const int top = y < prev ? y : prev, bottom = y < prev ? prev : y;
+        fill_rect(c, x + 2 * k, top, 2, bottom - top + 2, role);
+        prev = y;
+    }
 }
 
 static void hex2(char *out, unsigned v)
@@ -306,7 +331,7 @@ static void draw_phrase_line(const Canvas *c, const PkUi *ui, const PkSong *s, c
     t[1] = 0;
     text(c, 0, y, t, 2, playing ? PK_C_PLAY : step % 4 == 0 ? PK_C_TEXT : PK_C_LABEL);
     if (playing)
-        play_mark(c, 14, y + 3, 8, PK_C_PLAY);
+        play_mark2(c, 14, y + 4, PK_C_PLAY);
     for (int col = 0; col < PH_COLS; col++) {
         int role = PK_C_VALUE;
         switch (col) {
@@ -383,14 +408,15 @@ static void draw_envelope(const Canvas *c, const PkInstrument *in, int x, int y,
     frame_rect(c, x, y, w, h, selected ? PK_C_CURSOR : PK_C_GRID);
     if (in->type == PK_NONE)
         return;
-    const int iw = w - 4, ih = h - 6, bx = x + 2, by = y + 3;
-    const int span = iw / 4;                 /* attack, decay and release each up to a quarter; sustain the rest */
-    const int wa = 2 + (int)in->attack * (span - 2) / 255;
-    const int wd = 2 + (int)in->decay * (span - 2) / 255;
-    const int wr = 2 + (int)in->release * (span - 2) / 255;
-    const int ws = iw - wa - wd - wr;
+    /* in 2 px columns (n of them) and 2 px levels, inside the 2 px frame and a 2 px gap */
+    const int bx = x + 4, by = y + 4, n = (w - 8) / 2, ih = (h - 8) & ~1;
+    const int span = n / 4;                  /* attack, decay and release each up to a quarter; sustain the rest */
+    const int wa = 1 + (int)in->attack * (span - 1) / 255;
+    const int wd = 1 + (int)in->decay * (span - 1) / 255;
+    const int wr = 1 + (int)in->release * (span - 1) / 255;
+    const int ws = n - wa - wd - wr;
     const int sus = in->sustain == 0xFF ? ih : (int)in->sustain * ih / 255;
-    for (int i = 0; i < iw; i++) {
+    for (int i = 0; i < n; i++) {
         int level;
         if (i < wa)
             level = in->attack ? ih * (i + 1) / wa : ih;
@@ -400,9 +426,10 @@ static void draw_envelope(const Canvas *c, const PkInstrument *in, int x, int y,
             level = sus;
         else
             level = sus - sus * (i - wa - wd - ws + 1) / wr;
+        level &= ~1;
         if (level > 0) {
-            fill_rect(c, bx + i, by + ih - level, 1, level, PK_C_ACCENT);
-            fill_rect(c, bx + i, by + ih - level, 1, 1, PK_C_VALUE);   /* the edge */
+            fill_rect(c, bx + 2 * i, by + ih - level, 2, level, PK_C_ACCENT);
+            fill_rect(c, bx + 2 * i, by + ih - level, 2, 2, PK_C_VALUE);   /* the edge */
         }
     }
 }
@@ -411,25 +438,22 @@ static void draw_envelope(const Canvas *c, const PkInstrument *in, int x, int y,
 static void draw_waveform(const Canvas *c, const PkUi *ui, const PkInstrument *in, int x, int y, int w, int h)
 {
     frame_rect(c, x, y, w, h, PK_C_GRID);
-    const int mid = y + h / 2;
-    fill_rect(c, x + 1, mid, w - 2, 1, PK_C_GRID);
+    const int mid = (y + h / 2) & ~1;
+    fill_rect(c, x + 2, mid, w - 4, 2, PK_C_GRID);
     if (in->type == PK_NONE || y + h <= c->y0 || y >= c->y0 + c->h)
         return;
-    float cycle[232];
-    const int n = w - 8 > 232 ? 232 : w - 8;
+    float cycle[116];
+    int ys[116];
+    const int n = (w - 8) / 2 > 116 ? 116 : (w - 8) / 2;
     pk_voice_cycle(in, ui->tables, cycle, n);
     /* scaled to its own peak: a narrow pulse, centred on zero, swings past 1 */
     float peak = 1e-6f;
     for (int i = 0; i < n; i++)
         peak = cycle[i] > peak ? cycle[i] : -cycle[i] > peak ? -cycle[i] : peak;
-    const float amp = (float)(h / 2 - 4) / peak;
-    int prev = mid - (int)(cycle[0] * amp);
-    for (int i = 0; i < n; i++) {
-        const int cur = mid - (int)(cycle[i] * amp);
-        const int top = cur < prev ? cur : prev, bot = cur < prev ? prev : cur;
-        fill_rect(c, x + 4 + i, top, 1, bot - top + 1, PK_C_TITLE);
-        prev = cur;
-    }
+    const float amp = (float)(h / 2 - 6) / peak;
+    for (int i = 0; i < n; i++)
+        ys[i] = mid - (int)(cycle[i] * amp);
+    draw_curve(c, x + 4, ys, n, y + 4, y + h - 4, PK_C_TITLE);
 }
 
 static void field(const Canvas *c, int x, int y, const char *label, const char *value, int role, int selected)
@@ -579,7 +603,10 @@ static const char *const HELP[] = {
     "# PAGES",
     "FX ENV LFO EDIT  THEIR PAGES",
     "FX    A TRACK'S FILTER, DRIVE, DELAY",
-    "      SEND (ALGO: THE TRACK); THE DELAY",
+    "      SEND; THE DELAY. SELECT THE TRACK,",
+    "      ALGO RIGHT: THE EFFECT IN DETAIL,",
+    "      K1-K4 A STEP A CLICK; ALGO LEFT",
+    "      BACK",
     "LFO   AN INSTRUMENT'S: PITCH, VOLUME,",
     "      PAN OR DUTY",
     "GLO   PROJECT: NAME, TEMPO, THEME,",
@@ -698,11 +725,11 @@ static void draw_mixer_line(const Canvas *c, const PkUi *ui, const PkSong *s, in
         } else if (i >= 1 && i <= 10) {
             /* the fader: its level filled, the meter beside it */
             frame_rect(c, x + 2, top, 12, height, sel ? PK_C_CURSOR : PK_C_GRID);
-            const int h = (int)vol * (height - 4) / 255;
-            fill_rect(c, x + 4, top + height - 2 - h, 8, h, muted ? PK_C_EMPTY : PK_C_ACCENT);
+            const int h = ((int)vol * (height - 8) / 255) & ~1;
+            fill_rect(c, x + 6, top + height - 4 - h, 4, h, muted ? PK_C_EMPTY : PK_C_ACCENT);
             if (!master) {
-                const int m = (int)ui->meter[k] * (height - 4) / 255;
-                fill_rect(c, x + 16, top + height - 2 - m, 3, m, ui->meter[k] > 230 ? PK_C_WARN : PK_C_PLAY);
+                const int m = ((int)ui->meter[k] * (height - 8) / 255) & ~1;
+                fill_rect(c, x + 16, top + height - 4 - m, 4, m, ui->meter[k] > 230 ? PK_C_WARN : PK_C_PLAY);
             }
         } else if (i == 11) {
             hex2(t, vol);
@@ -804,7 +831,7 @@ static void draw_fx_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i
         return;
     }
     if (i == 15) {
-        text(c, 4, y + 4, "ALGO THE TRACK  K1 THE VALUE", 1, PK_C_LABEL);
+        text(c, 4, y + 4, "SELECT TRACK  K1 VALUE  ALGO > DETAIL", 1, PK_C_LABEL);
         return;
     }
     int row = -1;
@@ -867,6 +894,227 @@ static void draw_fx_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i
         hex2(v, m->delay_return);
         row_field(c, "RETURN", v, PK_C_VALUE, sel);
         break;
+    }
+}
+
+/* ---- FX in detail: a picture of the effect, its four settings on K1-K4 ---- */
+
+enum { FXD_NONE, FXD_FILTER, FXD_DRIVE, FXD_DELAY };
+
+static uint8_t fx_effect_of(int row)
+{
+    return row <= FX_RESO ? FXD_FILTER : row <= FX_TONE ? FXD_DRIVE : FXD_DELAY;
+}
+
+/* a short unit: 989HZ, 9.9K, 20K; 233MS; -5.9DB; 13% */
+static void short_hz(char *out, float hz)
+{
+    out[0] = 0;
+    if (hz < 1000.0f) {
+        decn(out, (unsigned)(hz + 0.5f));
+        cat(out, "HZ");
+    } else if (hz < 9950.0f) {
+        const unsigned c = (unsigned)(hz / 100.0f + 0.5f);
+        decn(out, c / 10u);
+        const char f[4] = {'.', (char)('0' + c % 10u), 'K', 0};
+        cat(out, f);
+    } else {
+        decn(out, (unsigned)(hz / 1000.0f + 0.5f));
+        cat(out, "K");
+    }
+}
+
+static void short_db(char *out, float db)
+{
+    out[0] = 0;
+    if (db <= -60.0f) {
+        cat(out, "OFF");
+        return;
+    }
+    const int tenths = (int)(db < 0.0f ? db * 10.0f - 0.5f : db * 10.0f + 0.5f);
+    const unsigned a = (unsigned)(tenths < 0 ? -tenths : tenths);
+    if (tenths < 0)
+        cat(out, "-");
+    char n[8];
+    decn(n, a / 10u);
+    cat(out, n);
+    if (a < 100u) {
+        const char f[3] = {'.', (char)('0' + a % 10u), 0};
+        cat(out, f);
+    }
+    cat(out, "DB");
+}
+
+static void short_pct(char *out, uint8_t v, float top)
+{
+    decn(out, (unsigned)((float)v * top / 255.0f + 0.5f));
+    cat(out, "%");
+}
+
+/* the line of a setting: K1 CUTOFF  90 989HZ */
+static void knob_line(const Canvas *c, int k, const char *name, uint8_t v, const char *unit, int on)
+{
+    const char kn[3] = {'K', (char)('1' + k), 0};
+    text(c, 0, c->y0, kn, 2, PK_C_LABEL);
+    text(c, 36, c->y0, name, 2, PK_C_TEXT);
+    char t[16];
+    hex2(t, v);
+    cat(t, " ");
+    cat(t, unit);
+    text(c, 132, c->y0, t, 2, on ? PK_C_VALUE : PK_C_EMPTY);
+}
+
+/* the picture's box: lines 2-11, 232 x 140 */
+enum { FXP_X = 4, FXP_W = 232, FXP_N = (FXP_W - 8) / 2 };
+#define FXP_TOP (pk_ui_line_y(2))
+#define FXP_H (10 * PK_UI_LINE_H)
+
+/* The filter's response, 20 Hz .. 20 kHz across, +18 .. -30 dB down (the desktop's state-variable filter: low
+ * 1 / D, high x^2 / D, band k x / D, D = |1 - x^2 + j k x|, x = f / cutoff). */
+static void draw_filter_picture(const Canvas *c, const PkMix *m, int t)
+{
+    const int top = FXP_TOP, h = FXP_H, inner = h - 8;
+    const float db_top = 18.0f, db_span = 48.0f;
+    frame_rect(c, FXP_X, top, FXP_W, h, PK_C_GRID);
+    const int zero = (top + 4 + (int)(db_top / db_span * (float)inner)) & ~1;
+    fill_rect(c, FXP_X + 2, zero, FXP_W - 4, 2, PK_C_GRID);              /* 0 dB */
+    const float fc = pk_fx_cutoff_hz(m->cutoff[t]), k = 2.0f - 1.9f * (float)m->resonance[t] / 255.0f;
+    /* the cutoff's place */
+    const int cx = (FXP_X + 4 + (int)((float)(2 * FXP_N) * pk_log2f(fc / 20.0f) / 9.9657843f)) & ~1;
+    fill_rect(c, cx, top + 2, 2, h - 4, PK_C_GRID);
+    int ys[FXP_N];
+    for (int i = 0; i < FXP_N; i++) {
+        float db = 0.0f;
+        if (m->filter[t] != PK_FILTER_OFF) {
+            const float f = 20.0f * pk_exp2f(9.9657843f * (float)i / (float)(FXP_N - 1));
+            const float x = f / fc, re = 1.0f - x * x, im = k * x;
+            const float d2 = re * re + im * im;
+            const float num2 = m->filter[t] == PK_FILTER_LOW ? 1.0f : m->filter[t] == PK_FILTER_HIGH ? x * x * x * x
+                                                                                                 : im * im;
+            db = 3.0103f * pk_log2f((num2 + 1e-12f) / d2);   /* 10 log10(|H|^2) */
+        }
+        ys[i] = top + 4 + (int)((db_top - db) / db_span * (float)inner);
+    }
+    draw_curve(c, FXP_X + 4, ys, FXP_N, top + 4, top + h - 4, m->filter[t] ? PK_C_TITLE : PK_C_EMPTY);
+}
+
+/* The drive's curve: what comes out for an input from -1 to 1 (the dry and the shaped mixed, then the output), the
+ * straight line of no drive behind it. */
+static void draw_drive_picture(const Canvas *c, const PkMix *m, int t)
+{
+    const int top = FXP_TOP, h = FXP_H, inner = h - 8, mid = (top + h / 2) & ~1;
+    frame_rect(c, FXP_X, top, FXP_W, h, PK_C_GRID);
+    fill_rect(c, FXP_X + 2, mid, FXP_W - 4, 2, PK_C_GRID);
+    fill_rect(c, (FXP_X + FXP_W / 2) & ~1, top + 2, 2, h - 4, PK_C_GRID);
+    const int on = m->drive[t] != 0;
+    const float g = pk_exp2f(36.0f * (float)m->drive[t] / 255.0f * 0.16609640f);
+    const float wet = (float)m->drive_mix[t] / 255.0f, out = pk_fx_drive_out(m->drive_out[t]);
+    int ys[FXP_N], line[FXP_N];
+    for (int i = 0; i < FXP_N; i++) {
+        const float x = -1.0f + 2.0f * (float)i / (float)(FXP_N - 1);
+        const float y = on ? (x * (1.0f - wet) + pk_tanhf(x * g) * wet) * out : x;
+        ys[i] = mid - (int)(y * (float)(inner / 2));
+        line[i] = mid - (int)(x * (float)(inner / 2));
+    }
+    draw_curve(c, FXP_X + 4, line, FXP_N, top + 4, top + h - 4, PK_C_GRID);
+    draw_curve(c, FXP_X + 4, ys, FXP_N, top + 4, top + h - 4, on ? PK_C_TITLE : PK_C_EMPTY);
+}
+
+/* The delay's echoes over two seconds: the sound, then each echo (feedback times the last, the tone's loss
+ * left out) at the return's level, as bars. */
+static void draw_delay_picture(const Canvas *c, const PkMix *m, int t)
+{
+    const int top = FXP_TOP, h = FXP_H, inner = h - 8, base = top + h - 4;
+    frame_rect(c, FXP_X, top, FXP_W, h, PK_C_GRID);
+    const float ms = pk_fx_delay_ms(m->delay_time), fb = 0.95f * (float)m->delay_feedback / 255.0f;
+    const float ret = pk_volume_gain(m->delay_return), send = pk_volume_gain(m->send[t]);
+    const float span = 2000.0f;                       /* ms across */
+    fill_rect(c, FXP_X + 4, base - (inner & ~1), 4, inner & ~1, PK_C_GRID);   /* the sound itself */
+    float level = ret * (send > 0.0f ? send : 1.0f);
+    for (int n = 1; n < 64; n++, level *= fb) {
+        const int x = (FXP_X + 4 + (int)((float)(FXP_W - 12) * (ms * (float)n) / span)) & ~1;
+        if (x > FXP_X + FXP_W - 8 || level < 0.004f)
+            break;
+        const int bh = ((int)(level * (float)inner)) & ~1;
+        if (bh > 0)
+            fill_rect(c, x, base - bh, 4, bh, send > 0.0f ? PK_C_TITLE : PK_C_EMPTY);
+    }
+}
+
+static void draw_fx_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
+{
+    const PkMix *m = &s->mix;
+    const int t = ui->page_col;
+    char u[12], name[24];
+    if (i == 0) {
+        name[0] = 0;
+        cat(name, ui->fx_detail == FXD_FILTER ? "FILTER" : ui->fx_detail == FXD_DRIVE ? "DRIVE" : "DELAY");
+        const int x = text(c, 0, c->y0, name, 2, PK_C_TITLE) + 12;
+        const char tr[3] = {'T', (char)('1' + t), 0};
+        text(c, x, c->y0, tr, 2, PK_C_LABEL);
+        if (ui->fx_detail == FXD_DELAY) {
+            hex2(u, m->send[t]);
+            text(c, x + 36, c->y0 + 4, "SEND", 1, PK_C_LABEL);
+            text(c, x + 66, c->y0, u, 2, m->send[t] ? PK_C_VALUE : PK_C_EMPTY);
+        }
+        return;
+    }
+    if (i >= 1 && i <= 10) {
+        if (ui->fx_detail == FXD_FILTER)
+            draw_filter_picture(c, m, t);
+        else if (ui->fx_detail == FXD_DRIVE)
+            draw_drive_picture(c, m, t);
+        else
+            draw_delay_picture(c, m, t);
+        return;
+    }
+    const int k = i - 12;                              /* lines 13-16: K1-K4 */
+    if (k < 0 || k > 3)
+        return;
+    if (ui->fx_detail == FXD_FILTER) {
+        const int on = m->filter[t] != PK_FILTER_OFF;
+        if (k == 0) {
+            text(c, 0, c->y0, "K1", 2, PK_C_LABEL);
+            text(c, 36, c->y0, "MODE", 2, PK_C_TEXT);
+            text(c, 132, c->y0, FILTER_NAMES[m->filter[t] & 3u], 2, on ? PK_C_NAME : PK_C_EMPTY);
+        } else if (k == 1) {
+            short_hz(u, pk_fx_cutoff_hz(m->cutoff[t]));
+            knob_line(c, 1, "CUTOFF", m->cutoff[t], u, on);
+        } else if (k == 2) {
+            short_pct(u, m->resonance[t], 100.0f);
+            knob_line(c, 2, "RESO", m->resonance[t], u, on);
+        }
+    } else if (ui->fx_detail == FXD_DRIVE) {
+        const int on = m->drive[t] != 0;
+        if (k == 0) {
+            short_db(u, 36.0f * (float)m->drive[t] / 255.0f);
+            knob_line(c, 0, "DRIVE", m->drive[t], m->drive[t] ? u : "OFF", on);
+        } else if (k == 1) {
+            short_hz(u, pk_fx_tone_hz(m->tone[t]));
+            knob_line(c, 1, "TONE", m->tone[t], u, on);
+        } else if (k == 2) {
+            short_pct(u, m->drive_mix[t], 100.0f);
+            knob_line(c, 2, "MIX", m->drive_mix[t], u, on);
+        } else {
+            short_db(u, -24.0f + 24.0f * (float)m->drive_out[t] / 255.0f);
+            knob_line(c, 3, "OUTPUT", m->drive_out[t], u, on);
+        }
+    } else {
+        if (k == 0) {
+            decn(u, (unsigned)(pk_fx_delay_ms(m->delay_time) + 0.5f));
+            cat(u, "MS");
+            knob_line(c, 0, "TIME", m->delay_time, u, 1);
+        } else if (k == 1) {
+            short_pct(u, m->delay_feedback, 95.0f);
+            knob_line(c, 1, "FEEDBK", m->delay_feedback, u, 1);
+        } else if (k == 2) {
+            short_hz(u, pk_fx_tone_hz(m->delay_tone));
+            knob_line(c, 2, "TONE", m->delay_tone, u, 1);
+        } else {
+            const float g = pk_volume_gain(m->delay_return);
+            short_db(u, g > 0.0f ? 6.0206f * pk_log2f(g) : -120.0f);
+            knob_line(c, 3, "RETURN", m->delay_return, u, 1);
+        }
     }
 }
 
@@ -955,18 +1203,16 @@ static void draw_lfo_line(const Canvas *c, const PkUi *ui, const PkSong *s, int 
     if (i >= 7 && i <= 12) {
         const int top = pk_ui_line_y(8), h = 6 * PK_UI_LINE_H, x0 = 4, w = 232, mid = top + h / 2;
         frame_rect(c, x0, top, w, h, PK_C_GRID);
-        fill_rect(c, x0 + 1, mid, w - 2, 1, PK_C_GRID);
+        fill_rect(c, x0 + 2, mid & ~1, w - 4, 2, PK_C_GRID);
         if (in->lfo_target == PK_LFO_OFF)
             return;
-        const float amp = (float)(h / 2 - 4) * (float)in->lfo_depth / 255.0f;
+        const float amp = (float)(h / 2 - 6) * (float)in->lfo_depth / 255.0f;
         const float cycles = in->lfo_shape == 4 ? 6.0f : 2.0f;
-        int prev = mid - (int)(lfo_picture(in->lfo_shape, 0.0f) * amp);
-        for (int k = 0; k < w - 8; k++) {
-            const int cur = mid - (int)(lfo_picture(in->lfo_shape, cycles * (float)k / (float)(w - 8)) * amp);
-            const int lo = cur < prev ? cur : prev, hi = cur < prev ? prev : cur;
-            fill_rect(c, x0 + 4 + k, lo, 1, hi - lo + 1, PK_C_ACCENT2);
-            prev = cur;
-        }
+        int ys[116];
+        const int n = (w - 8) / 2;
+        for (int k = 0; k < n; k++)
+            ys[k] = (mid & ~1) - (int)(lfo_picture(in->lfo_shape, cycles * (float)k / (float)n) * amp);
+        draw_curve(c, x0 + 4, ys, n, top + 4, top + h - 4, PK_C_ACCENT2);
     }
 }
 
@@ -988,7 +1234,12 @@ void pk_ui_draw_line(const PkUi *ui, const PkSong *song, const PkSeq *seq, int l
     case PK_PG_PROJECT: draw_project_line(&c, ui, song, i); break;
     case PK_PG_HELP: draw_text_page_line(&c, HELP, HELP_LINES, ui->help_top, i); break;
     case PK_PG_MIXER: draw_mixer_line(&c, ui, song, i); break;
-    case PK_PG_FX: draw_fx_line(&c, ui, song, i); break;
+    case PK_PG_FX:
+        if (ui->fx_detail)
+            draw_fx_detail_line(&c, ui, song, i);
+        else
+            draw_fx_line(&c, ui, song, i);
+        break;
     default: draw_lfo_line(&c, ui, song, i); break;
     }
 }
@@ -1097,8 +1348,13 @@ static void move_cursor(PkUi *ui, const PkSong *s, int rows, int cols)
         ui->page_col = (uint8_t)ui_clamp(ui->page_col + cols, 0, PK_TRACKS);
         break;
     case PK_PG_FX:
-        ui->page_row = (uint8_t)ui_clamp(ui->page_row + rows, 0, FX_ROWS - 1);
-        ui->page_col = (uint8_t)ui_clamp(ui->page_col + cols, 0, PK_TRACKS - 1);
+        /* PRESET: the field (the overview's); ALGO: into the field's effect and out again */
+        if (!ui->fx_detail)
+            ui->page_row = (uint8_t)ui_clamp(ui->page_row + rows, 0, FX_ROWS - 1);
+        if (cols > 0 && !ui->fx_detail)
+            ui->fx_detail = fx_effect_of(ui->page_row);
+        else if (cols < 0)
+            ui->fx_detail = FXD_NONE;
         break;
     case PK_PG_PROJECT:
         ui->page_row = (uint8_t)ui_clamp(ui->page_row + rows, 0, PJ_ROWS - 1);
@@ -1247,10 +1503,30 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
         return 1;
     }
     case PK_PG_FX: {
-        if (!k1)
-            return 0;
         PkMix *m = &s->mix;
         const int t = ui->page_col;
+        if (ui->fx_detail == FXD_FILTER) {          /* a click a step */
+            m->filter[t] = (uint8_t)ui_clamp(m->filter[t] + k1, PK_FILTER_OFF, PK_FILTER_BAND);
+            m->cutoff[t] = clamp_byte(m->cutoff[t] + k2);
+            m->resonance[t] = clamp_byte(m->resonance[t] + k3);
+            return 1;
+        }
+        if (ui->fx_detail == FXD_DRIVE) {
+            m->drive[t] = clamp_byte(m->drive[t] + k1);
+            m->tone[t] = clamp_byte(m->tone[t] + k2);
+            m->drive_mix[t] = clamp_byte(m->drive_mix[t] + k3);
+            m->drive_out[t] = clamp_byte(m->drive_out[t] + k4);
+            return 1;
+        }
+        if (ui->fx_detail == FXD_DELAY) {
+            m->delay_time = clamp_byte(m->delay_time + k1);
+            m->delay_feedback = clamp_byte(m->delay_feedback + k2);
+            m->delay_tone = clamp_byte(m->delay_tone + k3);
+            m->delay_return = clamp_byte(m->delay_return + k4);
+            return 1;
+        }
+        if (!k1)
+            return 0;
         switch (ui->page_row) {
         case FX_MODE: m->filter[t] = (uint8_t)ui_clamp(m->filter[t] + k1, PK_FILTER_OFF, PK_FILTER_BAND); break;
         case FX_CUTOFF: m->cutoff[t] = clamp_byte(m->cutoff[t] + accel(k1)); break;
@@ -1366,6 +1642,7 @@ static void open_page(PkUi *ui, int page)
         ui->tab = ui->screen;
     ui->screen = (uint8_t)page;
     ui->page_row = ui->page_col = 0;
+    ui->fx_detail = FXD_NONE;
     if (page == PK_PG_FX)
         ui->page_col = ui->tab == PK_SCR_SONG ? ui->song_track : ui->track;
 }
@@ -1459,7 +1736,9 @@ PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
     const uint32_t p = in->pressed;
 
     /* SELECT knob: the tabs (from a page, back to them) */
-    if (in->enc[PK_E_TAB]) {
+    if (in->enc[PK_E_TAB] && ui->screen == PK_PG_FX) {
+        ui->page_col = (uint8_t)ui_clamp(ui->page_col + in->enc[PK_E_TAB], 0, PK_TRACKS - 1);   /* FX: the track */
+    } else if (in->enc[PK_E_TAB]) {
         if (ui->screen < PK_TABS)
             go_tab(ui, ((ui->screen + in->enc[PK_E_TAB]) % PK_TABS + PK_TABS) % PK_TABS);
         else

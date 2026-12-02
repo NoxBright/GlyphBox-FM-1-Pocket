@@ -82,6 +82,8 @@ uint32_t pk_song_write(const PkSong *s, PkPut put, void *ctx)
     pkf_out_bytes(&o, m->send, PK_TRACKS);
     const uint8_t tail[6] = {m->mute, m->master, m->delay_time, m->delay_feedback, m->delay_tone, m->delay_return};
     pkf_out_bytes(&o, tail, 6);
+    pkf_out_bytes(&o, m->drive_mix, PK_TRACKS);
+    pkf_out_bytes(&o, m->drive_out, PK_TRACKS);
     if (o.n)
         put(ctx, o.buf, o.n);
     return o.total;
@@ -96,7 +98,7 @@ static int pkf_layout(const uint8_t *in, uint32_t n, uint32_t *inst_len, uint32_
         return -1;
     *inst_len = in[5];
     *mix_len = in[6];
-    if (*inst_len < 24u || *mix_len < PK_FILE_MIX)        /* shorter than version 1's: not one */
+    if (*inst_len < 24u || *mix_len < PK_FILE_MIX_FIRST)  /* shorter than version 1's first: not one */
         return -1;
     const uint32_t want = 28u + PK_ROWS * PK_TRACKS + PK_PHRASES * PK_STEPS * 6u + PK_INSTRUMENTS * *inst_len + *mix_len;
     return n == want ? 0 : -1;
@@ -194,6 +196,11 @@ int pk_song_read(PkSong *s, const uint8_t *in, uint32_t n)
     m->delay_feedback = p[67];
     m->delay_tone = p[68];
     m->delay_return = p[69];
+    if (ml >= 86u)                                        /* (before them: pk_song_clear's defaults) */
+        for (int t = 0; t < PK_TRACKS; t++) {
+            m->drive_mix[t] = p[70 + t];
+            m->drive_out[t] = p[78 + t];
+        }
     return 0;
 }
 

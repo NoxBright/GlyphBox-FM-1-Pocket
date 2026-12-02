@@ -85,6 +85,8 @@ std::unique_ptr<PkSong> fullSong(std::uint32_t seed)
         m.drive[t] = r.byte();
         m.tone[t] = r.byte();
         m.send[t] = r.byte();
+        m.drive_mix[t] = r.byte();
+        m.drive_out[t] = r.byte();
     }
     m.mute = r.byte();
     m.master = r.byte();
@@ -269,6 +271,23 @@ TEST_CASE("pocket file: a later version's longer instruments and mix are read, t
     auto b = std::make_unique<PkSong>();
     REQUIRE(pk_song_read(b.get(), v.data(), static_cast<std::uint32_t>(v.size())) == 0);
     CHECK(same(*a, *b));
+}
+
+TEST_CASE("pocket file: a song saved before the drive's mix and output (a 70-byte mix) reads with them at defaults")
+{
+    const auto a = fullSong(13);
+    const auto now = bytesOf(*a);
+    std::vector<std::uint8_t> old(now.begin(), now.end() - 16); // the first version's mix: 70 bytes
+    old[6] = PK_FILE_MIX_FIRST;
+    auto b = std::make_unique<PkSong>();
+    REQUIRE(pk_song_read(b.get(), old.data(), static_cast<std::uint32_t>(old.size())) == 0);
+    for (int t = 0; t < PK_TRACKS; ++t) {
+        CHECK(b->mix.drive_mix[t] == 0xFF);
+        CHECK(b->mix.drive_out[t] == 0xC0);
+        b->mix.drive_mix[t] = a->mix.drive_mix[t];
+        b->mix.drive_out[t] = a->mix.drive_out[t];
+    }
+    CHECK(same(*a, *b)); // all else as saved
 }
 
 TEST_CASE("pocket store: slots save and read back; the FM-1 opens the one saved last")

@@ -5,14 +5,15 @@
  * tests a flash in memory that programs as NOR does.
  *
  * The song, version 1 (all multi-byte numbers little-endian):
- *   0   "GBPK", version 1, the bytes of an instrument (25), of the mix (70), 0
+ *   0   "GBPK", version 1, the bytes of an instrument (25), of the mix (86), 0
  *   8   tempo (2), transpose, theme, name (12), seed (4)
  *   28  rows: 64 x 8 phrase ids
  *   540 phrases: 128 x 16 steps of note, instrument, volume, flags, command, value
  *       instruments: 32 x (type, volume, shape, sweep, fine, crush, attack, decay, sustain, release, repeat,
  *       lfo target, shape, rate, depth, sync, name (8), 0)
  *       the mix: volume, pan, filter, cutoff, resonance, drive, tone, send (8 each), mute, master, delay time,
- *       feedback, tone, return
+ *       feedback, tone, return; then the drive's mix and output (8 each: songs saved before them have a 70-byte
+ *       mix, read with those at their defaults)
  * A later version may make an instrument or the mix longer; a reader takes the fields it knows and gives the rest
  * their defaults. */
 #ifndef GLYPHBOX_POCKET_FILE_H
@@ -24,7 +25,8 @@
 extern "C" {
 #endif
 
-enum { PK_FILE_VERSION = 1, PK_FILE_INSTRUMENT = 25, PK_FILE_MIX = 70 };
+/* the mix as written now (86: the drive's mix and output added), and the shortest a reader takes (70: the first) */
+enum { PK_FILE_VERSION = 1, PK_FILE_INSTRUMENT = 25, PK_FILE_MIX = 86, PK_FILE_MIX_FIRST = 70 };
 /* the bytes of a version-1 song */
 #define PK_FILE_BYTES (28u + (uint32_t)PK_ROWS * PK_TRACKS + (uint32_t)PK_PHRASES * PK_STEPS * 6u + \
                        (uint32_t)PK_INSTRUMENTS * PK_FILE_INSTRUMENT + PK_FILE_MIX)

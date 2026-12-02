@@ -17,8 +17,10 @@
  *                  INSTRUMENT  K1 the field under the cursor; on the envelope: K1 attack, K2 decay, K3 sustain,
  *                              K4 release
  *                  pages       K1 the field under the cursor (MIXER: K1 volume, K2 pan, K3 mute, K4 master)
- *   FX page      a track's filter (mode, cutoff, resonance), drive (amount, tone) and delay send, ALGO choosing
- *                the track; below them the delay every send goes to (time, feedback, tone, return)
+ *   FX page      a track's filter (mode, cutoff, resonance), drive (amount, tone) and delay send; below them the
+ *                delay every send goes to (time, feedback, tone, return). Here SELECT chooses the track, PRESET
+ *                the field, K1 changes it; ALGO right opens the field's effect in detail (a picture of it, K1-K4
+ *                its four settings, a click a step), ALGO left goes back
  *   LFO page     an instrument's LFO: target (pitch, volume, pan, a pulse's duty), shape, rate (free, or a note
  *                value with SYNC), depth
  *   SEL          open what is under the cursor: a song cell's phrase (an empty cell gets a new one), a phrase
@@ -89,6 +91,7 @@ typedef struct {
     uint8_t phrase, phrase_row, phrase_col;
     uint8_t instrument, inst_row, inst_col;
     uint8_t page_row, page_col;     /* the cursor on a page */
+    uint8_t fx_detail;              /* FX: 0 the overview, else the effect shown in detail (FILTER, DRIVE, DELAY) */
     uint8_t help_top;
     uint8_t slot;                   /* the song's slot: SAVE writes it */
     uint8_t slot_used;              /* a bit per slot with a song saved (the app fills these) */

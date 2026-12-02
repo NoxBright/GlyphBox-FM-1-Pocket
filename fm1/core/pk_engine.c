@@ -5,8 +5,7 @@
  * column volume x level, volumes (v/FF)^2; the commands' pitch reaches the voice from a note's first sample. Each
  * track then goes through its FX (PkMix: the desktop rack's Filter, then its Drive), its channel strip (volume,
  * balance pan, mute), and sends post-fader to the delay bus (the desktop's send A: BusDelay), whose return joins the
- * master. Parameters are taken as the desktop's at their defaults where the Pocket has no control: the drive's mix
- * is full and its output C0 (-6 dB). */
+ * master. Every parameter is the desktop's, on the same byte curves. */
 #include "pocket.h"
 #include "pk_math.h"
 
@@ -62,28 +61,34 @@ static void filter(PkTrackVoices *tv, const PkMix *m, int t, float *x, uint32_t 
     }
 }
 
-/* The desktop's Drive: tanh at 0..36 dB, a one-pole tone after it, the mix full, the output -6 dB. */
-#define DRIVE_OUTPUT 0.50527686f   /* 10^((-24 + 24 * C0 / FF) / 20) */
+/* The desktop's Drive: tanh at 0..36 dB, a one-pole tone after it, then the dry and wet mixed and the output. */
+float pk_fx_drive_out(uint8_t v) { return pk_exp2f((-24.0f + 24.0f * (float)v / 255.0f) * 0.16609640f); }
 static void drive(PkTrackVoices *tv, const PkMix *m, int t, float *x, uint32_t n, uint32_t rate)
 {
     if (m->drive[t] == 0) {
         tv->d_set = 0;
         return;
     }
-    if (!tv->d_set || tv->d_amt != m->drive[t] || tv->d_tone != m->tone[t]) {
+    if (!tv->d_set || tv->d_amt != m->drive[t] || tv->d_tone != m->tone[t] || tv->d_mix != m->drive_mix[t] ||
+        tv->d_out != m->drive_out[t]) {
         if (!tv->d_set)
             tv->drive_lp[0] = tv->drive_lp[1] = 0.0f;
         tv->d_set = 1;
         tv->d_amt = m->drive[t];
         tv->d_tone = m->tone[t];
+        tv->d_mix = m->drive_mix[t];
+        tv->d_out = m->drive_out[t];
+        tv->drive_wet = (float)tv->d_mix / 255.0f;
+        tv->drive_gain_out = pk_fx_drive_out(tv->d_out);
         tv->drive_gain = pk_exp2f(36.0f * (float)tv->d_amt / 255.0f * 0.16609640f);   /* 10^(dB / 20) */
         tv->drive_coef = one_pole(pk_fx_tone_hz(tv->d_tone), rate);
     }
-    const float g = tv->drive_gain, coef = tv->drive_coef;
+    const float g = tv->drive_gain, coef = tv->drive_coef, wet = tv->drive_wet, out = tv->drive_gain_out;
     for (uint32_t i = 0; i < 2u * n; i++) {
         const int c = (int)(i & 1u);
-        tv->drive_lp[c] += coef * (pk_tanhf(x[i] * g) - tv->drive_lp[c]);
-        x[i] = tv->drive_lp[c] * DRIVE_OUTPUT;
+        const float dry = x[i];
+        tv->drive_lp[c] += coef * (pk_tanhf(dry * g) - tv->drive_lp[c]);
+        x[i] = (dry * (1.0f - wet) + tv->drive_lp[c] * wet) * out;
     }
 }
 

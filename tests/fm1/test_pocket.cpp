@@ -512,19 +512,22 @@ TEST_CASE("pocket: a track's FILTER is the desktop rack's (low, high and band, a
     }
 }
 
-TEST_CASE("pocket: a track's DRIVE is the desktop rack's (its mix full, its output C0)")
+TEST_CASE("pocket: a track's DRIVE is the desktop rack's (amount, tone, mix and output)")
 {
     constexpr int kFrames = 12000;
     const std::vector<float> dry = renderHeld(kFrames, [](PkSong&) {});
     const float strip = pk_volume_gain(0xC0); // the drive is before the strip; the strip is a constant gain here
     for (std::uint8_t amount : {std::uint8_t{0x10}, std::uint8_t{0x80}, std::uint8_t{0xFF}}) {
         for (std::uint8_t tone : {std::uint8_t{0xFF}, std::uint8_t{0x60}}) {
+            const std::uint8_t mix = tone == 0xFF ? 0xFF : 0x90, out = tone == 0xFF ? 0xC0 : 0xE8;
             const std::vector<float> wet = renderHeld(kFrames, [&](PkSong& s) {
                 s.mix.drive[0] = amount;
                 s.mix.tone[0] = tone;
+                s.mix.drive_mix[0] = mix;
+                s.mix.drive_out[0] = out;
             });
             Drive d;
-            const std::uint8_t params[4] = {amount, tone, 0xFF, 0xC0};
+            const std::uint8_t params[4] = {amount, tone, mix, out};
             d.reset(44100, params);
             std::vector<float> want = dry;
             for (float& v : want) {

@@ -30,6 +30,19 @@ static inline float pk_exp2f(float x)
 
 static inline float pk_expf(float x) { return pk_exp2f(x * 1.44269504f); }
 
+/* log2(x), x > 0 (for the screens' scales: abs. error < 1e-4) */
+static inline float pk_log2f(float x)
+{
+    union { float f; uint32_t u; } b;
+    b.f = x;
+    const float e = (float)((int32_t)((b.u >> 23) & 0xFFu) - 127);
+    b.u = (b.u & 0x007FFFFFu) | 0x3F800000u;          /* the mantissa, 1 .. 2 */
+    const float m = b.f, t = (m - 1.0f) / (m + 1.0f), t2 = t * t;
+    /* ln(m) = 2 atanh(t) */
+    const float ln = 2.0f * t * (1.0f + t2 * (1.0f / 3.0f + t2 * (1.0f / 5.0f + t2 * (1.0f / 7.0f + t2 / 9.0f))));
+    return e + ln * 1.44269504f;
+}
+
 /* sin(x), |x| <= pi / 2 (a Taylor series to x^13) */
 static inline float pk_sin_quarter(float x)
 {

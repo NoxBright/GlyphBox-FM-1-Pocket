@@ -116,6 +116,13 @@ written again); STOP still lets the echoes ring. The sounding key's release is f
 poll. PLAY on a song row with no phrase stays stopped. Each has a desktop test; in fm1-emu: two keys let go together
 end the note, PLAY on an empty row leaves the transport off.
 
+**FX in detail, and the pixel grid (2026-12-02, the owner's design).** On FX, SELECT chooses the track, PRESET the
+field, K1 changes it; ALGO right opens the field's effect on a screen of its own (ALGO left back): FILTER (mode,
+cutoff, resonance; its response curve), DRIVE (amount, tone, mix, output; its curve against the straight line), DELAY
+(time, feedback, tone, return; its echoes over two seconds), on K1-K4, a step a click, in real units. The drive's mix
+and output are settings now (the song's mix 86 bytes; songs saved with 70 read them at their defaults). Everything
+below the header is on the large font's 2 px grid: frames, curves, the cursor's margin, the play mark, the meters.
+
 **P4: on the device.** The owner installs it; nothing is flashed to hardware without them.
 
 Later, if the processor allows: CEPH and SHARK, samples, MIDI in, Bluetooth.

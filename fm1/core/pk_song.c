@@ -41,6 +41,8 @@ void pk_song_clear(PkSong *s)
         s->mix.cutoff[t] = 0xFF;
         s->mix.resonance[t] = 0x20;
         s->mix.tone[t] = 0xFF;
+        s->mix.drive_mix[t] = 0xFF;
+        s->mix.drive_out[t] = 0xC0;
     }
     s->mix.master = 0xFF;
     s->mix.delay_time = 0xA0;
