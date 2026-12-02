@@ -101,7 +101,7 @@ A step is 6 ticks; a beat is 4 steps. Each command acts on its own step, as on t
 | `0G xx` | Glide | From the note before to this one, xx/16 semitone a tick, without a new attack | `0G 08`: a slow portamento |
 | `0V xy` | Vibrato | x the speed, y the depth (F: about ±2 semitones) | `0V 43`: gentle |
 | `0T xy` | Tremolo | x the speed, y the depth (the level dips) | `0T 8F`: a fast pulse |
-| `0I xx` | Fade in | Level up by xx a tick, this step. A note starts at full level, so it is heard after a fade out or cut | `0O 40` on one step, `0I 20` on the next: down, then back up |
+| `0I xx` | Fade in | On a step with a new note: the note starts silent and rises by xx a tick to full, past the step if it takes longer. On a step without one: the level up by xx a tick, that step | `0I 10` on a note: full in 16 ticks; `0I 04`: a slow swell |
 | `0O xx` | Fade out | Level down by xx a tick, this step | `0O 20`: silent in 8 ticks |
 | `0C xy` | Cut | Level x/F at tick y (x = 0: release) | `0C 03`: released at tick 3; `0C 82`: half level at tick 2 |
 | `0Q xx` | Delay | The step xx ticks late | `0Q 03`: half a step late (swing) |

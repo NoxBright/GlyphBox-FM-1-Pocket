@@ -210,6 +210,8 @@ typedef struct {
     int16_t sent_pitch;
     uint8_t sent_level;
     PkEvent delayed;
+    int16_t rise;                   /* 0I on a new note: up from silence a tick, past the step, to full */
+    uint8_t rise_fresh;
 } PkTrack;
 
 enum { PK_STOPPED = 0, PK_PLAY_SONG, PK_PLAY_PHRASE };

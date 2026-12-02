@@ -430,6 +430,7 @@ void Sequencer::startNote(const Song& song, Track& t, StepEvent& e) noexcept
     t.baseNote = e.note;
     t.pitch = 0;
     t.level = 0xFF;
+    t.rise = 0;
     t.glide = 0;
     t.arpX = t.arpY = t.arpTick = 0;
     t.vibSpeed = t.vibDepth = t.vibPhase = 0;
@@ -458,7 +459,7 @@ void Sequencer::applyCommand(Track& t, StepEvent& e, std::uint8_t cmd, std::uint
     case kCmdSlideDown: t.slide = -static_cast<int>(v); break;
     case kCmdVibrato: t.vibSpeed = x; t.vibDepth = y; t.vibPhase = 0; break;
     case kCmdFadeIn: t.fade = v; break;
-    case kCmdFadeOut: t.fade = -static_cast<int>(v); break;
+    case kCmdFadeOut: t.fade = -static_cast<int>(v); t.rise = 0; break;
     case kCmdTremolo: t.tremSpeed = x; t.tremDepth = y; t.tremPhase = 0; break;
     case kCmdCut: t.cutLevel = x * 17; t.cutAt = y; break;
     case kCmdRetrigger: t.retrigEvery = y; t.retrigFade = x * 16; break;
@@ -517,6 +518,7 @@ bool Sequencer::tickCommands(Track& t, StepEvent& e) noexcept
         } else {
             t.level = t.cutLevel;
         }
+        t.rise = 0;
     }
     if (t.tickInStep == t.killAt) {
         if (t.noteOn) {
@@ -524,7 +526,7 @@ bool Sequencer::tickCommands(Track& t, StepEvent& e) noexcept
             t.noteOn = false;
             any = true;
         }
-        t.slide = t.fade = t.glide = t.retrigEvery = 0;
+        t.slide = t.fade = t.glide = t.retrigEvery = t.rise = 0;
         t.arpX = t.arpY = 0;
         t.vibDepth = t.tremDepth = 0;
         t.table = -1;
@@ -607,6 +609,14 @@ bool Sequencer::modulate(Track& t, StepEvent& e) noexcept
     if (t.tickInStep > 0) {
         t.pitch = std::clamp(t.pitch + t.slide, -kMaxPitch, kMaxPitch);
         t.level = std::clamp(t.level + t.fade, 0, 0xFF);
+    }
+    if (t.rise > 0) { // 0I on a new note (decision 0076): silent on its first tick, then up to full
+        if (t.riseFresh) {
+            t.riseFresh = false;
+        } else {
+            t.level = std::min(0xFF, t.level + t.rise);
+            t.rise = t.level == 0xFF ? 0 : t.rise;
+        }
     }
     if (t.glide > 0 && !e.legato) {
         t.pitch = t.pitch > 0 ? std::max(0, t.pitch - t.glide) : std::min(0, t.pitch + t.glide);
@@ -766,7 +776,14 @@ void Sequencer::tick(const Song& song, std::uint32_t frame) noexcept
             } else if (e.action == StepEvent::NoteAction::NoteOff) {
                 t.noteOn = false;
             }
-            applyCommand(t, e, e.cmd, e.cmdValue);
+            if (e.cmd == kCmdFadeIn && e.cmdValue > 0 && e.action == StepEvent::NoteAction::NoteOn && !e.legato) {
+                // 0I on a new note (decision 0076): it starts silent and rises xx a tick until full
+                t.level = 0;
+                t.rise = e.cmdValue;
+                t.riseFresh = true;
+            } else {
+                applyCommand(t, e, e.cmd, e.cmdValue);
+            }
         }
         any = tickTable(song, t, e) || any;
         any = tickCommands(t, e) || any;

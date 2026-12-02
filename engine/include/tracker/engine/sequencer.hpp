@@ -192,6 +192,8 @@ private:
         int slide = 0;               // per tick, this step only
         int glide = 0;               // per tick toward 0, until reached
         int fade = 0;                // per tick, this step only
+        int rise = 0;                // 0I on a new note: per tick up from silence, past the step, to full (0076)
+        bool riseFresh = false;      // ... from the tick after the note's first
         int arpX = 0, arpY = 0, arpTick = 0;
         int vibSpeed = 0, vibDepth = 0, vibPhase = 0;
         int tremSpeed = 0, tremDepth = 0, tremPhase = 0;

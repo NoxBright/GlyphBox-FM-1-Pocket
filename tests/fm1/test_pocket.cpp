@@ -1130,3 +1130,49 @@ TEST_CASE("pocket: an instrument's glide makes the same events as 0G on every st
     }
     CHECK(legato >= 3); // every note after the very first glides in
 }
+
+TEST_CASE("pocket: 0I on a new note starts it silent and rises past its step (the desktop's, decision 0076)")
+{
+    // the Pocket and the desktop sequencer, event for event, on a phrase of fades
+    auto pk = std::make_unique<PkSong>();
+    pk_song_clear(pk.get());
+    pk->instruments[0] = pk_instrument(PK_PULSE, "A");
+    const std::uint8_t notes[8] = {48, PK_NOTE_EMPTY, 52, 55, PK_NOTE_EMPTY, 48, PK_NOTE_EMPTY, 60};
+    const std::uint8_t cmds[8] = {PK_CMD_FADE_IN, PK_CMD_NONE, PK_CMD_FADE_IN, PK_CMD_FADE_OUT, PK_CMD_FADE_IN,
+                                  PK_CMD_FADE_IN, PK_CMD_CUT, PK_CMD_FADE_IN};
+    const std::uint8_t vals[8] = {0x10, 0, 0x60, 0x08, 0x20, 0x04, 0x83, 0x30};
+    for (int i = 0; i < 8; ++i) {
+        PkStep& st = pk->phrases[0].steps[i * 2];
+        st.note = notes[i];
+        st.instrument = 0;
+        st.cmd = cmds[i];
+        st.cmd_value = vals[i];
+    }
+    pk->rows[0][0] = 0;
+    const auto song = toDesktop(*pk);
+    PkSeq q;
+    pk_seq_init(&q, 44100);
+    Sequencer d(44100);
+    pk_seq_play(&q, pk.get(), 0);
+    d.play(*song, 0);
+    std::vector<PkEvent> pe(64);
+    std::vector<StepEvent> de(64);
+    std::vector<std::tuple<std::uint64_t, int, int>> a, b; // frame, action, level
+    for (std::uint64_t at = 0; at < 44100u * 4u; at += 300) {
+        const int ca = pk_seq_advance(&q, pk.get(), 300, pe.data(), 64);
+        const int cb = d.advance(*song, 300, de);
+        for (int i = 0; i < ca; ++i) {
+            a.emplace_back(at + pe[static_cast<std::size_t>(i)].frame, pe[static_cast<std::size_t>(i)].action,
+                           pe[static_cast<std::size_t>(i)].level);
+        }
+        for (int i = 0; i < cb; ++i) {
+            b.emplace_back(at + de[static_cast<std::size_t>(i)].frame, pkAction(de[static_cast<std::size_t>(i)].action),
+                           de[static_cast<std::size_t>(i)].level);
+        }
+    }
+    CHECK(a == b);
+    // and the first note did start silent
+    REQUIRE(!a.empty());
+    CHECK(std::get<1>(a[0]) == PK_ACT_ON);
+    CHECK(std::get<2>(a[0]) == 0);
+}

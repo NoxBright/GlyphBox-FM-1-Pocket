@@ -219,6 +219,20 @@ TEST_CASE("0I / 0O fade the level during their step; a new note restores it")
           V{0xFF, 0xDF, 0xBF, 0x9F, 0x7F, 0x5F, 0x5F, 0x6F, 0x7F, 0x8F, 0x9F, 0xAF, 0xFF});
 }
 
+TEST_CASE("0I on a new note starts it silent and rises past its step to full (decision 0076)")
+{
+    auto s = song();
+    set(*s, 0, step(48, kCmdFadeIn, 0x20));
+    CHECK(levelPerTick(run(*s, 13), 13) ==
+          V{0x00, 0x20, 0x40, 0x60, 0x80, 0xA0, 0xC0, 0xE0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF});
+    // a fade out on a later step stops the rise; a new note starts full again
+    set(*s, 0, step(48, kCmdFadeIn, 0x08));
+    set(*s, 1, step(kNoteEmpty, kCmdFadeOut, 0x10));
+    set(*s, 2, step(48));
+    CHECK(levelPerTick(run(*s, 13), 13) ==
+          V{0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x28, 0x18, 0x08, 0x00, 0x00, 0x00, 0xFF});
+}
+
 TEST_CASE("0Q delays the step; past the step's end it never plays")
 {
     auto s = song();

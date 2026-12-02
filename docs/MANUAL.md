@@ -272,7 +272,7 @@ A new note resets the pitch and level left by slides and fades. Level `FF` is fu
 | 0C | CUT | xy | level to x/F at tick y (x = 0: release the note) | step |
 | 0D | SLIDE DOWN | xx | pitch down xx/16 semitone per tick | step |
 | 0G | GLIDE | xx | glide to this step's note without restarting it, xx/16 semitone per tick | until reached |
-| 0I | FADE IN | xx | level up xx per tick | step |
+| 0I | FADE IN | xx | on a new note: it starts silent and rises xx per tick to full (past its step if it takes longer); without one: level up xx per tick | note / step |
 | 0M | MIDI CC | xx | MIDI instruments: set the instrument's CC to xx (00–7F) | once |
 | 0O | FADE OUT | xx | level down xx per tick | step |
 | 0Q | DELAY | xx | play the whole step xx ticks late | step |

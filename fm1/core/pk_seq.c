@@ -219,6 +219,7 @@ static void start_note(PkTrack *t, const PkEvent *e)
     t->base_note = e->note;
     t->pitch = 0;
     t->level = 0xFF;
+    t->rise = 0;
     t->glide = 0;
     t->arp_x = t->arp_y = t->arp_tick = 0;
     t->vib_speed = t->vib_depth = t->vib_phase = 0;
@@ -235,7 +236,7 @@ static void apply_command(PkTrack *t, uint8_t cmd, uint8_t v)
     case PK_CMD_SLIDE_DOWN: t->slide = (int16_t)-v; break;
     case PK_CMD_VIBRATO: t->vib_speed = (uint8_t)x; t->vib_depth = (uint8_t)y; t->vib_phase = 0; break;
     case PK_CMD_FADE_IN: t->fade = v; break;
-    case PK_CMD_FADE_OUT: t->fade = (int16_t)-v; break;
+    case PK_CMD_FADE_OUT: t->fade = (int16_t)-v; t->rise = 0; break;
     case PK_CMD_TREMOLO: t->trem_speed = (uint8_t)x; t->trem_depth = (uint8_t)y; t->trem_phase = 0; break;
     case PK_CMD_CUT: t->cut_level = (int16_t)(x * 17); t->cut_at = (int16_t)y; break;
     case PK_CMD_RETRIGGER: t->retrig_every = (int16_t)y; t->retrig_fade = (int16_t)(x * 16); break;
@@ -271,6 +272,7 @@ static int tick_commands(PkTrack *t, PkEvent *e)
         } else {
             t->level = t->cut_level;
         }
+        t->rise = 0;
     }
     if (t->tick_in_step == t->kill_at) {
         if (t->note_on) {
@@ -278,7 +280,7 @@ static int tick_commands(PkTrack *t, PkEvent *e)
             t->note_on = 0;
             any = 1;
         }
-        t->slide = t->fade = t->glide = t->retrig_every = 0;
+        t->slide = t->fade = t->glide = t->retrig_every = t->rise = 0;
         t->arp_x = t->arp_y = 0;
         t->vib_depth = t->trem_depth = 0;
     }
@@ -292,6 +294,15 @@ static int modulate(PkTrack *t, PkEvent *e)
     if (t->tick_in_step > 0) {
         t->pitch = (int16_t)clampi(t->pitch + t->slide, -MAX_PITCH, MAX_PITCH);
         t->level = (int16_t)clampi(t->level + t->fade, 0, 0xFF);
+    }
+    if (t->rise > 0) {                          /* 0I on a new note: silent on its first tick, then up to full */
+        if (t->rise_fresh) {
+            t->rise_fresh = 0;
+        } else {
+            t->level = (int16_t)(t->level + t->rise > 0xFF ? 0xFF : t->level + t->rise);
+            if (t->level == 0xFF)
+                t->rise = 0;
+        }
     }
     if (t->glide > 0 && !e->legato) {
         t->pitch = (int16_t)(t->pitch > 0 ? (t->pitch - t->glide < 0 ? 0 : t->pitch - t->glide)
@@ -389,7 +400,13 @@ static void tick(PkSeq *q, const PkSong *s, uint32_t frame)
             } else if (e.action == PK_ACT_OFF) {
                 t->note_on = 0;
             }
-            apply_command(t, e.cmd, e.cmd_value);
+            if (e.cmd == PK_CMD_FADE_IN && e.cmd_value > 0 && e.action == PK_ACT_ON && !e.legato) {
+                t->level = 0;                       /* 0I on a new note: it starts silent and rises xx a tick */
+                t->rise = e.cmd_value;
+                t->rise_fresh = 1;
+            } else {
+                apply_command(t, e.cmd, e.cmd_value);
+            }
         }
         any = tick_commands(t, &e) || any;
         any = modulate(t, &e) || any;

@@ -78,3 +78,4 @@ One file per decision. Written once, never edited; a reversal is a new record th
 | [0072](0072-voice-screen.md) | A VOICE screen above each synth: filter, LFO, pitch envelope, pan; four more NOISE types | accepted |
 | [0073](0073-shark.md) | SHARK, the supersaw, spun out of CEPH; CEPH's SUPER loads as a SHARK | accepted |
 | [0074](0074-no-r36s.md) | No R36S build: decision 0071 withdrawn | accepted |
+| [0076](0076-fade-in-from-silence.md) | 0I on a new note fades it in from silence | accepted |
