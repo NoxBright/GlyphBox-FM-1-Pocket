@@ -497,6 +497,34 @@ TEST_CASE("pocket ui: SELECT from SONG to PHRASE opens the phrase under the song
     CHECK(r.song->rows[1][5] == PK_EMPTY); // and makes none
 }
 
+TEST_CASE("pocket ui: ARP opens HELP at the part about the screen it was pressed on")
+{
+    Rig r;
+    auto helpFrom = [&](int screen) {
+        r.press(PK_B_HOME);
+        if (screen < PK_TABS) {
+            r.turn(PK_E_TAB, screen);
+        } else {
+            r.press(screen == PK_PG_FX ? PK_B_FX : screen == PK_PG_LFO ? PK_B_LFO : PK_B_SEQ);
+        }
+        REQUIRE(r.ui.screen == screen);
+        r.press(PK_B_ARP);
+        REQUIRE(r.ui.screen == PK_PG_HELP);
+        const int top = r.ui.help_top;
+        r.press(PK_B_ARP); // again: back
+        CHECK(r.ui.screen == screen);
+        return top;
+    };
+    const int song = helpFrom(PK_SCR_SONG), phrase = helpFrom(PK_SCR_PHRASE), inst = helpFrom(PK_SCR_INSTRUMENT);
+    const int lfo = helpFrom(PK_PG_LFO), fx = helpFrom(PK_PG_FX), mixer = helpFrom(PK_PG_MIXER);
+    CHECK(song > 0); // past the overview
+    CHECK(song < phrase); // each its own part, in the help's order
+    CHECK(phrase < inst);
+    CHECK(inst < lfo);
+    CHECK(lfo < fx);
+    CHECK(fx < mixer);
+}
+
 TEST_CASE("pocket ui: PLAY plays the song row or the phrase on screen, or stops")
 {
     Rig r;
@@ -566,7 +594,11 @@ TEST_CASE("pocket ui: every screen matches its golden image")
     {
         Rig r;
         r.press(PK_B_ARP);
-        checkGolden("help", r.screen());
+        checkGolden("help", r.screen()); // from SONG: its part
+        r.press(PK_B_ARP);
+        r.turn(PK_E_TAB, 1);
+        r.press(PK_B_ARP);
+        checkGolden("help_phrase", r.screen());
     }
     {
         Rig r;

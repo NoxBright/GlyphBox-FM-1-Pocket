@@ -580,54 +580,124 @@ static void draw_text_page_line(const Canvas *c, const char *const *lines, int n
 }
 
 static const char *const HELP[] = {
-    "# GLYPHBOX FM-1: A POCKET TRACKER",
-    "A SONG IS 64 ROWS; EACH ROW PLAYS A",
-    "PHRASE ON EACH OF 8 TRACKS. A PHRASE",
-    "IS 16 STEPS: NOTE, INSTRUMENT, VOLUME",
-    "AND A COMMAND.",
+    "# GLYPHBOX FM-1 POCKET",
+    "A POCKET TRACKER. A SONG IS 64 ROWS;",
+    "EACH ROW PLAYS A PHRASE ON EACH OF 8",
+    "TRACKS. A PHRASE IS 16 STEPS: NOTE,",
+    "INSTRUMENT, VOLUME AND A COMMAND.",
+    "PRESET SCROLLS THIS HELP. ARP AGAIN:",
+    "BACK WHERE YOU WERE.",
     "",
     "# MOVING ABOUT",
-    "SELECT KNOB  SONG / PHRASE / INSTRUMENT",
-    "PRESET KNOB  UP AND DOWN",
-    "ALGO KNOB    LEFT AND RIGHT",
-    "K1-K4        CHANGE VALUES (SEE BELOW)",
-    "SEL          OPEN WHAT IS UNDER THE",
-    "             CURSOR (EMPTY: A NEW ONE)",
-    "HOME         BACK TO THE SONG",
+    "SELECT  SONG / PHRASE / INSTRUMENT",
+    "PRESET  THE CURSOR UP AND DOWN",
+    "ALGO    THE CURSOR LEFT AND RIGHT",
+    "K1-K4   CHANGE VALUES, BY SCREEN",
+    "SEL     OPEN WHAT IS UNDER THE CURSOR",
+    "HOME    THE SONG",
+    "ARP     THIS HELP, AT THE SCREEN'S PART",
+    "",
+    "# SONG",
+    "EACH CELL PLAYS A PHRASE (--: NONE).",
+    "K1 THE PHRASE, K2 BY 16. SEL OR SELECT",
+    "RIGHT OPENS IT; SEL ON AN EMPTY CELL",
+    "MAKES A NEW ONE. PLAY PLAYS FROM THE",
+    "CURSOR'S ROW. REC EMPTIES THE CELL.",
     "",
     "# PHRASE",
-    "K1 NOTE  K2 VOLUME  K3 COMMAND  K4 VALUE",
+    "K1 NOTE K2 VOLUME K3 COMMAND K4 VALUE",
     "ON THE INSTRUMENT COLUMN K1 CHOOSES IT.",
-    "THE KEYS WRITE NOTES AND MOVE DOWN.",
-    "REC CLEARS; ON AN EMPTY NOTE, OFF.",
-    "",
-    "# INSTRUMENT",
-    "K1 CHANGES THE FIELD; ON THE ENVELOPE",
-    "K1-K4 ARE ATTACK, DECAY, SUSTAIN AND",
-    "RELEASE.",
-    "",
-    "# PAGES",
-    "FX ENV LFO EDIT  THEIR PAGES",
-    "FX    A TRACK'S FILTER, DRIVE, DELAY",
-    "      SEND; THE DELAY. SELECT THE TRACK,",
-    "      ALGO RIGHT: THE EFFECT IN DETAIL,",
-    "      K1-K4 A STEP A CLICK; ALGO LEFT",
-    "      BACK",
-    "LFO   AN INSTRUMENT'S: PITCH, VOLUME,",
-    "      PAN OR DUTY",
-    "GLO   PROJECT: NAME, TEMPO, THEME,",
-    "      SAVE AND LOAD",
-    "SEQ   MIXER    ARP  THIS HELP",
-    "SAVE  QUICK SAVE    PLAY  PLAY / STOP",
-    "OCT- OCT+  THE KEYBOARD'S OCTAVE",
+    "THE KEYS WRITE A NOTE, THEN MOVE DOWN;",
+    "OCT- OCT+ MOVE THE KEYBOARD.",
+    "REC CLEARS THE FIELD (AN EMPTY NOTE:",
+    "OFF). SEL OPENS THE STEP'S INSTRUMENT.",
+    "PLAY LOOPS THIS PHRASE. EDIT CHOOSES,",
+    "CLONES, COPIES AND PASTES PHRASES.",
     "",
     "# COMMANDS",
-    "0A ARPEGGIO   0U 0D SLIDE  0G GLIDE",
-    "0V VIBRATO    0I 0O FADE   0T TREMOLO",
-    "0C CUT  0Q DELAY  0R RETRIGGER",
-    "0X KILL       0Y CHANCE",
+    "0A XY ARPEGGIO, +X AND +Y SEMITONES",
+    "0U XX 0D XX  SLIDE UP / DOWN",
+    "0G XX GLIDE TO THE NOTE",
+    "0V XY VIBRATO   0T XY TREMOLO",
+    "0I XX 0O XX  FADE IN / OUT",
+    "0C XY CUT TO X/F AT TICK Y",
+    "0Q XX DELAY THE STEP XX TICKS",
+    "0R XY RETRIGGER EVERY Y TICKS",
+    "0X XX KILL AT TICK XX",
+    "0Y XX PLAY WITH CHANCE XX/FF",
+    "A STEP IS 6 TICKS.",
+    "",
+    "# INSTRUMENT",
+    "PULSE, WAVE OR NOISE. K1 CHANGES THE",
+    "FIELD UNDER THE CURSOR. ON THE",
+    "ENVELOPE K1-K4 ARE ATTACK, DECAY,",
+    "SUSTAIN, RELEASE. THE KEYS PLAY IT.",
+    "PLAY LOOPS THE PHRASE YOU CAME FROM.",
+    "",
+    "# ENV",
+    "THE ENVELOPE, FULL SIZE: K1-K4 ATTACK,",
+    "DECAY, SUSTAIN, RELEASE. REPEAT CYCLES",
+    "ATTACK AND DECAY WHILE A NOTE IS HELD.",
+    "",
+    "# LFO",
+    "AN INSTRUMENT'S LFO. TARGET: PITCH,",
+    "VOLUME, PAN, OR DUTY (PULSE ONLY).",
+    "SHAPE, RATE (HZ, OR WITH SYNC A NOTE",
+    "VALUE AT THE TEMPO), DEPTH. K1 THE",
+    "FIELD; INS CHOOSES THE INSTRUMENT.",
+    "",
+    "# FX",
+    "SELECT THE TRACK, PRESET THE FIELD,",
+    "K1 THE VALUE: THE TRACK'S FILTER,",
+    "DRIVE AND SEND, THEN THE DELAY THAT",
+    "EVERY TRACK SHARES. ALGO RIGHT: THE",
+    "EFFECT IN DETAIL, A PICTURE OF IT,",
+    "K1-K4 A STEP A CLICK. ALGO LEFT: BACK.",
+    "",
+    "# MIXER",
+    "ALGO THE TRACK. K1 VOLUME, K2 PAN,",
+    "K3 MUTE, K4 THE MASTER. THE METERS",
+    "SHOW EACH TRACK AS IT PLAYS.",
+    "",
+    "# EDIT",
+    "THE PHRASE: CHOOSE IT (K1), CLONE IT",
+    "TO A NEW ONE, CLEAR, TRANSPOSE (K1 A",
+    "SEMITONE, K2 AN OCTAVE), COPY, PASTE.",
+    "SEL DOES THE ROW.",
+    "",
+    "# PROJECT",
+    "NAME, TEMPO, TRANSPOSE, THEME. SLOT",
+    "1-4: SEL ON SAVE OR LOAD. THE SAVE",
+    "BUTTON SAVES TO THE SLOT AT ONCE. THE",
+    "FM-1 OPENS THE SONG SAVED LAST. NEW",
+    "SONG KEEPS THE INSTRUMENTS.",
+    "",
+    "# BUTTONS",
+    "FX ENV LFO EDIT  THEIR PAGES; AGAIN:",
+    "                 BACK",
+    "GLO PROJECT   SEQ MIXER   ARP HELP",
+    "SAVE QUICK SAVE   PLAY PLAY / STOP",
+    "HOME SONG   REC CLEAR",
 };
 enum { HELP_LINES = (int)(sizeof HELP / sizeof HELP[0]) };
+
+/* Where HELP opens from a screen: its part's first line (as far down as the help scrolls). */
+static int help_section(int screen)
+{
+    static const char *const heads[] = {"# SONG", "# PHRASE", "# INSTRUMENT", "# FX", "# ENV", "# LFO", "# EDIT",
+                                        "# PROJECT", "", "# MIXER"};   /* (from HELP: none) */
+    const int k = screen - PK_SCR_SONG;
+    if (k < 0 || k >= (int)(sizeof heads / sizeof heads[0]) || !heads[k][0])
+        return 0;
+    for (int i = 0; i < HELP_LINES; i++) {
+        int same = 1;
+        for (int j = 0; same && (heads[k][j] || HELP[i][j]); j++)
+            same = heads[k][j] == HELP[i][j];
+        if (same)
+            return i < HELP_LINES - 16 ? i : HELP_LINES - 16;
+    }
+    return 0;
+}
 
 /* PROJECT's rows */
 enum { PJ_NAME, PJ_TEMPO, PJ_TRANSPOSE, PJ_THEME, PJ_SLOT, PJ_SAVE, PJ_LOAD, PJ_NEW, PJ_ROWS };
@@ -1777,8 +1847,16 @@ PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
         open_page(ui, PK_PG_LFO);
     if (p & (1u << PK_B_EDIT))
         open_page(ui, PK_PG_EDIT);
-    if (p & (1u << PK_B_ARP))
-        open_page(ui, PK_PG_HELP);
+    if (p & (1u << PK_B_ARP)) {
+        /* HELP over any screen, at the part about it; ARP again: that screen, its cursor as it was */
+        if (ui->screen == PK_PG_HELP) {
+            ui->screen = ui->help_from;
+        } else {
+            ui->help_from = ui->screen;
+            ui->help_top = (uint8_t)help_section(ui->screen);
+            ui->screen = PK_PG_HELP;
+        }
+    }
     if (p & (1u << PK_B_SEQ))
         open_page(ui, PK_PG_MIXER);
     if (p & (1u << PK_B_SAVE))

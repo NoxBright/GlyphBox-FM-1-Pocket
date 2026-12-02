@@ -12,6 +12,7 @@ A music tracker for desktop, played with a game controller. Part of the GlyphBox
 | Read this | For |
 |---|---|
 | [docs/MANUAL.md](docs/MANUAL.md) | How to use GlyphBox: controls, screens, commands |
+| [fm1/MANUAL.md](fm1/MANUAL.md) | GlyphBox FM-1 Pocket, the edition for the M-VAVE FM-1: its manual ([fm1/README.md](fm1/README.md): building and installing) |
 | [DESIGN.md](DESIGN.md) | What we're building, and the rules it must follow |
 | [PLAN.md](PLAN.md) | v1 scope, milestones, Definition of Done, how decisions are made |
 | [BACKLOG.md](BACKLOG.md) | Ideas parked for later |

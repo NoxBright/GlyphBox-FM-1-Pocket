@@ -123,6 +123,10 @@ cutoff, resonance; its response curve), DRIVE (amount, tone, mix, output; its cu
 and output are settings now (the song's mix 86 bytes; songs saved with 70 read them at their defaults). Everything
 below the header is on the large font's 2 px grid: frames, curves, the cursor's margin, the play mark, the meters.
 
+**HELP by screen, and the manual (2026-12-02).** HELP is in parts, one a screen (SONG, PHRASE, the commands,
+INSTRUMENT, ENV, LFO, FX, MIXER, EDIT, PROJECT, the buttons); ARP opens it at the part about the screen it was pressed
+on, and ARP again goes back to that screen as it was. The manual for users: [MANUAL.md](MANUAL.md).
+
 **P4: on the device.** The owner installs it; nothing is flashed to hardware without them.
 
 Later, if the processor allows: CEPH and SHARK, samples, MIDI in, Bluetooth.

@@ -27,7 +27,8 @@
  *   SEL          open what is under the cursor: a song cell's phrase (an empty cell gets a new one), a phrase
  *                step's instrument; on PROJECT and EDIT, do the row's action
  *   HOME         SONG                          GLO   PROJECT (name, tempo, theme, save, load)
- *   FX ENV LFO EDIT  their pages               ARP   HELP     SEQ  MIXER   (pressed again: back to the tab)
+ *   FX ENV LFO EDIT  their pages               SEQ  MIXER   (pressed again: back to the tab)
+ *   ARP          HELP, at the part about the screen it is pressed on (again: back to that screen, as it was)
  *   SAVE         quick save to the song's slot PLAY  play this song row / phrase, or stop
  *   REC          clear the field (an empty note: OFF)
  *   OCT- OCT+    the keyboard's octave
@@ -94,6 +95,7 @@ typedef struct {
     uint8_t page_row, page_col;     /* the cursor on a page */
     uint8_t fx_detail;              /* FX: 0 the overview, else the effect shown in detail (FILTER, DRIVE, DELAY) */
     uint8_t help_top;
+    uint8_t help_from;              /* the screen HELP was opened on: ARP again goes back to it, as it was */
     uint8_t slot;                   /* the song's slot: SAVE writes it */
     uint8_t slot_used;              /* a bit per slot with a song saved (the app fills these) */
     char slot_name[PK_SLOTS][PK_SONG_NAME + 1];   /* ... and its name */
