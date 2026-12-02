@@ -799,6 +799,8 @@ static void draw_project_line(const Canvas *c, const PkUi *ui, const PkSong *s, 
             text(c, 4, y + 4, "SEL ON A ROW DOES IT. SAVE: QUICK SAVE.", 1, PK_C_LABEL);
         else if (i == 12)
             text(c, 4, y + 4, "THE FM-1 OPENS THE SONG SAVED LAST.", 1, PK_C_LABEL);
+        else if (i == 14 && ui->about[0])
+            text(c, 4, y + 4, ui->about, 1, PK_C_WARN);
         else if (i == 11)
             text(c, 4, y + 4, "NEW SONG KEEPS THE INSTRUMENTS.", 1, PK_C_LABEL);
         break;

@@ -38,8 +38,21 @@ def require_with_identity(*args, **kwargs):
 
 
 build.firmware_json.require = require_with_identity
-sys.argv = [str(tools / "build.py")] + sys.argv[3:]
+args = sys.argv[3:]
+test = "--test" in args                          # a test firmware: glyphbox-test.fwsc (tools/gen_build.py GB_TEST)
+if test:
+    if any(x.startswith("--release") for x in args):
+        sys.exit("build_identity: --test is a test firmware, not a release")
+    args = [x for x in args if x != "--test"]
+    import os
+    os.environ["GLYPHBOX_TEST"] = "1"
+sys.argv = [str(tools / "build.py")] + args
 code = build.main()
 if build.PRODUCT != identity:
     sys.exit(f"build_identity: the package's identity is {build.PRODUCT!r}, not {identity!r}: build.py changed")
+if test and code == 0:
+    import shutil
+    pkg = build.OUT / (build.STEM + ".fwsc")
+    shutil.move(str(pkg), str(build.OUT / (build.STEM + "-test.fwsc")))
+    print(f"test     {build.OUT / (build.STEM + '-test.fwsc')}  (tells its flash part: not for the hubs)")
 sys.exit(code)

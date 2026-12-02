@@ -81,19 +81,9 @@ static void transposed(PkSong *s, int to, int from, int semitones)
     }
 }
 
-/* The demo: lead, bass, hat and pad at 140 BPM; row 01 plays the lead, bass and pad a fifth up. */
-void pk_song_demo(PkSong *s)
+/* Four instruments to start from: LEAD and BASS (PULSE), HAT (NOISE), PAD (WAVE). */
+static void starter_instruments(PkSong *s)
 {
-    static const uint8_t lead[16] = {72, PK_NOTE_EMPTY, 75, PK_NOTE_EMPTY, 79, PK_NOTE_EMPTY, 77, 75,
-                                     PK_NOTE_EMPTY, 72, PK_NOTE_EMPTY, 70, 72, PK_NOTE_EMPTY, PK_NOTE_OFF, PK_NOTE_EMPTY};
-    static const uint8_t bass[16] = {36, PK_NOTE_EMPTY, PK_NOTE_EMPTY, 36, PK_NOTE_EMPTY, PK_NOTE_EMPTY, 43,
-                                     PK_NOTE_EMPTY, 34, PK_NOTE_EMPTY, PK_NOTE_EMPTY, 34, PK_NOTE_EMPTY, 41,
-                                     PK_NOTE_EMPTY, 43};
-    pk_song_clear(s);
-    s->tempo = 140;
-    const char name[] = "DEMO";
-    for (int i = 0; name[i]; i++)
-        s->name[i] = name[i];
     s->instruments[0] = pk_instrument(PK_PULSE, "LEAD");
     s->instruments[0].shape = 0x40;
     s->instruments[0].decay = 0x50;
@@ -109,6 +99,28 @@ void pk_song_demo(PkSong *s)
     s->instruments[3].attack = 0x40;
     s->instruments[3].release = 0x60;
     s->instruments[3].volume = 0x80;
+}
+
+void pk_song_starter(PkSong *s)
+{
+    pk_song_clear(s);
+    starter_instruments(s);
+}
+
+/* The demo: lead, bass, hat and pad at 140 BPM; row 01 plays the lead, bass and pad a fifth up. */
+void pk_song_demo(PkSong *s)
+{
+    static const uint8_t lead[16] = {72, PK_NOTE_EMPTY, 75, PK_NOTE_EMPTY, 79, PK_NOTE_EMPTY, 77, 75,
+                                     PK_NOTE_EMPTY, 72, PK_NOTE_EMPTY, 70, 72, PK_NOTE_EMPTY, PK_NOTE_OFF, PK_NOTE_EMPTY};
+    static const uint8_t bass[16] = {36, PK_NOTE_EMPTY, PK_NOTE_EMPTY, 36, PK_NOTE_EMPTY, PK_NOTE_EMPTY, 43,
+                                     PK_NOTE_EMPTY, 34, PK_NOTE_EMPTY, PK_NOTE_EMPTY, 34, PK_NOTE_EMPTY, 41,
+                                     PK_NOTE_EMPTY, 43};
+    pk_song_clear(s);
+    s->tempo = 140;
+    const char name[] = "DEMO";
+    for (int i = 0; name[i]; i++)
+        s->name[i] = name[i];
+    starter_instruments(s);
     for (int i = 0; i < 16; i++) {
         s->phrases[0].steps[i].note = lead[i];
         s->phrases[1].steps[i].note = bass[i];

@@ -132,10 +132,27 @@ static void save_slot(int slot)
     refresh_slots();
 }
 
+#if GB_TEST
+/* the flash part's JEDEC ID, read once (the platform's own reader, interrupts off as it calls it), for the identity
+ * reply (OTA_FLASH_ID, app.h) and PROJECT */
+static uint32_t gb_flash;
+uint32_t gb_flash_id(void) { return gb_flash; }
+#endif
+
 void app_init(void)
 {
     pk_waves_build(waves);
-    pk_song_demo(&song);
+#if GB_TEST
+    {
+        const uint32_t f = irq_save();
+        gb_flash = FL_FAR(fl_jedec_ram)();
+        irq_restore(f);
+    }
+#endif
+    if (GB_RELEASE)
+        pk_song_starter(&song);                  /* a release: an empty song, four instruments to start with */
+    else
+        pk_song_demo(&song);                     /* a dev build: the demo */
     pk_engine_init(&engine, 44100u, waves);
     pk_engine_set_delay(&engine, delay_line, PK_DELAY_FRAMES(44100));
     /* the saved song is read in app_boot, not here: app_init runs before fm1-base's power-on checks (REC held: the
@@ -290,7 +307,24 @@ void app_ui_init(void)
     ui.slot = (uint8_t)song_slot;
     refresh_slots();
     if (boot_skipped)
-        pk_ui_say(&ui, "HOME HELD: THE DEMO");
+        pk_ui_say(&ui, GB_RELEASE ? "HOME HELD: NEW SONG" : "HOME HELD: THE DEMO");
+#if GB_TEST
+    {
+        static const char hexd[] = "0123456789ABCDEF";
+        const char *part = gb_flash == 0x856014u ? "P25Q80 (FIRST FM-1)" : gb_flash == 0xB36014u ? "UC25HQ80 (NEWER)"
+                                                                                                    : "UNKNOWN PART";
+        char m[40] = "TEST  FLASH ";
+        int n = 12;
+        for (int k = 5; k >= 0; k--)
+            m[n++] = hexd[(gb_flash >> (4 * k)) & 15u];
+        m[n++] = ' ';
+        for (int k = 0; part[k] && n < 39; k++)
+            m[n++] = part[k];
+        m[n] = 0;
+        for (int k = 0; k <= n; k++)
+            ui.about[k] = m[k];
+    }
+#endif
     for (int i = 0; i < PK_UI_LINES; i++)
         line_hash[i] = 0xFFFFFFFFu;              /* everything is drawn the first time */
     lcd_fill(0, 0, 240, 240, RGB(14, 22, 25));

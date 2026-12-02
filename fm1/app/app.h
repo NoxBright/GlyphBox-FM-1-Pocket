@@ -4,6 +4,22 @@
 #pragma once
 #include <stdint.h>
 #include "plat.h"
+#include "gb_build.h"                    /* GB_TEST: a test firmware (fm1/build.sh --test; tools/gen_build.py) */
+
+/* A release: only tools/build.py --release passes APP_VERSION (fm1-base's "DEV" default comes after this file). */
+#ifdef APP_VERSION
+#define GB_RELEASE 1
+#else
+#define GB_RELEASE 0
+#endif
+
+/* A test firmware tells its flash part (the FM-1's model: Puya P25Q80 on the first units, UC25HQ80 on the newer) in
+ * the identity reply's bytes 24..26, as felucca-bsp's ota.c allows. Only there: The Firmware Hub's installer takes a
+ * reply with it for no FM-1 at all (device/unity.c), so a release leaves it out. */
+#if GB_TEST
+uint32_t gb_flash_id(void);
+#define OTA_FLASH_ID() gb_flash_id()
+#endif
 
 #define APP_NAME "GLYPHBOX"
 #define APP_SPLASH_RGB RGB(80, 200, 255)

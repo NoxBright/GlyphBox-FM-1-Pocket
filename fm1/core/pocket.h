@@ -169,6 +169,8 @@ typedef struct {
 void pk_song_clear(PkSong *s);
 /* The demo song: four tracks (PULSE lead, PULSE bass, NOISE hat, WAVE pad), 140 BPM. */
 void pk_song_demo(PkSong *s);
+/* An empty song with the demo's four instruments and no notes: what a release starts with. */
+void pk_song_starter(PkSong *s);
 /* A chip instrument with the desktop's defaults: volume C0, duty 80 (PULSE), envelope off. */
 PkInstrument pk_instrument(uint8_t type, const char *name);
 
