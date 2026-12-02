@@ -6,10 +6,12 @@
 #include "torrent.inc"                   /* TORRENT[95][7], from assets/fonts/torrent_6x7.h (fm1.toml gen) */
 #include "../core/pocket.h"
 #include "../ui/pk_ui.h"
+#include "../core/pk_file.h"
 #include "../core/pk_song.c"
 #include "../core/pk_seq.c"
 #include "../core/pk_voice.c"
 #include "../core/pk_engine.c"
+#include "../core/pk_file.c"
 #include "../ui/pk_ui.c"
 
 /* ----------------------------------------------------------------- engine --- */
@@ -19,6 +21,7 @@ static PkVoice audition;
 static int16_t waves[PK_WAVES_LEN] PLAT_POOL;   /* the WAVE instrument's tables, built at boot */
 static int16_t delay_line[2 * PK_DELAY_FRAMES(44100)] PLAT_POOL;   /* the delay bus (500 ms, stereo) */
 static float mix[2u * APP_BLOCK];
+static PkUi ui;
 
 /* The mailbox: the main loop fills it, the audio interrupt takes it (a request is whole once `seq` moves). */
 static volatile struct {
@@ -70,16 +73,70 @@ void app_panic(void)
     audition.active = 0;
 }
 
+/* ------------------------------------------------------------------ songs --- */
+/* Four slots in the flash's data area from its start, two 16 KiB copies each (pk_file.h): 0x97000..0xB6FFF, below
+ * fm1-base's store objects (APP_STORE_MAP, 0xDC000). */
+#define SONGS_BASE 0x97000u
+_Static_assert(SONGS_BASE >= PLAT_DATA_LO && SONGS_BASE + PK_STORE_BYTES <= 0xDC000u, "the songs' slots");
+_Static_assert(PK_STORE_SLOTS == PK_SLOTS, "a slot on the screens is a slot in the flash");
+static const PkFlash flash = {plat_data, plat_data_erase, plat_data_write};
+static int song_slot;                            /* the slot the song came from (or SAVE goes to) */
+
+/* the slot's song into `song` (the audio interrupt kept out while it changes): 0, or -1 if none */
+static int load_slot(int slot)
+{
+    uint32_t n = 0;
+    const uint8_t *bytes = pk_store_song(&flash, SONGS_BASE, slot, &n);
+    if (!bytes)
+        return -1;
+    const uint32_t f = plat_lock();
+    pk_seq_stop(&engine.seq);
+    pk_engine_panic(&engine);
+    audition.active = 0;
+    const int rc = pk_song_read(&song, bytes, n);
+    plat_unlock(f);
+    if (rc == 0)
+        song_slot = slot;
+    return rc;
+}
+
+static void refresh_slots(void)
+{
+    ui.slot_used = 0;
+    for (int i = 0; i < PK_SLOTS; i++) {
+        uint32_t n = 0;
+        const uint8_t *bytes = pk_store_song(&flash, SONGS_BASE, i, &n);
+        ui.slot_name[i][0] = 0;
+        if (bytes && pk_song_read_name(bytes, n, ui.slot_name[i]) == 0)
+            ui.slot_used |= (uint8_t)(1u << i);
+    }
+}
+
+static void save_slot(int slot)
+{
+    char m[21] = "SAVED TO SLOT 1";
+    if (pk_store_save(&flash, SONGS_BASE, slot, &song) == 0) {
+        song_slot = slot;
+        m[14] = (char)('1' + slot);
+        pk_ui_say(&ui, m);
+    } else {
+        pk_ui_say(&ui, "SAVE FAILED");
+    }
+    refresh_slots();
+}
+
 void app_init(void)
 {
     pk_waves_build(waves);
     pk_song_demo(&song);
     pk_engine_init(&engine, 44100u, waves);
     pk_engine_set_delay(&engine, delay_line, PK_DELAY_FRAMES(44100));
+    const int last = pk_store_latest(&flash, SONGS_BASE);   /* the song saved last, else the demo */
+    if (last >= 0)
+        load_slot(last);
 }
 
 /* --------------------------------------------------------------------- UI --- */
-static PkUi ui;
 static uint16_t line_px[PK_UI_W * PK_UI_HEADER_H];
 static uint32_t line_hash[PK_UI_LINES];
 static uint32_t held_keys, held_buttons;
@@ -119,8 +176,17 @@ static void input(void)
     held_keys = keys;
     held_buttons = buttons;
     const PkUiOut out = pk_ui_input(&ui, &song, &engine.seq, &in);
-    if (out.save || out.load)
-        pk_ui_say(&ui, "SAVING COMES NEXT");   /* stage 3: the song in the flash's data area */
+    if (out.save)
+        save_slot(out.save - 1);
+    if (out.load) {
+        char m[21] = "LOADED SLOT 1";
+        m[12] = (char)('1' + out.load - 1);
+        if (load_slot(out.load - 1) == 0) {
+            pk_ui_say(&ui, m);
+        } else {
+            pk_ui_say(&ui, "THAT SLOT IS EMPTY");   /* (or its copies are both damaged: no song to read) */
+        }
+    }
     if (out.clear) {
         /* a new song keeps the instruments; nothing plays on */
         static PkInstrument keep[PK_INSTRUMENTS];
@@ -152,6 +218,8 @@ void app_input_only(void) { input(); }
 void app_ui_init(void)
 {
     pk_ui_init(&ui, TORRENT, waves, 1);          /* the panel takes big-endian RGB565 */
+    ui.slot = (uint8_t)song_slot;
+    refresh_slots();
     for (int i = 0; i < PK_UI_LINES; i++)
         line_hash[i] = 0xFFFFFFFFu;              /* everything is drawn the first time */
     lcd_fill(0, 0, 240, 240, RGB(14, 22, 25));

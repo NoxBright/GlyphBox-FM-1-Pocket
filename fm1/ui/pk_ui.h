@@ -90,6 +90,8 @@ typedef struct {
     uint8_t page_row, page_col;     /* the cursor on a page */
     uint8_t help_top;
     uint8_t slot;                   /* the song's slot: SAVE writes it */
+    uint8_t slot_used;              /* a bit per slot with a song saved (the app fills these) */
+    char slot_name[PK_SLOTS][PK_SONG_NAME + 1];   /* ... and its name */
     int8_t octave;                  /* the keyboard's: key 0 is F of this octave */
     uint8_t last_phrase, last_note, last_instrument, last_volume, last_cmd;
     int8_t sounding_key;            /* the key the audition is sounding, or -1 */

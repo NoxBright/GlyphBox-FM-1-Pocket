@@ -293,6 +293,7 @@ add_library(glyphbox_pocket STATIC
     ${PROJECT_SOURCE_DIR}/fm1/core/pk_seq.c
     ${PROJECT_SOURCE_DIR}/fm1/core/pk_voice.c
     ${PROJECT_SOURCE_DIR}/fm1/core/pk_engine.c
+    ${PROJECT_SOURCE_DIR}/fm1/core/pk_file.c
     ${PROJECT_SOURCE_DIR}/fm1/ui/pk_ui.c)
 set_target_properties(glyphbox_pocket PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
 if(MSVC)
@@ -300,7 +301,7 @@ if(MSVC)
 else()
     target_compile_options(glyphbox_pocket PRIVATE -Wall -Wextra -Werror -Wshadow)
 endif()
-add_executable(fm1_pocket_tests unit/main.cpp fm1/test_pocket.cpp fm1/test_pocket_ui.cpp)
+add_executable(fm1_pocket_tests unit/main.cpp fm1/test_pocket.cpp fm1/test_pocket_ui.cpp fm1/test_pocket_file.cpp)
 target_link_libraries(fm1_pocket_tests PRIVATE glyphbox_pocket tracker_engine tracker_doctest tracker_stb_image
     tracker_stb_image_write)
 target_compile_definitions(fm1_pocket_tests PRIVATE

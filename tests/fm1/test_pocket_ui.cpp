@@ -29,6 +29,7 @@
 #endif
 
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -488,7 +489,9 @@ TEST_CASE("pocket ui: every screen matches its golden image")
         r.press(PK_B_GLO);
         checkGolden("project", r.screen());
         r.press(PK_B_SAVE);
-        pk_ui_say(&r.ui, "SAVED TO SLOT 1");
+        pk_ui_say(&r.ui, "SAVED TO SLOT 1"); // the app saves, then shows the slot's song
+        r.ui.slot_used = 1u;
+        std::memcpy(r.ui.slot_name[0], "DEMO", 5);
         checkGolden("project_saved", r.screen());
     }
     {

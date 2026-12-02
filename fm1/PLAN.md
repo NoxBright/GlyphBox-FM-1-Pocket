@@ -91,8 +91,15 @@ volume, pan, and for a pulse its duty; sine, triangle, square, saw, random; 0.05
 with a picture of it. Each checked against the desktop's own code (Filter, Drive, BusDelay, ChipVoice with
 VoiceSettings); 18 golden images. On the FM-1 (fm1-emu, 9 s, the demo playing from 1.5 s): 15.5 % of the CPU in the audio interrupt with no FX (stage 1: 14.4 %; the delay skips itself while silent), 33 % with filter, drive and send on all eight tracks; the RAM pool 321 of 344 KB. Stage 3: SAVE, save and load (P3).
 
-**P3: keeping songs.** SAVE and PROJECT's save and load in the flash (four slots), and import of a desktop project's
-chip parts (its chains flattened into song rows).
+**P3: keeping songs.** Saving *done 2026-12-02* (P2b's stage 3): SAVE a quick save to the song's slot, PROJECT's
+SLOT (each slot's song named beside it), SAVE and LOAD; the FM-1 opens the song saved last. A song is 13 698 bytes in a
+format of its own (`core/pk_file.h`: versioned, little-endian, an instrument's and the mix's lengths in its head, so a
+later version may add fields; values out of range read as empty or defaults). Four slots in the flash's data area,
+0x97000..0xB6FFF, each two 16 KiB copies with a head (CRC-32 of head and data): a save goes to the older copy, its
+head written last after the data is read back, so a save cut short leaves the song before; a damaged copy is passed
+over for the other. Tested on the desktop with a flash that programs as NOR does, a save cut at every point. In
+fm1-emu: saved, the tempo changed, loaded back. Not yet: import of a desktop project's chip parts (its chains
+flattened into song rows).
 
 **P4: on the device.** The owner installs it; nothing is flashed to hardware without them.
 

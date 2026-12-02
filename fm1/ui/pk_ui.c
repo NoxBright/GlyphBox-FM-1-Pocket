@@ -627,11 +627,15 @@ static void draw_project_line(const Canvas *c, const PkUi *ui, const PkSong *s, 
     case PJ_THEME:
         field(c, 0, y, "THEME", pk_theme_name(s->theme), PK_C_NAME, sel);
         break;
-    case PJ_SLOT:
+    case PJ_SLOT: {
         t[0] = (char)('1' + ui->slot);
         t[1] = 0;
         field(c, 0, y, "SLOT", t, PK_C_VALUE, sel);
+        const int used = ui->slot_used >> ui->slot & 1u;
+        text(c, 96, y, used ? (ui->slot_name[ui->slot][0] ? ui->slot_name[ui->slot] : "(NO NAME)") : "EMPTY", 2,
+             used ? PK_C_NAME : PK_C_EMPTY);
         break;
+    }
     case PJ_SAVE:
         field(c, 0, y, "SAVE", "SEL", PK_C_ACCENT2, sel);
         break;
@@ -644,6 +648,8 @@ static void draw_project_line(const Canvas *c, const PkUi *ui, const PkSong *s, 
     default:
         if (i == 10)
             text(c, 4, y + 4, "SEL ON A ROW DOES IT. SAVE: QUICK SAVE.", 1, PK_C_LABEL);
+        else if (i == 12)
+            text(c, 4, y + 4, "THE FM-1 OPENS THE SONG SAVED LAST.", 1, PK_C_LABEL);
         else if (i == 11)
             text(c, 4, y + 4, "NEW SONG KEEPS THE INSTRUMENTS.", 1, PK_C_LABEL);
         break;
