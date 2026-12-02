@@ -34,3 +34,9 @@ jobs:
       - run: sh fm1/setup.sh
       - run: sh fm1/base/tools/setup_toolchain.sh --only jieli,ac79-sdk,uv,python
       - run: sh fm1/build.sh
+      - name: Upload FM-1 firmware
+        uses: actions/upload-artifact@v7
+        with:
+          name: glyphbox-fm1
+          path: fm1/app/build/glyphbox.fwsc
+          if-no-files-found: error
