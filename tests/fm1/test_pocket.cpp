@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <cstdint>
 #include <memory>
 #include <tuple>
@@ -590,4 +591,33 @@ TEST_CASE("pocket: 0I on a new note starts it silent and rises past its step")
     CHECK(std::get<1>(a[0]) == PK_ACT_ON);
     CHECK(std::get<2>(a[0]) == 0);
     CHECK(std::any_of(a.begin(), a.end(), [](const auto& event) { return std::get<2>(event) > 0; }));
+}
+
+TEST_CASE("pocket: a release's starter song is empty, with the demo's four instruments")
+{
+    auto starter = std::make_unique<PkSong>(), demo = std::make_unique<PkSong>();
+    pk_song_starter(starter.get());
+    pk_song_demo(demo.get());
+    for (int r = 0; r < PK_ROWS; ++r) {
+        for (int t = 0; t < PK_TRACKS; ++t) {
+            REQUIRE(starter->rows[r][t] == PK_EMPTY);
+        }
+    }
+    for (const PkPhrase& ph : starter->phrases) {
+        for (const PkStep& st : ph.steps) {
+            REQUIRE(st.note == PK_NOTE_EMPTY);
+            REQUIRE(st.cmd == PK_CMD_NONE);
+        }
+    }
+    for (int i = 0; i < PK_INSTRUMENTS; ++i) { // the same instruments as the demo's
+        CHECK(std::memcmp(&starter->instruments[i], &demo->instruments[i], sizeof(PkInstrument)) == 0);
+    }
+    CHECK(starter->instruments[0].type == PK_PULSE);
+    CHECK(starter->instruments[3].type == PK_WAVE);
+    CHECK(starter->tempo == PK_DEFAULT_TEMPO);
+    CHECK(starter->name[0] == 0);
+    PkSeq q;
+    pk_seq_init(&q, 44100);
+    pk_seq_play(&q, starter.get(), 0); // nothing to play: PLAY stays off
+    CHECK(!pk_seq_playing(&q));
 }
