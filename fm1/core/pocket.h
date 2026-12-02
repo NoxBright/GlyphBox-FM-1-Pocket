@@ -206,7 +206,7 @@ typedef struct {
 } PkSeq;
 
 void pk_seq_init(PkSeq *q, uint32_t rate);
-void pk_seq_play(PkSeq *q, const PkSong *s, int row);                     /* every track from song row `row` */
+void pk_seq_play(PkSeq *q, const PkSong *s, int row);   /* every track from song row `row`; a row with no phrase stays stopped */
 void pk_seq_play_phrase(PkSeq *q, const PkSong *s, int track, int phrase); /* one track loops a phrase */
 void pk_seq_stop(PkSeq *q);                                               /* notes off at the next advance */
 /* Runs `frames` frames and writes their events to out[0..max), in time order; returns how many. */
@@ -306,6 +306,7 @@ typedef struct {
     float time_frames, feedback, coef, ret;
     uint8_t t, f, tn, r, set;
     uint32_t quiet;         /* frames in a row written as silence: the whole line, and nothing sent, skips it */
+    uint32_t filled;        /* frames written since the line was last emptied (at most size): older ones read as 0 */
 } PkDelay;
 enum { PK_DELAY_MAX_MS = 500 };
 #define PK_DELAY_FRAMES(rate) ((uint32_t)(rate) / 2u + 8u)   /* 500 ms and a little */
@@ -326,7 +327,8 @@ typedef struct {
 void pk_engine_init(PkEngine *e, uint32_t rate, const int16_t *tables);
 /* Renders `frames` stereo frames of the song as floats (full scale 1.0), adding nothing: out is overwritten. */
 void pk_engine_render(PkEngine *e, const PkSong *s, float *out, uint32_t frames);
-void pk_engine_panic(PkEngine *e);       /* silence at once */
+void pk_engine_panic(PkEngine *e);       /* silence at once, the delay's echoes too (the line is not cleared: it is
+                                          * marked empty, what it held reading as silence until written again) */
 /* The delay's line: `frames` stereo frames (PK_DELAY_FRAMES(rate)); without one there is no delay. */
 void pk_engine_set_delay(PkEngine *e, int16_t *line, uint32_t frames);
 /* The FX's units, for the screens: a cutoff or tone byte in Hz, a delay time in ms. */

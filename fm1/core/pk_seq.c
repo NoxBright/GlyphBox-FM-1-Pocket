@@ -95,13 +95,15 @@ static int enter_row(const PkSong *s, PkTrack *t, int track, int row)
 void pk_seq_play(PkSeq *q, const PkSong *s, int row)
 {
     row = clampi(row, 0, PK_ROWS - 1);
-    reset_tracks(q, s);
+    reset_tracks(q, s);                          /* (what sounded is released, playing or not) */
+    int any = 0;
     for (int i = 0; i < PK_TRACKS; i++) {
         PkTrack *t = &q->tracks[i];
         t->row = (uint8_t)row;
         t->active = (uint8_t)enter_row(s, t, i, row);
+        any |= t->active;
     }
-    q->mode = PK_PLAY_SONG;
+    q->mode = any ? PK_PLAY_SONG : PK_STOPPED;   /* an empty row: nothing to play, so the transport stays stopped */
 }
 
 void pk_seq_play_phrase(PkSeq *q, const PkSong *s, int track, int phrase)

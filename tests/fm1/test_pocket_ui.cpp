@@ -63,21 +63,21 @@ struct Rig {
     {
         PkInput in{};
         in.pressed = 1u << button;
-        in.key_down = in.key_up = -1;
+        in.key_down = -1;
         return pk_ui_input(&ui, song.get(), &seq, &in);
     }
     PkUiOut turn(int knob, int detents)
     {
         PkInput in{};
         in.enc[knob] = static_cast<std::int8_t>(detents);
-        in.key_down = in.key_up = -1;
+        in.key_down = -1;
         return pk_ui_input(&ui, song.get(), &seq, &in);
     }
     PkUiOut key(int k, bool down)
     {
         PkInput in{};
         in.key_down = static_cast<std::int8_t>(down ? k : -1);
-        in.key_up = static_cast<std::int8_t>(down ? -1 : k);
+        in.keys_up = down ? 0u : 1u << k;
         return pk_ui_input(&ui, song.get(), &seq, &in);
     }
     // The whole screen, as the FM-1 draws it line by line.
@@ -549,4 +549,26 @@ TEST_CASE("pocket ui: every screen matches its golden image")
         r.song->theme = 4; // PAPER
         checkGolden("phrase_paper", r.screen());
     }
+}
+
+TEST_CASE("pocket ui: the sounding key's release is found among every key let go, a new key pressed or not")
+{
+    Rig r;
+    auto poll = [&](int down, std::uint32_t up) {
+        PkInput in{};
+        in.key_down = static_cast<std::int8_t>(down);
+        in.keys_up = up;
+        return pk_ui_input(&r.ui, r.song.get(), &r.seq, &in);
+    };
+    CHECK(poll(10, 0).note >= 0); // key 10 sounds
+    PkUiOut o = poll(-1, 1u << 3 | 1u << 10); // a lower key and the sounding one, let go together
+    CHECK(o.release == 1);
+    CHECK(r.ui.sounding_key == -1);
+    CHECK(poll(10, 0).note >= 0);
+    o = poll(12, 1u << 10); // let go of 10 and press 12 in one poll: 10 released, 12 sounds
+    CHECK(o.release == 1);
+    CHECK(o.note >= 0);
+    CHECK(r.ui.sounding_key == 12);
+    CHECK(poll(-1, 1u << 10).release == 0); // a key that is not sounding: nothing
+    CHECK(poll(-1, 1u << 12).release == 1);
 }

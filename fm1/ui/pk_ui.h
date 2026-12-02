@@ -62,7 +62,8 @@ typedef struct {
     uint32_t pressed;               /* buttons that went down this frame: bit PK_B_* */
     int8_t enc[PK_E_COUNT];         /* detents this frame, + clockwise */
     int8_t key_down;                /* a note key pressed this frame, 0 (F3) .. 26 (G5), or -1 */
-    int8_t key_up;                  /* a note key released this frame, or -1 */
+    uint32_t keys_up;               /* the note keys released this frame: bit k for key k (all of them, so the one
+                                     * sounding is never missed) */
 } PkInput;
 
 /* What the app should do after an input: play, stop, sound a note, save, load. */
@@ -73,7 +74,7 @@ typedef struct {
     uint8_t id;                     /* PK_DO_SONG: the row; PK_DO_PHRASE: the phrase */
     int16_t note;                   /* >= 0: sound this note now ... */
     uint8_t instrument;             /* ... with this instrument */
-    uint8_t release;                /* 1: release the sounding audition */
+    uint8_t release;                /* 1: release the sounding audition (the app sends it before a new note) */
     uint8_t edited;                 /* the song changed */
     uint8_t save;                   /* 1 + the slot to save the song to */
     uint8_t load;                   /* 1 + the slot to load from */

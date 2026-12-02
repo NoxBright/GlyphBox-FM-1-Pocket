@@ -105,6 +105,7 @@ void pk_engine_set_delay(PkEngine *e, int16_t *line, uint32_t frames)
     d->line = line;
     d->size = frames;
     d->quiet = frames;                  /* zeroed below */
+    d->filled = frames;
     for (uint32_t i = 0; i < 2u * frames; i++)
         line[i] = 0;
 }
@@ -144,8 +145,9 @@ static void delay_bus(PkDelay *d, const PkMix *m, const float *bus, int fed, flo
         const uint32_t i1 = i0 ? i0 - 1u : size - 1u;
         float wet[2];
         for (int c = 0; c < 2; c++) {
-            const float a = (float)d->line[2u * i0 + (uint32_t)c] / LINE_SCALE;
-            const float b = (float)d->line[2u * i1 + (uint32_t)c] / LINE_SCALE;
+            /* k frames ago, and k + 1: written since the line was emptied, or silence */
+            const float a = k <= d->filled ? (float)d->line[2u * i0 + (uint32_t)c] / LINE_SCALE : 0.0f;
+            const float b = k < d->filled ? (float)d->line[2u * i1 + (uint32_t)c] / LINE_SCALE : 0.0f;
             wet[c] = a + (b - a) * f;
             d->lowpass[c] += d->coef * (wet[c] - d->lowpass[c]);
         }
@@ -154,6 +156,7 @@ static void delay_bus(PkDelay *d, const PkMix *m, const float *bus, int fed, flo
         d->line[2u * d->pos] = wl;
         d->line[2u * d->pos + 1u] = wr;
         d->quiet = (wl | wr) ? 0u : d->quiet + 1u;
+        d->filled += d->filled < size ? 1u : 0u;
         d->pos = d->pos + 1u == size ? 0u : d->pos + 1u;
         mix[2u * i] += wet[0] * d->ret;
         mix[2u * i + 1u] += wet[1] * d->ret;
@@ -191,7 +194,14 @@ void pk_engine_panic(PkEngine *e)
     for (int t = 0; t < PK_TRACKS; t++) {
         e->tracks[t].voice[0].active = 0;
         e->tracks[t].voice[1].active = 0;
+        e->tracks[t].send = 0.0f;
+        e->tracks[t].f_set = e->tracks[t].d_set = 0;   /* the filter and drive start from rest */
     }
+    /* the delay: emptied in O(1) (a 500 ms line is too much to clear in the audio interrupt) */
+    PkDelay *d = &e->delay;
+    d->filled = 0;
+    d->quiet = d->size;
+    d->lowpass[0] = d->lowpass[1] = 0.0f;
 }
 
 static float level_gain(uint8_t level) { return level == 0xFF ? 1.0f : (float)level / 255.0f; }

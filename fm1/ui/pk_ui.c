@@ -1510,6 +1510,11 @@ PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
         }
     }
 
+    /* the sounding key let go (whatever else this frame did): its note released, before any new one starts */
+    if (ui->sounding_key >= 0 && (in->keys_up >> ui->sounding_key & 1u)) {
+        out.release = 1;
+        ui->sounding_key = -1;
+    }
     if (in->key_down >= 0) {
         const int note = ui_clamp(ui->octave * 12 + 5 + in->key_down, 0, PK_NOTES - 1);
         uint8_t inst = ui->screen == PK_SCR_INSTRUMENT || ui->screen == PK_PG_ENV || ui->screen == PK_PG_LFO
@@ -1527,10 +1532,6 @@ PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
         out.note = (int16_t)note;
         out.instrument = inst;
         ui->sounding_key = in->key_down;
-    }
-    if (in->key_up >= 0 && in->key_up == ui->sounding_key && in->key_down < 0) {
-        out.release = 1;
-        ui->sounding_key = -1;
     }
     return out;
 }

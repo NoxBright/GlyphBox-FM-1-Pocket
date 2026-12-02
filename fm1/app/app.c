@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: MIT */
 /* GlyphBox for the M-VAVE FM-1, on fm1-base: the Pocket engine (fm1/core) and its screens (fm1/ui). The main loop
  * reads the controls into the screens and draws the lines that changed; the audio interrupt runs the engine and
- * takes the screens' requests (play, stop, a note to hear) from a mailbox.
+ * takes the screens' requests (play, stop, a note to hear) from a queue (core/pk_queue.h: STOP and a key's release
+ * never lost).
  * Part of fm1-base's unity build, after the platform (plat.h, gfx.c's RGB, lcd_blit and lcd_sync are in scope). */
 #include "torrent.inc"                   /* TORRENT[95][7], from assets/fonts/torrent_6x7.h (fm1.toml gen) */
 #include "../core/pocket.h"
 #include "../ui/pk_ui.h"
 #include "../core/pk_file.h"
+#include "../core/pk_queue.h"
 #include "../core/pk_song.c"
 #include "../core/pk_seq.c"
 #include "../core/pk_voice.c"
@@ -23,32 +25,33 @@ static int16_t delay_line[2 * PK_DELAY_FRAMES(44100)] PLAT_POOL;   /* the delay 
 static float mix[2u * APP_BLOCK];
 static PkUi ui;
 
-/* The mailbox: the main loop fills it, the audio interrupt takes it (a request is whole once `seq` moves). */
-static volatile struct {
-    uint8_t play, play_track, play_id;           /* PK_DO_* */
-    int16_t note;                                /* a note to hear, or -1 */
-    uint8_t note_instrument;
-    uint8_t release;
-    uint32_t seq;
-} req;
-static uint32_t req_taken;
+static PkQueue gb_requests;                      /* main loop -> audio interrupt */
 
+/* The audio interrupt: every request waiting, in order, at the start of a block. */
 static void take_requests(void)
 {
-    if (req.seq == req_taken)
-        return;
-    req_taken = req.seq;
-    switch (req.play) {
-    case PK_DO_STOP: pk_seq_stop(&engine.seq); break;
-    case PK_DO_SONG: pk_seq_play(&engine.seq, &song, req.play_id); break;
-    case PK_DO_PHRASE: pk_seq_play_phrase(&engine.seq, &song, req.play_track, req.play_id); break;
-    default: break;
+    PkRequest r;
+    while (pk_queue_take(&gb_requests, &r)) {
+        switch (r.kind) {
+        case PK_REQ_STOP: pk_seq_stop(&engine.seq); break;
+        case PK_REQ_SONG: pk_seq_play(&engine.seq, &song, r.id); break;
+        case PK_REQ_PHRASE: pk_seq_play_phrase(&engine.seq, &song, r.track, r.id); break;
+        case PK_REQ_NOTE:
+            if (r.note >= 0 && r.note < PK_NOTES && r.instrument < PK_INSTRUMENTS)
+                pk_voice_start(&audition, &song.instruments[r.instrument], (uint8_t)r.note, pk_volume_gain(0xC0),
+                               44100u, waves, 44100.0f * 60.0f / (float)song.tempo);
+            break;
+        case PK_REQ_RELEASE: pk_voice_release(&audition); break;
+        default: break;
+        }
     }
-    if (req.note >= 0)
-        pk_voice_start(&audition, &song.instruments[req.note_instrument], (uint8_t)req.note, pk_volume_gain(0xC0),
-                       44100u, waves, 44100.0f * 60.0f / (float)song.tempo);
-    else if (req.release)
-        pk_voice_release(&audition);
+}
+
+static void gb_send(uint8_t kind, uint8_t track, uint8_t id, int16_t note, uint8_t instrument)
+{
+    PkRequest r;
+    r.kind = kind, r.track = track, r.id = id, r.note = note, r.instrument = instrument;
+    pk_queue_send(&gb_requests, &r);
 }
 
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
@@ -159,7 +162,8 @@ static void input(void)
 {
     PkInput in;
     pk_zero(&in, sizeof in);
-    in.key_down = in.key_up = -1;
+    in.key_down = -1;
+    pk_queue_flush(&gb_requests);                /* a STOP or release held for room, first */
     const uint32_t keys = plat_keys(), buttons = plat_buttons();
     in.pressed = buttons & ~held_buttons;
     for (int i = 0; i < PK_E_COUNT && i < NE; i++) {
@@ -167,12 +171,10 @@ static void input(void)
         in.enc[i] = (int8_t)(d > 100 ? 100 : d < -100 ? -100 : d);
     }
     const uint32_t down = keys & ~held_keys, up = held_keys & ~keys;
-    for (int k = 0; k < NKEYS; k++) {
+    for (int k = 0; k < NKEYS; k++)
         if (in.key_down < 0 && (down >> k & 1u))
             in.key_down = (int8_t)k;
-        if (in.key_up < 0 && (up >> k & 1u))
-            in.key_up = (int8_t)k;
-    }
+    in.keys_up = up;                             /* every key let go: the sounding one is found among them */
     held_keys = keys;
     held_buttons = buttons;
     const PkUiOut out = pk_ui_input(&ui, &song, &engine.seq, &in);
@@ -192,24 +194,27 @@ static void input(void)
         static PkInstrument keep[PK_INSTRUMENTS];
         for (int i = 0; i < PK_INSTRUMENTS; i++)
             keep[i] = song.instruments[i];
-        req.play = PK_DO_STOP;
-        req.note = -1;
-        req.release = 1;
-        req.seq++;
+        const uint32_t f = plat_lock();          /* the interrupt kept out while the song changes */
+        pk_seq_stop(&engine.seq);
+        pk_engine_panic(&engine);                /* the old song's notes and echoes gone */
+        audition.active = 0;
         pk_song_clear(&song);
         for (int i = 0; i < PK_INSTRUMENTS; i++)
             song.instruments[i] = keep[i];
+        plat_unlock(f);
         pk_ui_say(&ui, "NEW SONG");
     }
-    if (out.play || out.note >= 0 || out.release) {
-        req.play = out.play;
-        req.play_track = out.track;
-        req.play_id = out.id;
-        req.note = out.note;
-        req.note_instrument = out.instrument;
-        req.release = out.release;
-        req.seq++;                               /* whole now: the interrupt may take it */
-    }
+    /* in this order: a key let go, the transport, a note to hear */
+    if (out.release)
+        gb_send(PK_REQ_RELEASE, 0, 0, -1, 0);
+    if (out.play == PK_DO_STOP)
+        gb_send(PK_REQ_STOP, 0, 0, -1, 0);
+    else if (out.play == PK_DO_SONG)
+        gb_send(PK_REQ_SONG, 0, out.id, -1, 0);
+    else if (out.play == PK_DO_PHRASE)
+        gb_send(PK_REQ_PHRASE, out.track, out.id, -1, 0);
+    if (out.note >= 0)
+        gb_send(PK_REQ_NOTE, 0, 0, out.note, out.instrument);
     plat_leds(buttons | (pk_seq_playing(&engine.seq) ? 1u << B_PLAY : 0u), keys);
 }
 

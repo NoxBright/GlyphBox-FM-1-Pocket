@@ -690,3 +690,141 @@ TEST_CASE("pocket: the engine with FX and the delay sounds the same rendered in 
     CHECK(peak > 0.01f);
     CHECK(a == b);
 }
+
+#include "../../fm1/core/pk_queue.h"
+
+TEST_CASE("pocket queue: requests arrive whole and in order; a full queue never loses STOP or a release")
+{
+    PkQueue q{};
+    auto make = [](std::uint8_t kind, int note = -1) {
+        PkRequest r{};
+        r.kind = kind;
+        r.note = static_cast<std::int16_t>(note);
+        return r;
+    };
+    PkRequest got{};
+    CHECK(pk_queue_take(&q, &got) == 0);
+    // a STOP then a PLAY before the interrupt runs: both arrive, in order (no later request overwrites one)
+    PkRequest stop = make(PK_REQ_STOP), song = make(PK_REQ_SONG), note = make(PK_REQ_NOTE, 60);
+    song.id = 5;
+    CHECK(pk_queue_send(&q, &stop) == 0);
+    CHECK(pk_queue_send(&q, &song) == 0);
+    REQUIRE(pk_queue_take(&q, &got));
+    CHECK(got.kind == PK_REQ_STOP);
+    REQUIRE(pk_queue_take(&q, &got));
+    CHECK(got.kind == PK_REQ_SONG);
+    CHECK(got.id == 5);
+    CHECK(pk_queue_take(&q, &got) == 0);
+    // full: notes are dropped and counted, STOP and RELEASE held (each merged) and sent first when there is room
+    for (int i = 0; i < PK_QUEUE_SIZE; ++i) {
+        note.note = static_cast<std::int16_t>(40 + i);
+        REQUIRE(pk_queue_send(&q, &note) == 0);
+    }
+    CHECK(pk_queue_send(&q, &note) == -1);
+    PkRequest rel = make(PK_REQ_RELEASE);
+    CHECK(pk_queue_send(&q, &rel) == 1);
+    CHECK(pk_queue_send(&q, &stop) == 1);
+    CHECK(pk_queue_send(&q, &stop) == 1);
+    CHECK(pk_queue_send(&q, &song) == -1); // would overtake the held ones: dropped
+    CHECK(q.dropped == 2);
+    REQUIRE(pk_queue_take(&q, &got)); // the interrupt makes room for one
+    CHECK(got.note == 40);
+    CHECK(pk_queue_flush(&q) == -1); // STOP goes in, RELEASE still waits
+    for (int i = 1; i < PK_QUEUE_SIZE; ++i) {
+        REQUIRE(pk_queue_take(&q, &got));
+        CHECK(got.note == 40 + i);
+    }
+    REQUIRE(pk_queue_take(&q, &got));
+    CHECK(got.kind == PK_REQ_STOP);
+    CHECK(pk_queue_flush(&q) == 0);
+    REQUIRE(pk_queue_take(&q, &got));
+    CHECK(got.kind == PK_REQ_RELEASE);
+    CHECK(pk_queue_take(&q, &got) == 0); // the second STOP was merged into the first
+    // the indices run past 2^32 without harm
+    q.head = q.tail = 0xFFFFFFF0u;
+    for (int i = 0; i < 40; ++i) {
+        note.note = static_cast<std::int16_t>(i);
+        REQUIRE(pk_queue_send(&q, &note) == 0);
+        REQUIRE(pk_queue_take(&q, &got));
+        CHECK(got.note == i);
+    }
+}
+
+TEST_CASE("pocket: PLAY on an empty song row stays stopped (and releases what sounded)")
+{
+    auto s = std::make_unique<PkSong>();
+    pk_song_demo(s.get());
+    PkSeq q;
+    pk_seq_init(&q, 44100);
+    pk_seq_play(&q, s.get(), 10); // row 0A: empty
+    CHECK(!pk_seq_playing(&q));
+    pk_seq_play(&q, s.get(), 0);
+    CHECK(pk_seq_playing(&q));
+    std::vector<PkEvent> ev(64);
+    pk_seq_advance(&q, s.get(), 256, ev.data(), 64); // notes on
+    pk_seq_play(&q, s.get(), 10);
+    CHECK(!pk_seq_playing(&q));
+    const int n = pk_seq_advance(&q, s.get(), 256, ev.data(), 64);
+    int offs = 0;
+    for (int i = 0; i < n; ++i) {
+        offs += ev[static_cast<std::size_t>(i)].action == PK_ACT_OFF ? 1 : 0;
+    }
+    CHECK(offs >= 3); // lead, bass and pad released
+}
+
+TEST_CASE("pocket: panic (and so New Song and LOAD) silences the delay's echoes at once; STOP keeps them")
+{
+    const auto s = std::make_unique<PkSong>();
+    pk_song_demo(s.get());
+    for (int t = 0; t < 4; ++t) {
+        s->mix.send[t] = 0xFF;
+    }
+    s->mix.delay_feedback = 0xE0;
+    auto run = [&](bool panic, std::vector<float>& after) {
+        auto e = std::make_unique<PkEngine>();
+        std::vector<std::int16_t> line(2 * PK_DELAY_FRAMES(44100));
+        pk_engine_init(e.get(), 44100, waves().data());
+        pk_engine_set_delay(e.get(), line.data(), PK_DELAY_FRAMES(44100));
+        pk_seq_play(&e->seq, s.get(), 0);
+        std::vector<float> out(2 * 44100);
+        pk_engine_render(e.get(), s.get(), out.data(), 44100);
+        pk_seq_stop(&e->seq);
+        if (panic) {
+            pk_engine_panic(e.get());
+        }
+        after.assign(2 * 22050, 0.0f);
+        pk_engine_render(e.get(), s.get(), after.data(), 22050);
+        // and played again, it sounds as a fresh engine does: nothing of the old line comes back
+        std::vector<float> again(2 * 44100);
+        pk_seq_play(&e->seq, s.get(), 1);
+        if (panic) {
+            pk_engine_render(e.get(), s.get(), again.data(), 44100);
+            auto f = std::make_unique<PkEngine>();
+            std::vector<std::int16_t> line2(2 * PK_DELAY_FRAMES(44100));
+            pk_engine_init(f.get(), 44100, waves().data());
+            pk_engine_set_delay(f.get(), line2.data(), PK_DELAY_FRAMES(44100));
+            std::vector<float> idle(2 * 22050); // stopped as long as the other was (its sends' glides done the same)
+            pk_engine_render(f.get(), s.get(), idle.data(), 22050);
+            pk_seq_play(&f->seq, s.get(), 1);
+            std::vector<float> fresh(2 * 44100);
+            pk_engine_render(f.get(), s.get(), fresh.data(), 44100);
+            double err = 0.0, ref = 0.0;
+            for (std::size_t i = 0; i < fresh.size(); ++i) {
+                err += static_cast<double>(again[i] - fresh[i]) * (again[i] - fresh[i]);
+                ref += static_cast<double>(fresh[i]) * fresh[i];
+            }
+            INFO("difference from a fresh engine ", err / ref);
+            CHECK(err <= 1e-9 * ref);
+        }
+    };
+    std::vector<float> stopped, panicked;
+    run(false, stopped);
+    run(true, panicked);
+    float tail = 0.0f, after = 0.0f;
+    for (std::size_t i = 2 * 4410; i < stopped.size(); ++i) { // from 100 ms on: past the notes' release
+        tail = std::max(tail, std::fabs(stopped[i]));
+        after = std::max(after, std::fabs(panicked[i]));
+    }
+    CHECK(tail > 0.01f); // STOP: the echoes ring on
+    CHECK(after == 0.0f);
+}

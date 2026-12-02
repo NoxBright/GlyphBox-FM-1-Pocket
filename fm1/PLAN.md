@@ -108,6 +108,14 @@ over for the other. Tested on the desktop with a flash that programs as NOR does
 fm1-emu: saved, the tempo changed, loaded back. Not yet: import of a desktop project's chip parts (its chains
 flattened into song rows).
 
+**Fixes from a code review (2026-12-02).** The screens reach the engine through a queue (`core/pk_queue.h`: one
+writer, one reader, whole requests published by an index; a full queue holds STOP and a key's release, merged, and
+sends them before anything newer, dropping and counting the rest) instead of one mailbox a second request could
+overwrite. Panic, New Song and LOAD empty the delay in constant time (what the line held reads as silence until
+written again); STOP still lets the echoes ring. The sounding key's release is found among every key let go in a
+poll. PLAY on a song row with no phrase stays stopped. Each has a desktop test; in fm1-emu: two keys let go together
+end the note, PLAY on an empty row leaves the transport off.
+
 **P4: on the device.** The owner installs it; nothing is flashed to hardware without them.
 
 Later, if the processor allows: CEPH and SHARK, samples, MIDI in, Bluetooth.
