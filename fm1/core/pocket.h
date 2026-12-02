@@ -66,8 +66,18 @@ extern const uint8_t PK_COMMAND_ORDER[PK_COMMANDS];
 const char *pk_command_code(uint8_t cmd);   /* "0A" ..; "--" for none, "??" for an unknown id */
 const char *pk_command_name(uint8_t cmd);   /* "ARPEGGIO" .. */
 
-/* Instrument types: the desktop's chip instruments. */
+/* Instrument types (engines): the desktop's chip instruments. */
 enum { PK_NONE = 0, PK_PULSE, PK_WAVE, PK_NOISE };
+/* An engine's own settings: a block of this many bytes in each instrument. */
+enum { PK_ENGINE_BYTES = 12 };
+/* The modulation matrix: its sources (columns) and destinations (rows). At an amount of +7F a source at its top
+ * moves PITCH 12 semitones (amount x |amount|: fine at small ones), CUTOFF 6 octaves, RESO all of it, VOLUME all of
+ * it (full at the source's top; a negative amount: at its bottom), PAN all the way; ENG 1 and ENG 2 are the engine's
+ * own (pk_engine_dest_name). LFOs, KEY and RAND go -1..1, ENV 2 0..1. */
+enum { PK_SRC_LFO1, PK_SRC_LFO2, PK_SRC_ENV2, PK_SRC_KEY, PK_SRC_RAND, PK_MX_SOURCES };
+enum { PK_DST_PITCH, PK_DST_CUTOFF, PK_DST_RESO, PK_DST_VOLUME, PK_DST_PAN, PK_DST_ENG1, PK_DST_ENG2, PK_MX_DESTS };
+/* The name of an engine's own destination (`which` 0: ENG 1, 1: ENG 2), or 0 when the engine has none there. */
+const char *pk_engine_dest_name(uint8_t type, int which);
 /* PkInstrument.shape for WAVE: SINE, TRIANGLE, SAW, SQUARE, PULSE 25, PULSE 12, ORGAN, HOLLOW */
 enum { PK_WAVE_SHAPES = 8 };
 /* PkInstrument.shape for NOISE */
@@ -100,35 +110,28 @@ typedef struct {
     uint8_t sustain;        /* FF = full */
     uint8_t release;        /* 00 = the 5 ms de-click */
     uint8_t repeat;         /* 01: attack and decay cycle while held */
-    /* the LFO: the desktop's VoiceShaper LFO (decision 0072), its target ids; DUTY is the Pocket's own */
-    uint8_t lfo_target;     /* PK_LFO_* */
+    /* LFO 1 (the LFO page): where it goes and how much is its column of the matrix */
     uint8_t lfo_shape;      /* SINE, TRIANGLE, SQUARE, SAW, RANDOM */
     uint8_t lfo_rate;       /* free: 0.05-30 Hz; synced: one of 12 note values */
-    uint8_t lfo_depth;
     uint8_t lfo_sync;       /* 0 free, 1 a note value at the tempo */
     char name[PK_NAME];
-    /* the EDIT page: the desktop's voice filter, pitch envelope and pan (VoiceSettings), and the Pocket's own
-     * modulator (a second envelope or a second LFO, routed twice) and default glide */
+    /* INS's EDIT page, what every engine shares: the voice filter, the pitch envelope, glide and pan */
     uint8_t flt_mode;       /* PK_FILTER_OFF, LOW, HIGH, BAND */
     uint8_t flt_cutoff;     /* 20 Hz .. 20 kHz; FF */
     uint8_t flt_reso;       /* 0-100 %; 00 */
     uint8_t flt_key;        /* key tracking: FF moves the cutoff an octave an octave (from C-5) */
-    uint8_t mod_type;       /* PK_MOD_ENV or PK_MOD_LFO: which of the two below runs (both kept) */
-    uint8_t env2_a, env2_d, env2_s, env2_r;            /* as the main envelope's */
-    uint8_t lfo2_shape, lfo2_rate, lfo2_depth, lfo2_sync;   /* as LFO 1's */
-    uint8_t route_dest[2];  /* PK_DEST_* */
-    int8_t route_amt[2];    /* -127..127 */
     int8_t pitch_amt;       /* semitones at the note's start, -48..48 (the desktop's pitchAmount) */
     uint8_t pitch_time;     /* how fast it falls back: 5 ms .. 2 s */
     uint8_t glide;          /* a new note on a sounding one glides to it, xx/16 semitone a tick (0G's); 00 off */
     int8_t pan;             /* -127 left .. 127 right */
+    /* DTL: the engine's own settings (their meaning the engine's; a new engine starts from its defaults), and the
+     * two modulators the matrix adds to LFO 1 */
+    uint8_t engine[PK_ENGINE_BYTES];
+    uint8_t env2_a, env2_d, env2_s, env2_r;            /* ENV 2, as the main envelope's */
+    uint8_t lfo2_shape, lfo2_rate, lfo2_sync;          /* LFO 2, as LFO 1's */
+    /* DTL's EDIT page, the matrix: how much each source moves each destination, -127..127 (0: not at all) */
+    int8_t matrix[PK_MX_SOURCES][PK_MX_DESTS];
 } PkInstrument;
-enum { PK_LFO_OFF = 0, PK_LFO_PITCH = 1, PK_LFO_VOLUME = 2, PK_LFO_CUTOFF = 3, PK_LFO_PAN = 4, PK_LFO_DUTY = 5 };
-enum { PK_MOD_ENV = 0, PK_MOD_LFO = 1 };
-/* where a route of the modulator goes; its amount at full scale: PITCH 12 semitones, CUTOFF 6 octaves, VOLUME all
- * of it, PAN all the way, TIMBRE half a pulse's duty, LFO RATE two octaves of LFO 1's rate */
-enum { PK_DEST_OFF, PK_DEST_PITCH, PK_DEST_CUTOFF, PK_DEST_VOLUME, PK_DEST_PAN, PK_DEST_TIMBRE, PK_DEST_LFO_RATE,
-       PK_DESTS };
 enum { PK_LFO_SHAPES = 5 };
 
 /* The mixer: each track's channel strip as the desktop's (volume (v/FF)^2, pan as a balance, 80 the centre), its
@@ -269,23 +272,22 @@ typedef struct {
     uint32_t tick16;
     PkEnvelope env;
     float gain, gain_target, gain_step, fade, fade_step;
-    /* the LFO */
-    uint8_t lfo_target, lfo_shape;
-    uint32_t lfo_ph, lfo_dph;
-    float lfo_depth, lfo_now, lfo_held, lfo_pitch, duty_base;
-    uint32_t lfo_rng;
-    uint32_t lfo_dph_base;          /* LFO 1's step before the LFO RATE route */
+    float lfo_pitch, duty_base;     /* the pitch offset applied now (the shaper's and the matrix's); the duty set */
     /* the filter (one channel: the voice is mono until its pan), the pitch envelope, the pan */
     uint8_t flt_mode;
     float flt_oct, flt_k, flt_a1, flt_a2, flt_a3, flt_ic1, flt_ic2;
-    float penv, penv_mul, pan_base;
-    /* the modulator and its routes, worked out every 16 frames */
-    uint8_t mod_on, mod_type, mod_dest[2], lfo2_shape;
-    float mod_amt[2];
+    float penv, penv_mul, pan_base, flt_reso;
+    /* the matrix: its sources, and its sums worked out every 16 frames (VOLUME and PAN ramp between them) */
+    uint8_t mx_on, mx_used;         /* any amount; a bit per source with one */
+    uint8_t lfo_shape, lfo2_shape;
+    uint32_t lfo_ph, lfo_dph, lfo_rng, lfo2_ph, lfo2_dph, lfo2_rng;
+    float lfo_held, lfo2_held;
     PkEnvelope env2;
-    uint32_t lfo2_ph, lfo2_dph, lfo2_rng;
-    float lfo2_depth, lfo2_held;
-    float mod_pitch, mod_oct, mod_vol, mod_pan, mod_duty;
+    float key, rand;                /* the note (-1 .. 1 across 10 octaves from C-5); a value drawn at the note */
+    uint32_t rand_state;            /* (kept from note to note) */
+    float mx[PK_MX_SOURCES][PK_MX_DESTS];
+    float mod_pitch, mod_oct, mod_reso, mod_duty, mod_vol, mod_vol_to, mod_vol_step, mod_pan, mod_pan_to,
+        mod_pan_step;
 } PkVoice;
 
 /* `beat_frames`: a beat at the tempo, for an LFO synced to it (rate * 60 / tempo). */

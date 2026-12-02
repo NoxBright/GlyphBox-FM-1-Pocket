@@ -27,7 +27,6 @@ struct Rng {
 // A song with every field set, each to a value the Pocket keeps as it is.
 std::unique_ptr<PkSong> fullSong(std::uint32_t seed)
 {
-    static const std::uint8_t kTargets[] = {PK_LFO_OFF, PK_LFO_PITCH, PK_LFO_VOLUME, PK_LFO_PAN, PK_LFO_DUTY};
     auto s = std::make_unique<PkSong>();
     pk_song_clear(s.get());
     Rng r{seed};
@@ -69,23 +68,24 @@ std::unique_ptr<PkSong> fullSong(std::uint32_t seed)
         in.sustain = r.byte();
         in.release = r.byte();
         in.repeat = static_cast<std::uint8_t>(r.below(2));
-        in.lfo_target = kTargets[r.below(5)];
         in.lfo_shape = static_cast<std::uint8_t>(r.below(PK_LFO_SHAPES));
         in.lfo_rate = r.byte();
-        in.lfo_depth = r.byte();
         in.lfo_sync = static_cast<std::uint8_t>(r.below(2));
         in.flt_mode = static_cast<std::uint8_t>(r.below(PK_FILTER_MODES));
         in.flt_cutoff = r.byte();
         in.flt_reso = r.byte();
         in.flt_key = r.byte();
-        in.mod_type = static_cast<std::uint8_t>(r.below(2));
         in.env2_a = r.byte(), in.env2_d = r.byte(), in.env2_s = r.byte(), in.env2_r = r.byte();
         in.lfo2_shape = static_cast<std::uint8_t>(r.below(PK_LFO_SHAPES));
-        in.lfo2_rate = r.byte(), in.lfo2_depth = r.byte();
+        in.lfo2_rate = r.byte();
         in.lfo2_sync = static_cast<std::uint8_t>(r.below(2));
-        for (int k = 0; k < 2; ++k) {
-            in.route_dest[k] = static_cast<std::uint8_t>(r.below(PK_DESTS));
-            in.route_amt[k] = static_cast<std::int8_t>(r.below(255) - 127);
+        for (auto& e : in.engine) {
+            e = r.byte();
+        }
+        for (auto& src : in.matrix) {
+            for (auto& cell : src) {
+                cell = static_cast<std::int8_t>(r.below(3) ? 0 : r.below(255) - 127);
+            }
         }
         in.pitch_amt = static_cast<std::int8_t>(r.below(97) - 48);
         in.pitch_time = r.byte();
@@ -228,10 +228,14 @@ TEST_CASE("pocket file: bytes that are no song are refused, and the song is left
     magic[0] = 'X';
     refused(magic);
     auto version = good;
-    version[4] = 2;
+    version[4] = 3;
+    refused(version);
+    version[4] = 0;
     refused(version);
     auto inst = good;
     inst[5] = 20; // an instrument shorter than version 1's
+    refused(inst);
+    inst[5] = PK_FILE_V1_INSTRUMENT; // version 2 with version 1's instrument: shorter than version 2's
     refused(inst);
     refused({});
     CHECK(pk_song_read(s.get(), nullptr, 0) == -1);
@@ -251,8 +255,8 @@ TEST_CASE("pocket file: values out of range are read as empty or their defaults,
     b[inst] = 9;                    // type 9
     b[inst + PK_FILE_INSTRUMENT + 2] = 0;   // instrument 01 (a WAVE): shape 0, fine
     b[inst + PK_FILE_INSTRUMENT + 5] = 0x40; // crush 40
-    b[inst + PK_FILE_INSTRUMENT + 11] = 6;  // unsupported LFO target
-    b[inst + PK_FILE_INSTRUMENT + 12] = 9;  // LFO shape 9
+    b[inst + PK_FILE_INSTRUMENT + 11] = 9;  // LFO shape 9
+    b[inst + PK_FILE_INSTRUMENT + 50] = 0x80; // a matrix amount of -128: -127
     const std::size_t mix = inst + std::size_t{PK_INSTRUMENTS} * PK_FILE_INSTRUMENT;
     b[mix + 16] = 7;                // filter 7
     auto s = std::make_unique<PkSong>();
@@ -266,8 +270,8 @@ TEST_CASE("pocket file: values out of range are read as empty or their defaults,
     CHECK(s->instruments[0].type == PK_NONE);
     CHECK(s->instruments[1].type == PK_WAVE);
     CHECK(s->instruments[1].crush == 0);
-    CHECK(s->instruments[1].lfo_target == PK_LFO_OFF);
     CHECK(s->instruments[1].lfo_shape == 0);
+    CHECK(s->instruments[1].matrix[0][0] == -127);
     CHECK(s->mix.filter[0] == PK_FILTER_OFF);
 }
 
@@ -324,18 +328,135 @@ TEST_CASE("pocket file: a song saved before the delay's SYNC (an 86-byte mix) re
     CHECK(same(*a, *b));
 }
 
-TEST_CASE("pocket file: a song saved before the EDIT page (25-byte instruments) reads with its defaults")
+namespace {
+
+// What version 1 kept of an instrument and the matrix has not: the LFO's target and depth, the modulator
+// (ENV 2 or LFO 2), LFO 2's depth, two routes.
+struct V1Mod {
+    std::uint8_t lfo_target = 0, lfo_depth = 0, mod_type = 0, lfo2_depth = 0xFF;
+    std::uint8_t route_dest[2] = {0, 0};
+    std::int8_t route_amt[2] = {0, 0};
+};
+
+// The song as version 1 wrote it: 46-byte instruments (or their first 25), the rest as now.
+std::vector<std::uint8_t> v1Bytes(const PkSong& s, const std::vector<V1Mod>& mods, std::uint8_t inst_len = 46)
 {
-    const auto a = fullSong(17);
-    const auto now = bytesOf(*a);
+    const auto now = bytesOf(s);
     const std::size_t inst = 540 + std::size_t{PK_PHRASES} * PK_STEPS * 6;
-    std::vector<std::uint8_t> old(now.begin(), now.begin() + static_cast<long>(inst));
-    old[5] = PK_FILE_INSTRUMENT_FIRST;
-    for (int i = 0; i < PK_INSTRUMENTS; ++i) { // each instrument's first 25 bytes only
-        const auto at = now.begin() + static_cast<long>(inst + std::size_t(i) * PK_FILE_INSTRUMENT);
-        old.insert(old.end(), at, at + PK_FILE_INSTRUMENT_FIRST);
+    std::vector<std::uint8_t> v(now.begin(), now.begin() + static_cast<long>(inst));
+    v[4] = 1;
+    v[5] = inst_len;
+    for (int i = 0; i < PK_INSTRUMENTS; ++i) {
+        const PkInstrument& in = s.instruments[i];
+        const V1Mod m = i < static_cast<int>(mods.size()) ? mods[std::size_t(i)] : V1Mod{};
+        std::vector<std::uint8_t> b = {in.type,    in.volume,     in.shape,    std::uint8_t(in.sweep),
+                                       std::uint8_t(in.fine), in.crush, in.attack, in.decay,
+                                       in.sustain, in.release,    in.repeat,   m.lfo_target,
+                                       in.lfo_shape, in.lfo_rate, m.lfo_depth, in.lfo_sync};
+        b.insert(b.end(), in.name, in.name + PK_NAME);
+        b.push_back(0);
+        const std::uint8_t ed[21] = {in.flt_mode,  in.flt_cutoff, in.flt_reso,   in.flt_key,  m.mod_type,
+                                     in.env2_a,    in.env2_d,     in.env2_s,     in.env2_r,   in.lfo2_shape,
+                                     in.lfo2_rate, m.lfo2_depth,  in.lfo2_sync,  m.route_dest[0], m.route_dest[1],
+                                     std::uint8_t(m.route_amt[0]), std::uint8_t(m.route_amt[1]),
+                                     std::uint8_t(in.pitch_amt), in.pitch_time, in.glide, std::uint8_t(in.pan)};
+        b.insert(b.end(), ed, ed + 21);
+        v.insert(v.end(), b.begin(), b.begin() + inst_len);
     }
-    old.insert(old.end(), now.end() - PK_FILE_MIX, now.end());
+    v.insert(v.end(), now.end() - PK_FILE_MIX, now.end());
+    return v;
+}
+
+// fullSong's, as version 1 can say it: no engine bytes, no matrix
+std::unique_ptr<PkSong> v1Song(std::uint32_t seed)
+{
+    auto s = fullSong(seed);
+    for (auto& in : s->instruments) {
+        std::memset(in.engine, 0, sizeof in.engine);
+        std::memset(in.matrix, 0, sizeof in.matrix);
+    }
+    return s;
+}
+
+} // namespace
+
+TEST_CASE("pocket file: a version-1 song reads with everything it kept; no LFO target and no routes: no matrix")
+{
+    const auto a = v1Song(31);
+    const auto v1 = v1Bytes(*a, {});
+    auto b = std::make_unique<PkSong>();
+    REQUIRE(pk_song_read(b.get(), v1.data(), static_cast<std::uint32_t>(v1.size())) == 0);
+    CHECK(same(*a, *b));
+}
+
+TEST_CASE("pocket file: version 1's LFO target and modulator routes become matrix cells that sound the same")
+{
+    enum { V1_PITCH = 1, V1_VOLUME, V1_CUTOFF, V1_PAN, V1_DUTY };
+    enum { R_PITCH = 1, R_CUTOFF, R_VOLUME, R_PAN, R_TIMBRE, R_LFO_RATE };
+    const auto a = v1Song(37);
+    std::vector<V1Mod> mods(PK_INSTRUMENTS);
+    // instrument 0 (PULSE): LFO 1 on PITCH, full; ENV 2 to PITCH +7F and to CUTOFF -40
+    mods[0].lfo_target = V1_PITCH, mods[0].lfo_depth = 0xFF;
+    mods[0].route_dest[0] = R_PITCH, mods[0].route_amt[0] = 127;
+    mods[0].route_dest[1] = R_CUTOFF, mods[0].route_amt[1] = -0x40;
+    // instrument 1 (WAVE): LFO 1 on CUTOFF at FF (4 octaves then: 4/6 of the matrix's 6); LFO 2 at depth 80 to PAN
+    // +7F, and to TIMBRE (a WAVE has none: gone)
+    mods[1].lfo_target = V1_CUTOFF, mods[1].lfo_depth = 0xFF;
+    mods[1].mod_type = 1, mods[1].lfo2_depth = 0x80;
+    mods[1].route_dest[0] = R_PAN, mods[1].route_amt[0] = 127;
+    mods[1].route_dest[1] = R_TIMBRE, mods[1].route_amt[1] = 127;
+    // instrument 3 (PULSE): LFO 1 on DUTY at 80; ENV 2 to PITCH +20 (was linear: 12 x 20/7F; now a x |a|), and to
+    // LFO 1's rate (no cell: gone)
+    mods[3].lfo_target = V1_DUTY, mods[3].lfo_depth = 0x80;
+    mods[3].route_dest[0] = R_PITCH, mods[3].route_amt[0] = 0x20;
+    mods[3].route_dest[1] = R_LFO_RATE, mods[3].route_amt[1] = 0x40;
+    // instrument 4 (WAVE): LFO 1 on DUTY: a WAVE has none, gone
+    mods[4].lfo_target = V1_DUTY, mods[4].lfo_depth = 0xFF;
+    const auto v1 = v1Bytes(*a, mods);
+    auto b = std::make_unique<PkSong>();
+    REQUIRE(pk_song_read(b.get(), v1.data(), static_cast<std::uint32_t>(v1.size())) == 0);
+    REQUIRE(a->instruments[0].type == PK_PULSE);
+    REQUIRE(a->instruments[1].type == PK_WAVE);
+    REQUIRE(a->instruments[3].type == PK_PULSE);
+    REQUIRE(a->instruments[4].type == PK_WAVE);
+    auto cells = [](const PkInstrument& in) {
+        int n = 0;
+        for (const auto& src : in.matrix) {
+            for (const auto cell : src) {
+                n += cell != 0;
+            }
+        }
+        return n;
+    };
+    const PkInstrument& i0 = b->instruments[0];
+    CHECK(i0.matrix[PK_SRC_LFO1][PK_DST_PITCH] == 127);
+    CHECK(i0.matrix[PK_SRC_ENV2][PK_DST_PITCH] == 127);   // 12 semitones either way
+    CHECK(i0.matrix[PK_SRC_ENV2][PK_DST_CUTOFF] == -0x40);
+    CHECK(cells(i0) == 3);
+    const PkInstrument& i1 = b->instruments[1];
+    CHECK(i1.matrix[PK_SRC_LFO1][PK_DST_CUTOFF] == 85);    // 127 x 4/6
+    CHECK(i1.matrix[PK_SRC_LFO2][PK_DST_PAN] == 64);       // 127 x 80/FF
+    CHECK(cells(i1) == 2);
+    const PkInstrument& i3 = b->instruments[3];
+    CHECK(i3.matrix[PK_SRC_LFO1][PK_DST_ENG1] == 64);      // 127 x 80/FF
+    CHECK(i3.matrix[PK_SRC_ENV2][PK_DST_PITCH] == 64);     // 127 x sqrt(20/7F): the same 1.9 semitones
+    CHECK(cells(i3) == 2);
+    CHECK(cells(b->instruments[4]) == 0);
+    CHECK(cells(b->instruments[2]) == 0);
+    // all else as saved
+    for (auto& in : b->instruments) {
+        std::memset(in.matrix, 0, sizeof in.matrix);
+    }
+    CHECK(same(*a, *b));
+}
+
+TEST_CASE("pocket file: a version-1 song saved before the EDIT page (25-byte instruments) reads with its defaults")
+{
+    enum { V1_VOLUME = 2 };
+    const auto a = v1Song(17);
+    std::vector<V1Mod> mods(1);
+    mods[0].lfo_target = V1_VOLUME, mods[0].lfo_depth = 0xFF;
+    const auto old = v1Bytes(*a, mods, PK_FILE_V1_INSTRUMENT_FIRST);
     auto b = std::make_unique<PkSong>();
     REQUIRE(pk_song_read(b.get(), old.data(), static_cast<std::uint32_t>(old.size())) == 0);
     for (int i = 0; i < PK_INSTRUMENTS; ++i) {
@@ -343,12 +464,14 @@ TEST_CASE("pocket file: a song saved before the EDIT page (25-byte instruments) 
         PkInstrument& got = b->instruments[i];
         CHECK(got.flt_mode == d.flt_mode);
         CHECK(got.flt_cutoff == d.flt_cutoff);
-        CHECK(got.route_dest[0] == PK_DEST_OFF);
+        CHECK(got.env2_d == d.env2_d);
         CHECK(got.pitch_amt == 0);
         CHECK(got.glide == 0);
         CHECK(got.volume == a->instruments[i].volume); // the first fields as saved
+        CHECK(got.lfo_rate == a->instruments[i].lfo_rate);
         CHECK(std::memcmp(got.name, a->instruments[i].name, PK_NAME) == 0);
     }
+    CHECK(b->instruments[0].matrix[PK_SRC_LFO1][PK_DST_VOLUME] == 127); // its LFO target, as a cell
 }
 
 TEST_CASE("pocket store: slots save and read back; the FM-1 opens the one saved last")

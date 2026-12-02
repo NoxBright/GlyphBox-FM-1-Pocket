@@ -196,24 +196,25 @@ TEST_CASE("pocket: the engine sounds the same rendered in any block size, and st
     CHECK(a == c);
 }
 
-TEST_CASE("pocket: DUTY moves a pulse's width with the LFO; other types ignore it")
+TEST_CASE("pocket: LFO 1 on a pulse's DUTY (its engine row) moves the width; other engines have no DUTY")
 {
     PkInstrument in = chip(PK_PULSE, 0x80);
-    in.lfo_target = PK_LFO_DUTY;
+    in.matrix[PK_SRC_LFO1][PK_DST_ENG1] = 0x40;
     in.lfo_shape = 2; // square: the duty jumps between two widths
     in.lfo_rate = 0x80;
-    in.lfo_depth = 0x80;
-    PkVoice pv;
+    PkVoice pv{};
     pk_voice_start(&pv, &in, 45, 1.0f, 44100, waves().data(), 22050.0f);
     const float base = pv.duty;
     std::vector<float> out(2 * 100);
     pk_voice_render(&pv, out.data(), 100); // the square's first half: up
-    CHECK(pv.duty == doctest::Approx(base + 0.5f * (128.0f / 255.0f)).epsilon(1e-4));
+    CHECK(pv.duty == doctest::Approx(base + 0.5f * (64.0f / 127.0f)).epsilon(1e-4));
     PkInstrument wave = chip(PK_WAVE, 0);
-    wave.lfo_target = PK_LFO_DUTY;
-    wave.lfo_depth = 0xFF;
+    wave.matrix[PK_SRC_LFO1][PK_DST_ENG1] = 0x7F;
     pk_voice_start(&pv, &wave, 45, 1.0f, 44100, waves().data(), 22050.0f);
-    CHECK(pv.lfo_target == PK_LFO_OFF);
+    CHECK(pv.mx_on == 0);
+    CHECK(pk_engine_dest_name(PK_PULSE, 0) != nullptr);
+    CHECK(pk_engine_dest_name(PK_WAVE, 0) == nullptr);
+    CHECK(pk_engine_dest_name(PK_PULSE, 1) == nullptr);
 }
 
 TEST_CASE("pocket: the engine with FX and the delay sounds the same rendered in any block size")
@@ -512,66 +513,125 @@ TEST_CASE("pocket: a new delay TIME glides as tape would, never faster than a qu
     CHECK(frames < held + 44100 / 2); // then the last of it (60 ms a step of e) in under half a second
 }
 
-TEST_CASE("pocket: the modulator's routes (ENV 2 or LFO 2: pitch, cutoff, volume, pan)")
+TEST_CASE("pocket: the matrix (ENV 2 and LFO 2 on pitch, cutoff, volume, pan)")
 {
-    // ENV 2 held full, PITCH at +127: the note an octave up, exactly
+    // ENV 2 held full, PITCH at +7F: the note an octave up, exactly
     PkInstrument in = chip(PK_WAVE, 0);
     in.env2_a = 0;
     in.env2_s = 0xFF;
-    in.route_dest[0] = PK_DEST_PITCH;
-    in.route_amt[0] = 127;
+    in.matrix[PK_SRC_ENV2][PK_DST_PITCH] = 127;
     const std::vector<float> up = pocketNote(in, 45, 8000);
     const std::vector<float> octave = pocketNote(chip(PK_WAVE, 0), 57, 8000);
     double ref = 0.0;
     CHECK(shareOff(up, octave, ref) < 1e-6);
+    // -7F: an octave down
+    in.matrix[PK_SRC_ENV2][PK_DST_PITCH] = -127;
+    CHECK(shareOff(pocketNote(in, 57, 8000), pocketNote(chip(PK_WAVE, 0), 45, 8000), ref) < 1e-6);
 
-    // ENV 2 decaying to nothing, VOLUME at +127: the note follows it down; unrouted it sustains
+    // ENV 2 decaying to nothing, VOLUME at +7F: the note follows it down; with no cell it sustains
     PkInstrument vol = chip(PK_PULSE, 0x80);
     vol.env2_a = 0;
     vol.env2_d = 0x30;
     vol.env2_s = 0;
-    vol.route_dest[0] = PK_DEST_VOLUME;
-    vol.route_amt[0] = 127;
+    vol.matrix[PK_SRC_ENV2][PK_DST_VOLUME] = 127;
     const std::vector<float> fading = pocketNote(vol, 45, 44100);
     PkInstrument plain = vol;
-    plain.route_dest[0] = PK_DEST_OFF;
+    plain.matrix[PK_SRC_ENV2][PK_DST_VOLUME] = 0;
     const std::vector<float> held = pocketNote(plain, 45, 44100);
     CHECK(energy(fading, 2 * 30000, 2 * 44100) < 1e-6 * energy(held, 2 * 30000, 2 * 44100));
     CHECK(energy(fading, 0, 200) > 0.5 * energy(held, 0, 200)); // full at the start
 
-    // ENV 2 full, CUTOFF at +127 on a low filter: brighter (more energy through) than the filter alone
+    // ENV 2 full, CUTOFF at +7F on a low filter: brighter (more energy through) than the filter alone; RESO at
+    // +7F on it: a peak, more again; with the filter off neither does anything
     PkInstrument dark = chip(PK_WAVE, 2);
     dark.flt_mode = PK_FILTER_LOW;
     dark.flt_cutoff = 0x30;
     PkInstrument opened = dark;
     opened.env2_a = 0;
     opened.env2_s = 0xFF;
-    opened.route_dest[1] = PK_DEST_CUTOFF;
-    opened.route_amt[1] = 127;
+    opened.matrix[PK_SRC_ENV2][PK_DST_CUTOFF] = 127;
     CHECK(energy(pocketNote(opened, 45, 8000), 0, 16000) > 2.0 * energy(pocketNote(dark, 45, 8000), 0, 16000));
+    PkInstrument peaked = dark;
+    peaked.flt_cutoff = 0x60;
+    PkInstrument flat = peaked;
+    peaked.env2_a = 0;
+    peaked.env2_s = 0xFF;
+    peaked.matrix[PK_SRC_ENV2][PK_DST_RESO] = 127;
+    CHECK(energy(pocketNote(peaked, 45, 8000), 0, 16000) > 1.5 * energy(pocketNote(flat, 45, 8000), 0, 16000));
+    PkInstrument off = opened;
+    off.flt_mode = PK_FILTER_OFF;
+    off.matrix[PK_SRC_ENV2][PK_DST_RESO] = 127;
+    PkInstrument bare = chip(PK_WAVE, 2);
+    bare.flt_cutoff = 0x30;
+    CHECK(pocketNote(off, 45, 4000) == pocketNote(bare, 45, 4000));
 
-    // LFO 2 (a square) to PAN: the sides take turns; the same with the modulator on ENV: centred
+    // LFO 2 (a square) to PAN: the sides take turns; ENV 2 (held at 1) to PAN: right, all the time
     PkInstrument pan = chip(PK_PULSE, 0x80);
-    pan.mod_type = PK_MOD_LFO;
     pan.lfo2_shape = 2;
     pan.lfo2_rate = 0x90;
-    pan.lfo2_depth = 0xFF;
-    pan.route_dest[0] = PK_DEST_PAN;
-    pan.route_amt[0] = 127;
+    pan.matrix[PK_SRC_LFO2][PK_DST_PAN] = 127;
     const std::vector<float> p = pocketNote(pan, 45, 44100);
     const double l = energy(p, 0, 2 * 1000, 0), r = energy(p, 0, 2 * 1000, 1);
     CHECK(r > 10.0 * l + 1e-9); // the square's top: right
-    PkInstrument still = pan;
+    PkInstrument still = chip(PK_PULSE, 0x80);
     still.env2_a = 0;
     still.env2_s = 0xFF;
-    still.mod_type = PK_MOD_ENV; // ENV 2 at 1: right, all the time
+    still.matrix[PK_SRC_ENV2][PK_DST_PAN] = 127;
     const std::vector<float> q = pocketNote(still, 45, 8000);
-    CHECK(energy(q, 0, 16000, 0) < 1e-9);
-    // nothing routed: exactly the plain voice (the modulator costs nothing then)
-    PkInstrument idle = chip(PK_PULSE, 0x80);
-    idle.mod_type = PK_MOD_LFO;
-    idle.route_dest[0] = PK_DEST_PITCH; // a destination without an amount: off
-    CHECK(pocketNote(idle, 45, 4000) == pocketNote(chip(PK_PULSE, 0x80), 45, 4000));
+    CHECK(energy(q, 32, 16000, 0) < 1e-9); // (past the first 16 frames: PAN ramps there)
+    // nothing in the matrix, or only on what this engine has not: exactly the plain voice
+    PkInstrument idle = chip(PK_NOISE, 0);
+    idle.matrix[PK_SRC_LFO1][PK_DST_ENG1] = 0x40;
+    idle.matrix[PK_SRC_LFO2][PK_DST_ENG2] = 0x40;
+    CHECK(pocketNote(idle, 45, 4000) == pocketNote(chip(PK_NOISE, 0), 45, 4000));
+}
+
+TEST_CASE("pocket: the matrix's KEY (the note from C-5) and RAND (a new value each note, the same each play)")
+{
+    // KEY to PITCH: at C-5 nothing moves; above it the note is sharper
+    PkInstrument keyed = chip(PK_WAVE, 0);
+    keyed.matrix[PK_SRC_KEY][PK_DST_PITCH] = 127;
+    CHECK(pocketNote(keyed, 60, 4000) == pocketNote(chip(PK_WAVE, 0), 60, 4000));
+    PkVoice pv{};
+    pk_voice_start(&pv, &keyed, 72, 1.0f, 44100, waves().data(), 22050.0f);
+    std::vector<float> out(2 * 32);
+    pk_voice_render(&pv, out.data(), 32);
+    CHECK(pv.mod_pitch == doctest::Approx(12.0f * 12.0f / 60.0f)); // a fifth of the way up: 2.4 semitones
+    // RAND: each note a new value on the same voice, and a fresh voice draws the same values again
+    PkInstrument rnd = chip(PK_WAVE, 0);
+    rnd.matrix[PK_SRC_RAND][PK_DST_PAN] = 127;
+    PkVoice a{}, b{};
+    std::vector<float> first;
+    for (int n = 0; n < 4; ++n) {
+        pk_voice_start(&a, &rnd, 60, 1.0f, 44100, waves().data(), 22050.0f);
+        first.push_back(a.rand);
+        CHECK(a.rand >= -1.0f);
+        CHECK(a.rand <= 1.0f);
+    }
+    CHECK(first[0] != first[1]);
+    CHECK(first[1] != first[2]);
+    for (int n = 0; n < 4; ++n) {
+        pk_voice_start(&b, &rnd, 60, 1.0f, 44100, waves().data(), 22050.0f);
+        CHECK(b.rand == first[std::size_t(n)]);
+    }
+}
+
+TEST_CASE("pocket: matrix VOLUME moves smoothly, a step a frame, not in jumps every 16 frames")
+{
+    PkInstrument in = chip(PK_WAVE, 0);
+    in.lfo_shape = 2; // a square, fast: the level jumps between full and nothing
+    in.lfo_rate = 0xFF;
+    in.matrix[PK_SRC_LFO1][PK_DST_VOLUME] = 127;
+    PkVoice pv{};
+    pk_voice_start(&pv, &in, 60, 1.0f, 44100, waves().data(), 22050.0f);
+    float was = pv.mod_vol, most = 0.0f;
+    std::vector<float> out(2);
+    for (int i = 0; i < 4410; ++i) {
+        pk_voice_render(&pv, out.data(), 1);
+        most = std::max(most, std::fabs(pv.mod_vol - was));
+        was = pv.mod_vol;
+    }
+    CHECK(most <= 1.0f / 16.0f + 1e-5f);
 }
 
 TEST_CASE("pocket: an instrument's glide makes the same events as 0G on every step")

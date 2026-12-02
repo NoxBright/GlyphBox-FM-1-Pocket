@@ -174,7 +174,7 @@ void checkGolden(const char* name, const std::vector<std::uint16_t>& px)
 
 } // namespace
 
-TEST_CASE("pocket ui: the SELECT knob turns through SONG, PHRASE and INSTRUMENT; pages go back; HOME is SONG")
+TEST_CASE("pocket ui: the SELECT knob turns through SONG, PHRASE, INSTRUMENT and DETAIL; pages go back; HOME is SONG")
 {
     Rig r;
     CHECK(r.ui.screen == PK_SCR_SONG);
@@ -183,8 +183,10 @@ TEST_CASE("pocket ui: the SELECT knob turns through SONG, PHRASE and INSTRUMENT;
     r.turn(PK_E_TAB, 1);
     CHECK(r.ui.screen == PK_SCR_INSTRUMENT);
     r.turn(PK_E_TAB, 1);
+    CHECK(r.ui.screen == PK_SCR_DETAIL);
+    r.turn(PK_E_TAB, 1);
     CHECK(r.ui.screen == PK_SCR_SONG);
-    r.turn(PK_E_TAB, -1);
+    r.turn(PK_E_TAB, -2);
     CHECK(r.ui.screen == PK_SCR_INSTRUMENT);
     r.press(PK_B_SEQ);
     CHECK(r.ui.screen == PK_PG_MIXER);
@@ -290,8 +292,8 @@ TEST_CASE("pocket ui: on INSTRUMENT, K1 changes the field; on the envelope K1-K4
     r.turn(PK_E_ROW, 1); // DUTY
     r.turn(PK_E_K1, 1);
     CHECK(lead.shape == 0x41);
-    r.turn(PK_E_ROW, 3); // FINE | CRU, SWEEP, then the envelope
-    CHECK(r.ui.inst_row == 5);
+    r.turn(PK_E_ROW, 3); // FINE | CRU, then the envelope (SWEEP: on DETAIL), and no further
+    CHECK(r.ui.inst_row == 4);
     r.turn(PK_E_K1, 1);
     r.turn(PK_E_K2, -1);
     r.turn(PK_E_K3, 1);
@@ -300,12 +302,12 @@ TEST_CASE("pocket ui: on INSTRUMENT, K1 changes the field; on the envelope K1-K4
     CHECK(lead.decay == 0x4F);
     CHECK(lead.sustain == 0xA1);
     CHECK(lead.release == 4);
-    // the instrument row: K1 picks which instrument; a NOISE has no SWEEP row
+    // the instrument row: K1 picks which instrument
     r.turn(PK_E_ROW, -10);
     r.turn(PK_E_K1, 2);
     CHECK(r.ui.instrument == 2);
     r.turn(PK_E_ROW, 4);
-    CHECK(r.ui.inst_row == 5); // INS, TYPE, NOISE, FINE, (no SWEEP,) the envelope
+    CHECK(r.ui.inst_row == 4); // INS, TYPE, NOISE, FINE, the envelope
     // TYPE keeps the name
     r.turn(PK_E_ROW, -3);
     r.turn(PK_E_K1, -1);
@@ -416,14 +418,16 @@ TEST_CASE("pocket ui: FX sets a track's filter, drive and send (ALGO the track) 
     r.turn(PK_E_ROW, 1);
     r.turn(PK_E_K1, 1);
     PkInstrument& lead = r.song->instruments[0];
-    CHECK(lead.lfo_target == PK_LFO_PITCH);
-    CHECK(lead.lfo_depth == 0x40); // a target with no depth gets some
-    r.turn(PK_E_K1, 2);
-    CHECK(lead.lfo_target == PK_LFO_CUTOFF);
+    auto lfo1 = [&](int d) { return lead.matrix[PK_SRC_LFO1][d]; };
+    CHECK(lfo1(PK_DST_PITCH) == 0x40); // a target with no depth gets some
     r.turn(PK_E_K1, 1);
-    CHECK(lead.lfo_target == PK_LFO_PAN);
-    r.turn(PK_E_K1, 5);
-    CHECK(lead.lfo_target == PK_LFO_DUTY);
+    CHECK(lfo1(PK_DST_PITCH) == 0); // the amount moves with the target
+    CHECK(lfo1(PK_DST_CUTOFF) == 0x40);
+    r.turn(PK_E_K1, 2); // (a quick turn: still a destination a click) past RESO to VOLUME
+    CHECK(lfo1(PK_DST_VOLUME) == 0x40);
+    r.turn(PK_E_K1, 5); // the last a PULSE has: its DUTY
+    CHECK(lfo1(PK_DST_ENG1) == 0x40);
+    CHECK(lfo1(PK_DST_VOLUME) == 0);
     r.turn(PK_E_ROW, 1);
     r.turn(PK_E_K1, 1);
     CHECK(lead.lfo_shape == 1);
@@ -433,6 +437,14 @@ TEST_CASE("pocket ui: FX sets a track's filter, drive and send (ALGO the track) 
     r.turn(PK_E_ROW, -2);
     r.turn(PK_E_K1, 3);
     CHECK(lead.lfo_rate == (3 * 255 + 5) / 11); // 1/4
+    r.turn(PK_E_ROW, 1); // DEPTH: the target's amount, signed
+    r.turn(PK_E_K1, -1);
+    CHECK(lfo1(PK_DST_ENG1) == 0x3F);
+    r.turn(PK_E_ROW, -3); // TARGET back to OFF: the amount gone
+    r.turn(PK_E_K1, -9);
+    for (int d = 0; d < PK_MX_DESTS; ++d) {
+        CHECK(lfo1(d) == 0);
+    }
     r.turn(PK_E_ROW, -10); // INS
     r.turn(PK_E_K1, 1);
     CHECK(r.ui.instrument == 1);
@@ -566,12 +578,12 @@ TEST_CASE("pocket ui: SELECT turned several clicks to PHRASE opens the song curs
     r.song->rows[3][2] = 0x13; // phrase 19 decimal, under the cursor
     r.turn(PK_E_ROW, 3);
     r.turn(PK_E_COL, 2);
-    r.turn(PK_E_TAB, -2); // SONG - 2 = PHRASE
+    r.turn(PK_E_TAB, -3); // SONG - 3 = PHRASE
     CHECK(r.ui.screen == PK_SCR_PHRASE);
     CHECK(r.ui.phrase == 0x13);
     CHECK(r.ui.track == 2);
     r.press(PK_B_HOME);
-    r.turn(PK_E_TAB, 4); // SONG + 4 = PHRASE
+    r.turn(PK_E_TAB, 5); // SONG + 5 = PHRASE
     CHECK(r.ui.phrase == 0x13);
     r.press(PK_B_HOME);
     r.turn(PK_E_TAB, 2); // INSTRUMENT: no phrase looked up
@@ -612,31 +624,6 @@ TEST_CASE("pocket ui: EDIT on INSTRUMENT opens its EDIT page (EDIT again: back);
     CHECK(in.flt_cutoff == 0xFE);
     CHECK(in.flt_reso == 4);
     CHECK(in.flt_key == 1);
-    // MOD: ENV 2's A D S R; SEL switches to LFO 2 (both kept)
-    r.turn(PK_E_ROW, 1);
-    r.turn(PK_E_K1, 1);
-    r.turn(PK_E_K3, 1);
-    CHECK(in.env2_a == 1);
-    CHECK(in.env2_s == 1);
-    r.press(PK_B_SEL);
-    CHECK(in.mod_type == PK_MOD_LFO);
-    r.turn(PK_E_K1, 2);
-    r.turn(PK_E_K4, 1);
-    CHECK(in.lfo2_shape == 2);
-    CHECK(in.lfo2_sync == 1);
-    r.press(PK_B_SEL);
-    CHECK(in.mod_type == PK_MOD_ENV);
-    CHECK(in.env2_a == 1); // kept
-    // MOD>: two routes; a destination chosen with no amount gets one
-    r.turn(PK_E_ROW, 1);
-    r.turn(PK_E_K1, 2);
-    CHECK(in.route_dest[0] == PK_DEST_CUTOFF);
-    CHECK(in.route_amt[0] == 0x40);
-    r.turn(PK_E_K4, -1);
-    CHECK(in.route_amt[1] == -1);
-    r.turn(PK_E_K3, 1);
-    CHECK(in.route_dest[1] == PK_DEST_PITCH);
-    CHECK(in.route_amt[1] == -1); // an amount already set stays
     // PITCH: K1 a semitone a click, K2 the time, K3 glide, K4 pan
     r.turn(PK_E_ROW, 5);
     r.turn(PK_E_K1, -3);
@@ -649,6 +636,70 @@ TEST_CASE("pocket ui: EDIT on INSTRUMENT opens its EDIT page (EDIT again: back);
     CHECK(r.press(PK_B_PLAY).play == PK_DO_PHRASE);
     r.press(PK_B_EDIT);
     CHECK(r.ui.screen == PK_SCR_INSTRUMENT);
+}
+
+TEST_CASE("pocket ui: DETAIL sets the engine's own (PULSE: SWEEP), ENV 2 and LFO 2; EDIT there opens the MATRIX")
+{
+    Rig r;
+    r.turn(PK_E_TAB, 3); // DETAIL, the lead (PULSE)
+    REQUIRE(r.ui.screen == PK_SCR_DETAIL);
+    PkInstrument& in = r.song->instruments[0];
+    r.turn(PK_E_ROW, 1); // SWEEP
+    r.turn(PK_E_K1, 1);
+    CHECK(in.sweep == 1);
+    r.turn(PK_E_ROW, 1); // ENV 2
+    r.turn(PK_E_K1, 1);
+    r.turn(PK_E_K3, 1);
+    CHECK(in.env2_a == 1);
+    CHECK(in.env2_s == 1);
+    r.turn(PK_E_ROW, 1); // LFO 2: K1 shape, K3 sync, K2 rate (synced: a note value a click)
+    r.turn(PK_E_K1, 2);
+    r.turn(PK_E_K3, 1);
+    r.turn(PK_E_K2, 1);
+    CHECK(in.lfo2_shape == 2);
+    CHECK(in.lfo2_sync == 1);
+    CHECK(in.lfo2_rate == (7 * 255 + 5) / 11); // from 80 (1/8): 1/8T
+    CHECK(r.key(5, true).instrument == 0); // the keys play the screen's instrument
+    CHECK(r.press(PK_B_PLAY).play == PK_DO_PHRASE);
+    r.press(PK_B_PLAY);
+
+    r.press(PK_B_EDIT); // the MATRIX: LFO 1 > PITCH under the cursor
+    REQUIRE(r.ui.screen == PK_PG_MATRIX);
+    r.turn(PK_E_K1, 1); // from nothing: 40
+    CHECK(in.matrix[PK_SRC_LFO1][PK_DST_PITCH] == 0x40);
+    r.turn(PK_E_K1, 1);
+    CHECK(in.matrix[PK_SRC_LFO1][PK_DST_PITCH] == 0x41);
+    r.turn(PK_E_COL, 2); // ENV 2
+    r.turn(PK_E_ROW, 1); // CUTOFF
+    r.turn(PK_E_K1, -1);
+    CHECK(in.matrix[PK_SRC_ENV2][PK_DST_CUTOFF] == -0x40);
+    r.press(PK_B_REC); // cleared
+    CHECK(in.matrix[PK_SRC_ENV2][PK_DST_CUTOFF] == 0);
+    r.turn(PK_E_ROW, 10); // down to the PULSE's last: DUTY (it has no second)
+    CHECK(r.ui.mx_row == PK_DST_ENG1);
+    r.turn(PK_E_COL, 10);
+    CHECK(r.ui.mx_col == PK_SRC_RAND);
+    r.turn(PK_E_K1, 1);
+    CHECK(in.matrix[PK_SRC_RAND][PK_DST_ENG1] == 0x40);
+    CHECK(r.key(5, true).instrument == 0);
+    r.press(PK_B_EDIT); // back to DETAIL
+    CHECK(r.ui.screen == PK_SCR_DETAIL);
+    r.press(PK_B_EDIT); // again: the matrix, its cursor where it was
+    CHECK(r.ui.mx_row == PK_DST_ENG1);
+    r.press(PK_B_EDIT);
+
+    // a new engine: its own settings and the matrix's engine rows from nothing; what all share stays
+    r.turn(PK_E_TAB, -1); // INSTRUMENT
+    REQUIRE(r.ui.screen == PK_SCR_INSTRUMENT);
+    r.turn(PK_E_ROW, 1); // TYPE
+    r.turn(PK_E_K1, 1);  // PULSE -> WAVE
+    CHECK(in.type == PK_WAVE);
+    CHECK(in.sweep == 0);
+    CHECK(in.matrix[PK_SRC_RAND][PK_DST_ENG1] == 0);
+    CHECK(in.matrix[PK_SRC_LFO1][PK_DST_PITCH] == 0x41);
+    CHECK(in.env2_a == 1);
+    CHECK(in.lfo2_shape == 2);
+    CHECK(std::string(in.name, 4) == "LEAD");
 }
 
 TEST_CASE("pocket ui: PLAY plays the song row or the phrase on screen, or stops")
@@ -771,16 +822,17 @@ TEST_CASE("pocket ui: every screen matches its golden image")
         Rig r;
         r.turn(PK_E_TAB, 2);
         PkInstrument& lead = r.song->instruments[0];
-        lead.lfo_target = PK_LFO_PITCH;
+        lead.matrix[PK_SRC_LFO1][PK_DST_PITCH] = 0x50;
         lead.lfo_shape = 1;
         lead.lfo_rate = 0x80;
-        lead.lfo_depth = 0xA0;
         r.press(PK_B_LFO);
         r.turn(PK_E_ROW, 3);
         checkGolden("lfo", r.screen());
         lead.lfo_shape = 4;
         lead.lfo_sync = 1;
-        lead.lfo_target = PK_LFO_DUTY;
+        lead.matrix[PK_SRC_LFO1][PK_DST_PITCH] = 0;
+        lead.matrix[PK_SRC_LFO1][PK_DST_ENG1] = -0x50;
+        lead.matrix[PK_SRC_LFO1][PK_DST_PAN] = 0x20; // a second route: TARGET says +1
         checkGolden("lfo_random_sync", r.screen());
     }
     {
@@ -795,20 +847,27 @@ TEST_CASE("pocket ui: every screen matches its golden image")
         lead.env2_d = 0x60;
         lead.env2_s = 0x30;
         lead.env2_r = 0x40;
-        lead.route_dest[0] = PK_DEST_CUTOFF;
-        lead.route_amt[0] = 0x50;
+        lead.lfo2_shape = 1;
+        lead.matrix[PK_SRC_ENV2][PK_DST_CUTOFF] = 0x50;
+        lead.matrix[PK_SRC_LFO2][PK_DST_PAN] = -0x30;
+        lead.matrix[PK_SRC_KEY][PK_DST_PITCH] = 0x7F;
         lead.pitch_amt = 12;
         lead.pitch_time = 0x30;
         lead.pan = -0x20;
+        lead.sweep = 0x10;
         r.press(PK_B_EDIT);
         checkGolden("synth", r.screen());
-        lead.mod_type = PK_MOD_LFO;
-        lead.lfo2_shape = 1;
-        lead.lfo2_depth = 0xC0;
-        lead.route_dest[1] = PK_DEST_PAN;
-        lead.route_amt[1] = -0x30;
+        r.press(PK_B_EDIT);
+        r.turn(PK_E_TAB, 1); // DETAIL
+        r.turn(PK_E_ROW, 2); // ENV 2
+        checkGolden("detail", r.screen());
+        r.press(PK_B_EDIT);
+        r.turn(PK_E_COL, 2); // ENV 2 > CUTOFF
         r.turn(PK_E_ROW, 1);
-        checkGolden("synth_lfo", r.screen());
+        checkGolden("matrix", r.screen());
+        r.turn(PK_E_ROW, 1); // RESO, with the filter off: a warning
+        lead.flt_mode = PK_FILTER_OFF;
+        checkGolden("matrix_filter_off", r.screen());
     }
     {
         Rig r;

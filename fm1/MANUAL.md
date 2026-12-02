@@ -26,18 +26,18 @@ boot of a development build, the demo opens instead.
 
 | Control | What it does |
 |---|---|
-| **SELECT** knob | The three tabs: SONG, PHRASE, INSTRUMENT. From a page: back to the tab. On FX: the track. |
+| **SELECT** knob | The four tabs: SONG, PHRASE, INSTRUMENT, DETAIL (DTL). From a page: back to the tab. On FX: the track. |
 | **PRESET** knob | The cursor up and down (on HELP: scrolls). |
 | **ALGO** knob | The cursor left and right. On FX: into an effect in detail (right) and out (left). |
 | **K1–K4** | Change values. What each does depends on the screen (below). |
 | **SEL** | Opens what is under the cursor: a song cell's phrase, a step's instrument. On PROJECT and EDIT: does the row. |
 | **HOME** | The SONG tab. |
-| **FX**, **ENV**, **LFO**, **EDIT** | Their pages. Pressed again: back to the tab. |
+| **FX**, **ENV**, **LFO**, **EDIT** | Their pages. Pressed again: back to the tab. EDIT on INSTRUMENT opens its EDIT page; on DETAIL, the MATRIX. |
 | **GLO** | PROJECT: name, tempo, transpose, theme, slots, save, load, new song. |
 | **SEQ** | MIXER. |
 | **ARP** | HELP, at the part about the screen you are on. Pressed again: back where you were. |
 | **SAVE** | Quick save: the song to its slot. |
-| **PLAY** | Play or stop. It plays what the screen you came from plays: from SONG the song, from PHRASE or INSTRUMENT the phrase, looped. A page (FX, ENV, LFO, EDIT, MIXER, PROJECT) and HELP play what the tab they were opened over plays. |
+| **PLAY** | Play or stop. It plays what the screen you came from plays: from SONG the song, from PHRASE, INSTRUMENT or DETAIL the phrase, looped. A page (FX, ENV, LFO, EDIT, MIXER, PROJECT) and HELP play what the tab they were opened over plays. |
 | **REC** | Clears the field under the cursor. On an empty note: OFF. |
 | **OCT−**, **OCT+** | Move the keyboard by an octave. |
 | Note keys | On PHRASE: write the note, then move down. Elsewhere: play the instrument. |
@@ -49,7 +49,8 @@ screens every click is one step.
 
 - A **song** is 64 rows (`00`–`3F`) of 8 tracks. Each cell names a **phrase** (`00`–`7F`), or is empty (`--`).
 - A **phrase** is 16 steps. A step has a note, an instrument, a volume and a command.
-- An **instrument** (`00`–`1F`) is PULSE, WAVE or NOISE, with an envelope and an LFO.
+- An **instrument** (`00`–`1F`) is PULSE, WAVE or NOISE (its engine), with an envelope, a filter, two LFOs, a second
+  envelope and a modulation matrix.
 - Phrases are shared: the same phrase can sit in many cells. **EDIT → CLONE TO NEW** makes a copy to change on its
   own.
 - The song plays **a row at a time, on every track together**. An empty cell is a rest as long as a phrase (every
@@ -117,38 +118,71 @@ One instrument, with a picture of its waveform and of its envelope.
 - **K1** changes the field under the cursor: the instrument (`INS`), its type, then the type's fields.
 - On the envelope (the bottom row) **K1–K4** are attack, decay, sustain and release.
 - Note keys play it; **PLAY** loops the phrase you came from.
-- **EDIT** opens the instrument's EDIT page (below); EDIT again comes back.
+- **EDIT** opens the instrument's EDIT page (below): what every engine shares. EDIT again comes back.
+- The **DTL** tab, next to it, has the engine's own settings, ENV 2 and LFO 2; EDIT there opens the MATRIX.
 
 | Field | Range |
 |---|---|
-| TYPE | NONE, PULSE, WAVE, NOISE (a new type starts from its defaults; the name stays) |
+| TYPE | NONE, PULSE, WAVE, NOISE. A new type starts its own settings from their defaults (and the matrix's engine rows from nothing); the envelope, filter, LFOs, the rest of the matrix and the name stay |
 | VOL | `00`–`FF`, `(v/FF)²` |
 | DUTY (pulse) | `01`–`FF`, `80` = 50 % |
 | WAVE (wave) | SINE, TRIANGLE, SAW, SQUARE, PULSE25, PULSE12, ORGAN, HOLLOW (band-limited) |
 | NOISE (noise) | LONG, SHORT (the chip noises), WHITE, PINK, BROWN, METAL, CRACKLE |
 | FINE | −128…127, 1/128 semitone |
 | CRU | `0` clean, `1`–`F` fewer levels (bit crush) |
-| SWEEP (pulse) | −128…127: the pitch moves value/4 semitones a second |
 | A, D, S, R | Attack, decay and release `(v/FF)² × 10 s`; sustain `FF` = full |
 
 ## 5. The pages
 
+### DETAIL (the DTL tab)
+
+The instrument's engine in detail, then the two modulators the matrix adds to LFO 1. **PRESET** chooses the row,
+**K1–K4** set it. The pictures show ENV 2 (left) and LFO 2 (right), lit when the matrix uses them. **EDIT** opens the
+MATRIX.
+
+| Row | K1 | K2 | K3 | K4 |
+|---|---|---|---|---|
+| INS | The instrument | | | |
+| SWEEP (pulse) | −128…127: the pitch moves value/4 semitones a second | | | |
+| ENV2 | Attack | Decay | Sustain | Release |
+| LFO2 | Shape | Rate (with SYNC: a note value a click) | SYNC | |
+
+WAVE and NOISE have nothing more here yet; each engine gets its own settings as it grows.
+
+### MATRIX (EDIT on DETAIL)
+
+What moves what, for one instrument: five sources across, seven destinations down, an amount in each cell. **ALGO**
+and **PRESET** move the cursor, **K1** sets the amount (`−7F`…`+7F`; from nothing the first click is `±40`), **REC**
+clears it. Below the grid: the cell's source and destination, its amount and what that does at the source's top.
+
+| Sources | |
+|---|---|
+| LFO 1 | Its shape and rate on the LFO page |
+| LFO 2 | Its shape and rate on DETAIL |
+| ENV 2 | Its A D S R on DETAIL (0 to 1; the others go −1 to 1) |
+| KEY | The note played: 0 at C-5, ±1 five octaves away |
+| RAND | A new value each note (the same each play) |
+
+| Destinations | At `+7F` |
+|---|---|
+| PIT | ±12 semitones (amount × amount: fine at small ones) |
+| CUT | ±6 octaves of the filter's cutoff (the filter must be on: INSTRUMENT, EDIT) |
+| RES | All the resonance (the filter must be on) |
+| VOL | All of it: full at the source's top, a negative amount at its bottom |
+| PAN | All the way |
+| The engine's two | A PULSE's DUTY (half the width at full); WAVE and NOISE have none yet |
+
+Every source's amounts on a destination add up. An empty matrix costs nothing.
+
 ### INSTRUMENT EDIT (EDIT on INSTRUMENT)
 
-The instrument's finer part, on one page: **PRESET** chooses the row, **K1–K4** set its four values, **EDIT** goes
-back. The pictures show the filter's response (left) and the modulator's shape (right).
+What every engine shares: **PRESET** chooses the row, **K1–K4** set its four values, **EDIT** goes back. The picture
+shows the filter's response.
 
 | Row | K1 | K2 | K3 | K4 |
 |---|---|---|---|---|
 | FLT, the filter | Mode: OFF, LOW, HIGH, BAND | Cutoff, 20 Hz–20 kHz | Resonance | Key tracking: higher notes brighter (FF: an octave an octave, from C-5) |
-| MOD, the modulator: ENV 2 (attack, decay, sustain, release) or LFO 2 (shape, rate, depth, sync); **SEL** switches, and both are kept | A or shape | D or rate | S or depth | R or sync |
-| MOD>, its two routes | Where the first goes | How much, + or − | Where the second goes | How much |
 | PITCH | A drop or rise at the note's start, in semitones (±48) | How fast it falls back, 5 ms–2 s | Glide: a new note on a sounding one slides to it, as `0G` on every step | Pan |
-
-The routes go to **PIT** (pitch, ±12 semitones at full), **CUT** (the filter's cutoff, ±6 octaves; the filter must be
-on), **VOL** (volume: full at the modulator's top, a negative amount at its bottom), **PAN**, **TIM** (a pulse's duty,
-the only timbre yet) or **RAT** (LFO 1's rate, ±2 octaves). Choosing a destination with no amount gives it `+40`.
-Nothing routed, the modulator does nothing and costs nothing.
 
 
 ### ENV
@@ -158,15 +192,16 @@ and decay while a note is held.
 
 ### LFO
 
-The LFO of one instrument, with a picture of its shape at its depth.
+LFO 1 of one instrument, with a picture of its shape at its depth. TARGET and DEPTH are LFO 1's column of the
+MATRIX: the same setting seen from here.
 
 | Field | |
 |---|---|
 | INS | The instrument |
-| TARGET | OFF, PITCH (up to ±12 semitones, finer at small depths), VOLUME, CUTOFF (the instrument's filter, ±4 octaves), PAN, DUTY (pulse only) |
+| TARGET | OFF, PITCH, CUTOFF, RESO, VOLUME, PAN, or the engine's own (a PULSE's DUTY); turning it moves the amount there. `+1` after it: LFO 1 moves more destinations, set on the MATRIX |
 | SHAPE | SINE, TRIANGLE, SQUARE, SAW (falling), RANDOM (a new value each cycle) |
 | RATE | 0.05–30 Hz; with SYNC, a note value at the tempo: 1/1 … 1/64, dotted and triplet ones too |
-| DEPTH | `00`–`FF` (choosing a target with no depth sets it to `40`) |
+| DEPTH | The target's amount, `−7F`…`+7F` (as on the MATRIX; choosing a target with none sets `+40`) |
 | SYNC | OFF (Hz) or TEMPO (a note value) |
 
 The LFO starts with each note. The note keys play the page's instrument.
@@ -237,6 +272,10 @@ Tools for the phrase on the PHRASE tab. **PRESET** chooses a row, **SEL** does i
 - **LOAD** replaces the song on screen without asking: save first if you want to keep it. Loading stops the playing
   and clears the delay's echoes; so does NEW SONG. Nothing asked for before (a PLAY, a note) plays on the new song:
   press PLAY again.
+- Songs saved before the MATRIX (song file version 1) still open. An instrument's LFO target and depth, and its old
+  MOD routes from ENV 2 or LFO 2, become cells of its matrix that sound the same (a pitch route keeps its semitones;
+  LFO 2's old depth scales its cells). A route to LFO 1's rate has no cell and is dropped. A song saved now is
+  version 2, which older firmware does not open.
 
 ## 7. Themes and the screen
 

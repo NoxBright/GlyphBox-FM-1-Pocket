@@ -1,6 +1,6 @@
 # GlyphBox FM-1 Pocket: the instruments plan
 
-Status: **agreed** (2026-12-03): see Decisions at the end. Nothing here is built yet.
+Status: **agreed** (2026-12-03): see Decisions at the end. **Phase 0 is built** (see its section); no new engine yet.
 
 ## Where we are
 
@@ -37,7 +37,8 @@ Status: **agreed** (2026-12-03): see Decisions at the end. Nothing here is built
 - **Controls:**
   - ROW/COL move the cursor;
   - K1 sets the amount, bipolar (80 = none);
-  - K1 below the lowest value clears a cell, as on the Song screen.
+  - REC clears a cell (an amount is bipolar, so there is no "below the lowest" to clear it with); from nothing the
+    first click is ±40.
 - Cells holding an amount are highlighted.
 - LFO 1's target on the LFO page is the same setting as its cell in the grid, so the two can't disagree.
 - Modulation runs per block (control rate), not per sample.
@@ -70,7 +71,9 @@ Each engine is one step. It lands as a commit of its own, with its own decision 
    - an engine block of 12 bytes, whose meaning depends on the engine (every engine's DTL fits in 12);
    - the matrix's 35 amounts.
 
-   That's roughly 46 → 92 bytes per instrument, 32 instruments: about 3 KB a song.
+   As built: 46 → 85 bytes per instrument (v1's LFO target and depth, MOD type, LFO 2 depth and routes went into the
+   matrix), 15,635 bytes a song. A slot copy holds 16,352: **717 bytes are left**, about 22 an instrument, for
+   everything the engines add later. An engine that needs more must fit in its 12 bytes or the slots must grow.
    - v1 files still load: an instrument's MOD routes become matrix cells, and its LFO 1 target becomes its cell.
    - Should each engine keep its own settings when the engine changes (as on the desktop), or should one block be
      shared? See the questions.
@@ -87,6 +90,24 @@ Each engine is one step. It lands as a commit of its own, with its own decision 
    - worst-case CPU on the emulator (now about 70 %);
    - the firmware's size: the package must keep the room the OTA loader needs (the safety pass);
    - free RAM in PLAT_POOL.
+
+### Phase 0 as built (2026-12-03)
+
+- **Song file version 2** (`pk_file.h`): version 1 still reads; its LFO target and MOD routes become cells that sound
+  the same. A route to LFO 1's rate has no cell and is dropped. Older firmware does not open version 2.
+- **The matrix** (`pk_voice.c`): sources and sums every 16 frames, VOLUME and PAN ramped a frame at a time. Pitch is
+  amount × |amount| (fine at small amounts; a v1 linear pitch route converts by its square root). Unused sources
+  cost nothing; an empty matrix skips it all.
+- **Screens:** the DTL tab (PULSE: SWEEP moved here from INS; ENV 2, LFO 2), EDIT on DTL → MATRIX, INS → EDIT now
+  FLT and PITCH. The LFO page's TARGET and DEPTH edit LFO 1's column (`+1` after TARGET: more cells).
+- **Changing engine** keeps the envelope, filter, LFOs, the matrix's shared rows and the name; resets shape, sweep,
+  the engine block and the engine rows.
+- **CPU** (fm1-emu, cpu0 in the audio interrupt, 7 s of a stress song: 8 tracks a note every step at 240 BPM, each
+  instrument's filter on, METAL noise on the noise tracks, drive and full sends): before Phase 0 79.7 %; after it,
+  matrix empty 76.1 %, every one of the 35 cells set on all 8 instruments 56.6 %. The full matrix costing *less* is
+  not explained yet (the emulator counts instructions, and soft float's cost depends on the values); it is not
+  more. Over 12 s the same song before Phase 0 read 85.6 %: this song is far past a real one, and the headroom left
+  for the engines is what each engine's step measures.
 
 ## Each engine's step
 

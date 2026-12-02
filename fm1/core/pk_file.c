@@ -63,20 +63,20 @@ uint32_t pk_song_write(const PkSong *s, PkPut put, void *ctx)
         }
     for (int i = 0; i < PK_INSTRUMENTS; i++) {
         const PkInstrument *in = &s->instruments[i];
-        const uint8_t b[16] = {in->type,       in->volume,     in->shape,    (uint8_t)in->sweep, (uint8_t)in->fine,
-                               in->crush,      in->attack,     in->decay,    in->sustain,        in->release,
-                               in->repeat,     in->lfo_target, in->lfo_shape, in->lfo_rate,      in->lfo_depth,
-                               in->lfo_sync};
-        pkf_out_bytes(&o, b, 16);
+        const uint8_t b[14] = {in->type,   in->volume,  in->shape,  (uint8_t)in->sweep, (uint8_t)in->fine,
+                               in->crush,  in->attack,  in->decay,  in->sustain,        in->release,
+                               in->repeat, in->lfo_shape, in->lfo_rate, in->lfo_sync};
+        pkf_out_bytes(&o, b, 14);
         pkf_out_bytes(&o, in->name, PK_NAME);
         pkf_out_byte(&o, 0);
-        const uint8_t ed[21] = {in->flt_mode,   in->flt_cutoff, in->flt_reso,   in->flt_key,
-                                in->mod_type,   in->env2_a,     in->env2_d,     in->env2_s,
-                                in->env2_r,     in->lfo2_shape, in->lfo2_rate,  in->lfo2_depth,
-                                in->lfo2_sync,  in->route_dest[0], in->route_dest[1], (uint8_t)in->route_amt[0],
-                                (uint8_t)in->route_amt[1], (uint8_t)in->pitch_amt, in->pitch_time, in->glide,
-                                (uint8_t)in->pan};
-        pkf_out_bytes(&o, ed, 21);
+        const uint8_t ed[8] = {in->flt_mode, in->flt_cutoff, in->flt_reso, in->flt_key, (uint8_t)in->pitch_amt,
+                               in->pitch_time, in->glide, (uint8_t)in->pan};
+        pkf_out_bytes(&o, ed, 8);
+        pkf_out_bytes(&o, in->engine, PK_ENGINE_BYTES);
+        const uint8_t mod[7] = {in->env2_a, in->env2_d, in->env2_s, in->env2_r, in->lfo2_shape, in->lfo2_rate,
+                                in->lfo2_sync};
+        pkf_out_bytes(&o, mod, 7);
+        pkf_out_bytes(&o, in->matrix, PK_MX_SOURCES * PK_MX_DESTS);
     }
     const PkMix *m = &s->mix;
     pkf_out_bytes(&o, m->volume, PK_TRACKS);
@@ -102,11 +102,13 @@ uint32_t pk_song_write(const PkSong *s, PkPut put, void *ctx)
 /* The song's pkf_layout from its head: 0, or -1 when the bytes are no song this reader knows. */
 static int pkf_layout(const uint8_t *in, uint32_t n, uint32_t *inst_len, uint32_t *mix_len)
 {
-    if (!in || n < 28u || in[0] != 'G' || in[1] != 'B' || in[2] != 'P' || in[3] != 'K' || in[4] != PK_FILE_VERSION)
+    if (!in || n < 28u || in[0] != 'G' || in[1] != 'B' || in[2] != 'P' || in[3] != 'K' ||
+        (in[4] != 1 && in[4] != PK_FILE_VERSION))
         return -1;
     *inst_len = in[5];
     *mix_len = in[6];
-    if (*inst_len < PK_FILE_INSTRUMENT_FIRST || *mix_len < PK_FILE_MIX_FIRST)  /* shorter than the first: not one */
+    const uint32_t first = in[4] == 1 ? PK_FILE_V1_INSTRUMENT_FIRST : PK_FILE_INSTRUMENT_FIRST;
+    if (*inst_len < first || *mix_len < PK_FILE_MIX_FIRST)  /* shorter than the first: not one */
         return -1;
     const uint32_t want = 28u + PK_ROWS * PK_TRACKS + PK_PHRASES * PK_STEPS * 6u + PK_INSTRUMENTS * *inst_len + *mix_len;
     return n == want ? 0 : -1;
@@ -135,6 +137,69 @@ int pk_song_read_name(const uint8_t *in, uint32_t n, char *name)
 
 static uint8_t pkf_below(uint8_t v, unsigned max, uint8_t otherwise) { return v < max ? v : otherwise; }
 
+static float pkf_sqrt(float x)                          /* (no libm here) Newton's, from above */
+{
+    if (x <= 0.0f)
+        return 0.0f;
+    float r = x > 1.0f ? x : 1.0f;
+    for (int k = 0; k < 24; k++)
+        r = 0.5f * (r + x / r);
+    return r;
+}
+
+static int8_t pkf_amount(uint8_t b) { return (int8_t)(b == 0x80u ? 0x81u : b); }   /* -127..127 */
+
+/* a matrix cell plus an amount (-1..1 of full), kept in range */
+static void pkf_add_cell(PkInstrument *in, int src, int dst, float amount)
+{
+    float a = (float)in->matrix[src][dst] + amount * 127.0f;
+    a = a < -127.0f ? -127.0f : a > 127.0f ? 127.0f : a;
+    in->matrix[src][dst] = (int8_t)(a < 0.0f ? a - 0.5f : a + 0.5f);
+}
+
+/* Version 1's LFO target and depth, and its modulator (ENV 2 or LFO 2) with two routes, as matrix cells that sound
+ * the same (near enough: an amount has 127 steps). LFO 2's depth scales its routes; a route to LFO 1's rate has
+ * no cell and is gone. */
+static void pkf_v1_matrix(PkInstrument *in, const uint8_t *p, int has_edit)
+{
+    enum { V1_PITCH = 1, V1_VOLUME, V1_CUTOFF, V1_PAN, V1_DUTY };          /* the LFO's targets */
+    enum { R_PITCH = 1, R_CUTOFF, R_VOLUME, R_PAN, R_TIMBRE };               /* the routes' */
+    const float depth = (float)p[14] / 255.0f;
+    switch (p[11]) {
+    case V1_PITCH: pkf_add_cell(in, PK_SRC_LFO1, PK_DST_PITCH, depth); break;   /* 12 x depth^2 either way */
+    case V1_VOLUME: pkf_add_cell(in, PK_SRC_LFO1, PK_DST_VOLUME, depth); break;
+    case V1_CUTOFF: pkf_add_cell(in, PK_SRC_LFO1, PK_DST_CUTOFF, depth * (4.0f / 6.0f)); break;   /* 4 octaves */
+    case V1_PAN: pkf_add_cell(in, PK_SRC_LFO1, PK_DST_PAN, depth); break;
+    case V1_DUTY:
+        if (in->type == PK_PULSE)
+            pkf_add_cell(in, PK_SRC_LFO1, PK_DST_ENG1, depth);
+        break;
+    default: break;
+    }
+    if (!has_edit)
+        return;
+    const uint8_t *e = p + 25;
+    const int lfo = e[4] != 0;
+    const int src = lfo ? PK_SRC_LFO2 : PK_SRC_ENV2;
+    const float scale = lfo ? (float)e[11] / 255.0f : 1.0f;
+    for (int r = 0; r < 2; r++) {
+        const float a = (float)pkf_amount(e[15 + r]) / 127.0f * scale;
+        if (a == 0.0f)
+            continue;
+        switch (e[13 + r]) {
+        case R_PITCH: pkf_add_cell(in, src, PK_DST_PITCH, a < 0.0f ? -pkf_sqrt(-a) : pkf_sqrt(a)); break;   /* was 12 x a */
+        case R_CUTOFF: pkf_add_cell(in, src, PK_DST_CUTOFF, a); break;
+        case R_VOLUME: pkf_add_cell(in, src, PK_DST_VOLUME, a); break;
+        case R_PAN: pkf_add_cell(in, src, PK_DST_PAN, a); break;
+        case R_TIMBRE:
+            if (in->type == PK_PULSE)
+                pkf_add_cell(in, src, PK_DST_ENG1, a);
+            break;
+        default: break;
+        }
+    }
+}
+
 int pk_song_read(PkSong *s, const uint8_t *in, uint32_t n)
 {
     uint32_t il, ml;
@@ -162,6 +227,7 @@ int pk_song_read(PkSong *s, const uint8_t *in, uint32_t n)
             st->cmd = pkf_below(p[4], PK_COMMANDS, PK_CMD_NONE);
             st->cmd_value = st->cmd ? p[5] : 0;
         }
+    const int v1 = in[4] == 1;
     for (int i = 0; i < PK_INSTRUMENTS; i++, p += il) {
         PkInstrument *in_ = &s->instruments[i];
         const uint8_t type = pkf_below(p[0], PK_NOISE + 1, PK_NONE);
@@ -180,36 +246,53 @@ int pk_song_read(PkSong *s, const uint8_t *in, uint32_t n)
         in_->sustain = p[8];
         in_->release = p[9];
         in_->repeat = p[10] ? 1 : 0;
-        const uint8_t t = p[11];
-        in_->lfo_target = t == PK_LFO_PITCH || t == PK_LFO_VOLUME || t == PK_LFO_CUTOFF || t == PK_LFO_PAN || t == PK_LFO_DUTY
-                              ? t : PK_LFO_OFF;
-        in_->lfo_shape = pkf_below(p[12], PK_LFO_SHAPES, 0);
-        in_->lfo_rate = p[13];
-        in_->lfo_depth = p[14];
-        in_->lfo_sync = p[15] ? 1 : 0;
-        pkf_read_name(in_->name, p + 16, PK_NAME);
-        if (il >= 46u) {                                  /* the EDIT page's (before them: pk_instrument's defaults) */
-            const uint8_t *e = p + 25;
-            in_->flt_mode = pkf_below(e[0], PK_FILTER_MODES, PK_FILTER_OFF);
-            in_->flt_cutoff = e[1];
-            in_->flt_reso = e[2];
-            in_->flt_key = e[3];
-            in_->mod_type = e[4] ? PK_MOD_LFO : PK_MOD_ENV;
-            in_->env2_a = e[5], in_->env2_d = e[6], in_->env2_s = e[7], in_->env2_r = e[8];
-            in_->lfo2_shape = pkf_below(e[9], PK_LFO_SHAPES, 0);
-            in_->lfo2_rate = e[10];
-            in_->lfo2_depth = e[11];
-            in_->lfo2_sync = e[12] ? 1 : 0;
-            for (int r = 0; r < 2; r++) {
-                in_->route_dest[r] = pkf_below(e[13 + r], PK_DESTS, PK_DEST_OFF);
-                in_->route_amt[r] = (int8_t)(e[15 + r] == 0x80u ? 0x81u : e[15 + r]);   /* -127..127 */
+        if (v1) {
+            in_->lfo_shape = pkf_below(p[12], PK_LFO_SHAPES, 0);
+            in_->lfo_rate = p[13];
+            in_->lfo_sync = p[15] ? 1 : 0;
+            pkf_read_name(in_->name, p + 16, PK_NAME);
+            if (il >= PK_FILE_V1_INSTRUMENT) {            /* the EDIT page's (before them: pk_instrument's defaults) */
+                const uint8_t *e = p + 25;
+                in_->flt_mode = pkf_below(e[0], PK_FILTER_MODES, PK_FILTER_OFF);
+                in_->flt_cutoff = e[1];
+                in_->flt_reso = e[2];
+                in_->flt_key = e[3];
+                in_->env2_a = e[5], in_->env2_d = e[6], in_->env2_s = e[7], in_->env2_r = e[8];
+                in_->lfo2_shape = pkf_below(e[9], PK_LFO_SHAPES, 0);
+                in_->lfo2_rate = e[10];
+                in_->lfo2_sync = e[12] ? 1 : 0;
+                const int pa = (int8_t)e[17];
+                in_->pitch_amt = (int8_t)(pa < -48 ? -48 : pa > 48 ? 48 : pa);
+                in_->pitch_time = e[18];
+                in_->glide = e[19];
+                in_->pan = pkf_amount(e[20]);
             }
-            const int pa = (int8_t)e[17];
-            in_->pitch_amt = (int8_t)(pa < -48 ? -48 : pa > 48 ? 48 : pa);
-            in_->pitch_time = e[18];
-            in_->glide = e[19];
-            in_->pan = (int8_t)(e[20] == 0x80u ? 0x81u : e[20]);
+            pkf_v1_matrix(in_, p, il >= PK_FILE_V1_INSTRUMENT);
+            continue;
         }
+        in_->lfo_shape = pkf_below(p[11], PK_LFO_SHAPES, 0);
+        in_->lfo_rate = p[12];
+        in_->lfo_sync = p[13] ? 1 : 0;
+        pkf_read_name(in_->name, p + 14, PK_NAME);
+        const uint8_t *e = p + 23;
+        in_->flt_mode = pkf_below(e[0], PK_FILTER_MODES, PK_FILTER_OFF);
+        in_->flt_cutoff = e[1];
+        in_->flt_reso = e[2];
+        in_->flt_key = e[3];
+        const int pa = (int8_t)e[4];
+        in_->pitch_amt = (int8_t)(pa < -48 ? -48 : pa > 48 ? 48 : pa);
+        in_->pitch_time = e[5];
+        in_->glide = e[6];
+        in_->pan = pkf_amount(e[7]);
+        for (int k = 0; k < PK_ENGINE_BYTES; k++)
+            in_->engine[k] = e[8 + k];
+        const uint8_t *m = e + 8 + PK_ENGINE_BYTES;
+        in_->env2_a = m[0], in_->env2_d = m[1], in_->env2_s = m[2], in_->env2_r = m[3];
+        in_->lfo2_shape = pkf_below(m[4], PK_LFO_SHAPES, 0);
+        in_->lfo2_rate = m[5];
+        in_->lfo2_sync = m[6] ? 1 : 0;
+        for (int k = 0; k < PK_MX_SOURCES * PK_MX_DESTS; k++)
+            (&in_->matrix[0][0])[k] = pkf_amount(m[7 + k]);
     }
     PkMix *m = &s->mix;
     for (int t = 0; t < PK_TRACKS; t++) {
