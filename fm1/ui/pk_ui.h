@@ -28,6 +28,9 @@
  *                step's instrument; on PROJECT and EDIT, do the row's action
  *   HOME         SONG                          GLO   PROJECT (name, tempo, theme, save, load)
  *   FX ENV LFO EDIT  their pages               SEQ  MIXER   (pressed again: back to the tab)
+ *   EDIT on INSTRUMENT   its EDIT page (PK_PG_SYNTH; EDIT again: back): rows FLT (filter mode, cutoff, resonance,
+ *                key tracking), MOD (ENV 2 or LFO 2, SEL switching), MOD> (two routes: destination, amount),
+ *                PITCH (the pitch envelope's amount and time, glide, pan); PRESET the row, K1-K4 its four values
  *   ARP          HELP, at the part about the screen it is pressed on (again: back to that screen, as it was)
  *   SAVE         quick save to the song's slot PLAY  play this song row / phrase, or stop
  *   REC          clear the field (an empty note: OFF)
@@ -52,7 +55,7 @@ enum { PK_E_TAB, PK_E_COL, PK_E_ROW, PK_E_K1, PK_E_K2, PK_E_K3, PK_E_K4, PK_E_CO
 
 /* The tabs, then the pages. */
 enum { PK_SCR_SONG, PK_SCR_PHRASE, PK_SCR_INSTRUMENT, PK_TABS,
-       PK_PG_FX = PK_TABS, PK_PG_ENV, PK_PG_LFO, PK_PG_EDIT, PK_PG_PROJECT, PK_PG_HELP, PK_PG_MIXER };
+       PK_PG_FX = PK_TABS, PK_PG_ENV, PK_PG_LFO, PK_PG_EDIT, PK_PG_PROJECT, PK_PG_HELP, PK_PG_MIXER, PK_PG_SYNTH };
 
 /* GlyphBox's colour roles (ui/src/palette.cpp) and its five themes. */
 enum { PK_C_PANEL, PK_C_GRID, PK_C_EMPTY, PK_C_LABEL, PK_C_TEXT, PK_C_VALUE, PK_C_NAME, PK_C_TITLE, PK_C_CURSOR,

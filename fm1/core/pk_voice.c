@@ -106,21 +106,27 @@ static float env_seconds(uint8_t v)
 
 static float maxf(float a, float b) { return a > b ? a : b; }
 
-static void env_start(PkEnvelope *e, const PkInstrument *in, uint32_t rate)
+static void env_adsr(PkEnvelope *e, uint8_t attack, uint8_t decay, uint8_t sustain, uint8_t release, uint8_t repeat,
+                     uint32_t rate)
 {
     const float r = (float)rate;
-    e->sustain = in->sustain == 0xFF ? 1.0f : (float)in->sustain / 255.0f;
-    e->attack_step = in->attack == 0 ? 0.0f : 1.0f / maxf(1.0f, env_seconds(in->attack) * r);
-    const float decay_s = in->decay != 0 ? env_seconds(in->decay) : in->attack != 0 ? DECLICK_SECONDS : 0.0f;
+    e->sustain = sustain == 0xFF ? 1.0f : (float)sustain / 255.0f;
+    e->attack_step = attack == 0 ? 0.0f : 1.0f / maxf(1.0f, env_seconds(attack) * r);
+    const float decay_s = decay != 0 ? env_seconds(decay) : attack != 0 ? DECLICK_SECONDS : 0.0f;
     e->decay_step = decay_s <= 0.0f || e->sustain >= 1.0f ? 0.0f : (1.0f - e->sustain) / maxf(1.0f, decay_s * r);
-    e->release_frames = in->release == 0 ? 0.0f : maxf(1.0f, env_seconds(in->release) * r);
+    e->release_frames = release == 0 ? 0.0f : maxf(1.0f, env_seconds(release) * r);
     e->release_step = 0.0f;
-    e->repeat = (uint8_t)(in->repeat && e->decay_step > 0.0f);
+    e->repeat = (uint8_t)(repeat && e->decay_step > 0.0f);
     e->repeat_step = !e->repeat ? 0.0f : e->attack_step > 0.0f ? e->attack_step : 1.0f / maxf(1.0f, DECLICK_SECONDS * r);
-    e->stage = in->attack != 0 ? ENV_ATTACK : e->decay_step > 0.0f ? ENV_DECAY : ENV_SUSTAIN;
-    e->level = in->attack == 0 ? 1.0f : 0.0f;
+    e->stage = attack != 0 ? ENV_ATTACK : e->decay_step > 0.0f ? ENV_DECAY : ENV_SUSTAIN;
+    e->level = attack == 0 ? 1.0f : 0.0f;
     if (e->stage == ENV_SUSTAIN)
         e->level = e->sustain;
+}
+
+static void env_start(PkEnvelope *e, const PkInstrument *in, uint32_t rate)
+{
+    env_adsr(e, in->attack, in->decay, in->sustain, in->release, in->repeat, rate);
 }
 
 static void env_release(PkEnvelope *e)
@@ -236,21 +242,19 @@ static uint32_t xorshift(uint32_t x)
 static const float LFO_BEATS[12] = {4.0f, 2.0f, 1.5f, 1.0f, 0.75f, 2.0f / 3.0f, 0.5f, 1.0f / 3.0f, 0.25f, 1.0f / 6.0f,
                                     0.125f, 0.0625f};
 
+static uint32_t lfo_step(uint8_t rate, uint8_t sync, uint32_t frames, float beat_frames);
+
 static void lfo_start(PkVoice *v, const PkInstrument *in, float beat_frames)
 {
     const uint8_t t = in->lfo_target;
-    v->lfo_target = (t == PK_LFO_PITCH || t == PK_LFO_VOLUME || t == PK_LFO_PAN || (t == PK_LFO_DUTY && in->type == PK_PULSE))
-                        ? t : PK_LFO_OFF;
+    v->lfo_target = (t == PK_LFO_PITCH || t == PK_LFO_VOLUME || t == PK_LFO_PAN || t == PK_LFO_CUTOFF ||
+                     (t == PK_LFO_DUTY && in->type == PK_PULSE)) ? t : PK_LFO_OFF;
     v->lfo_depth = (float)in->lfo_depth / 255.0f;
     if (v->lfo_depth <= 0.0f)
         v->lfo_target = PK_LFO_OFF;
     v->lfo_shape = (uint8_t)(in->lfo_shape < PK_LFO_SHAPES ? in->lfo_shape : 0);
-    float hz = 0.05f * pk_exp2f(9.2288187f * (float)in->lfo_rate / 255.0f);   /* 0.05 .. 30 Hz */
-    if (in->lfo_sync) {
-        const int i = ((int)in->lfo_rate * 11 * 2 + 255) / 510;                  /* the nearest of 12 */
-        hz = (float)v->rate / (LFO_BEATS[i] * (beat_frames > 1.0f ? beat_frames : 1.0f));
-    }
-    v->lfo_dph = (uint32_t)(int32_t)(hz / (float)v->rate * 4294967296.0f);   /* < 2^31: an LFO is far under rate / 2 */
+    v->lfo_dph = lfo_step(in->lfo_rate, in->lfo_sync, v->rate, beat_frames);
+    v->lfo_dph_base = v->lfo_dph;
     v->lfo_ph = 0;
     v->lfo_held = 0.0f;
     v->lfo_now = 0.0f;
@@ -258,17 +262,79 @@ static void lfo_start(PkVoice *v, const PkInstrument *in, float beat_frames)
     v->lfo_rng = 0x2545F491u;
 }
 
-/* -1..1 at the LFO's phase (the desktop's lfoValue) */
-static float lfo_value(const PkVoice *v)
+/* -1..1 at an LFO's phase (the desktop's lfoValue) */
+static float lfo_shape_at(uint8_t shape, uint32_t ph, float held)
 {
-    const float p = (float)(v->lfo_ph >> 8) * (1.0f / 16777216.0f);
-    switch (v->lfo_shape) {
+    const float p = (float)(ph >> 8) * (1.0f / 16777216.0f);
+    switch (shape) {
     case 1: return p < 0.5f ? 4.0f * p - 1.0f : 3.0f - 4.0f * p;    /* triangle */
     case 2: return p < 0.5f ? 1.0f : -1.0f;                         /* square */
     case 3: return 1.0f - 2.0f * p;                                 /* saw, falling */
-    case 4: return v->lfo_held;                                     /* random, held a cycle */
+    case 4: return held;                                            /* random, held a cycle */
     default: return pk_sin_turnf(p);
     }
+}
+
+static float lfo_value(const PkVoice *v) { return lfo_shape_at(v->lfo_shape, v->lfo_ph, v->lfo_held); }
+
+/* an LFO's step a frame, free (0.05-30 Hz) or synced to a note value */
+static uint32_t lfo_step(uint8_t rate, uint8_t sync, uint32_t frames, float beat_frames)
+{
+    float hz = 0.05f * pk_exp2f(9.2288187f * (float)rate / 255.0f);   /* 0.05 .. 30 Hz */
+    if (sync) {
+        const int i = ((int)rate * 11 * 2 + 255) / 510;                 /* the nearest of 12 */
+        hz = (float)frames / (LFO_BEATS[i] * (beat_frames > 1.0f ? beat_frames : 1.0f));
+    }
+    return (uint32_t)(int32_t)(hz / (float)frames * 4294967296.0f);   /* < 2^31: an LFO is far under rate / 2 */
+}
+
+static uint32_t next_rng(uint32_t x)
+{
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    return x;
+}
+
+/* The desktop's voice filter (VoiceShaper: a state-variable filter, its coefficients every 16 frames), pitch envelope
+ * and pan, from the instrument's EDIT page; and the Pocket's modulator. Called at the start, after the LFO's. */
+#define LOG2_1000 9.9657843f
+static void shaper_start(PkVoice *v, const PkInstrument *in, uint8_t note, float beat_frames)
+{
+    v->flt_mode = (uint8_t)(in->flt_mode <= PK_FILTER_BAND ? in->flt_mode : PK_FILTER_OFF);
+    v->flt_oct = (float)in->flt_cutoff / 255.0f * LOG2_1000 + (float)in->flt_key / 255.0f * ((float)note - 60.0f) / 12.0f;
+    v->flt_k = 2.0f - 1.9f * (float)in->flt_reso / 255.0f;
+    v->flt_ic1 = v->flt_ic2 = 0.0f;
+    const int pa = in->pitch_amt < -48 ? -48 : in->pitch_amt > 48 ? 48 : in->pitch_amt;
+    v->penv = (float)pa;
+    const float x = (float)in->pitch_time / 255.0f, tau = 0.005f + x * x * 2.0f;   /* 5 ms .. 2 s */
+    v->penv_mul = pk_expf(-1.0f / (tau * (float)v->rate));
+    v->pan_base = (float)(in->pan < -127 ? -127 : in->pan) / 127.0f;
+    /* the modulator: on only if a route goes somewhere with an amount */
+    v->mod_on = 0;
+    for (int r = 0; r < 2; r++) {
+        uint8_t d = in->route_dest[r] < PK_DESTS ? in->route_dest[r] : PK_DEST_OFF;
+        if (d == PK_DEST_TIMBRE && in->type != PK_PULSE)
+            d = PK_DEST_OFF;                                /* (a pulse's duty: the only timbre yet) */
+        if (d == PK_DEST_CUTOFF && v->flt_mode == PK_FILTER_OFF)
+            d = PK_DEST_OFF;
+        v->mod_dest[r] = in->route_amt[r] ? d : PK_DEST_OFF;
+        v->mod_amt[r] = (float)(in->route_amt[r] < -127 ? -127 : in->route_amt[r]) / 127.0f;
+        v->mod_on |= (uint8_t)(v->mod_dest[r] != PK_DEST_OFF);
+    }
+    v->mod_type = in->mod_type == PK_MOD_LFO ? PK_MOD_LFO : PK_MOD_ENV;
+    env_adsr(&v->env2, in->env2_a, in->env2_d, in->env2_s, in->env2_r, 0, v->rate);
+    v->lfo2_shape = (uint8_t)(in->lfo2_shape < PK_LFO_SHAPES ? in->lfo2_shape : 0);
+    v->lfo2_depth = (float)in->lfo2_depth / 255.0f;
+    v->lfo2_dph = lfo_step(in->lfo2_rate, in->lfo2_sync, v->rate, beat_frames);
+    v->lfo2_ph = 0;
+    v->lfo2_held = 0.0f;
+    v->lfo2_rng = 0x9E3779B9u;
+    v->mod_pitch = v->mod_oct = v->mod_pan = v->mod_duty = 0.0f;
+    v->mod_vol = 1.0f;
+    /* the first sample's pitch, as the desktop's (pitchNow_ = the envelope's start) */
+    v->lfo_pitch = v->penv;
+    update_increment(v);
 }
 
 void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain, uint32_t rate,
@@ -305,12 +371,14 @@ void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain
     v->crush_levels = (uint8_t)(in->crush > 15 ? 15 : in->crush);
     v->duty_base = v->duty;
     lfo_start(v, in, beat_frames);
+    shaper_start(v, in, note, beat_frames);
 }
 
 void pk_voice_release(PkVoice *v)
 {
     if (!v->active || v->env.stage == ENV_RELEASE || v->fade_step > 0.0f)
         return;
+    env_release(&v->env2);
     if (v->env.release_frames > 0.0f) {
         env_release(&v->env);
     } else {
@@ -422,6 +490,79 @@ static float oscillator(PkVoice *v)
     return y;
 }
 
+/* The desktop's voice filter: its coefficients when asked (every 16 frames), then one sample. */
+static float voice_filter(PkVoice *v, float x, int coefs)
+{
+    if (coefs) {
+        float oct = v->flt_oct + v->mod_oct;
+        if (v->lfo_target == PK_LFO_CUTOFF)
+            oct += v->lfo_now * 4.0f * v->lfo_depth;              /* the desktop's kLfoCutoffOctaves */
+        float hz = 20.0f * pk_exp2f(oct > 0.0f ? oct : 0.0f);
+        const float top = 0.45f * (float)v->rate;
+        hz = hz < top ? hz : top;
+        const float g = pk_tanf(PK_PI * hz / (float)v->rate);
+        v->flt_a1 = 1.0f / (1.0f + g * (g + v->flt_k));
+        v->flt_a2 = g * v->flt_a1;
+        v->flt_a3 = g * v->flt_a2;
+    }
+    const float s1 = v->flt_ic1, s2 = v->flt_ic2;
+    const float v3 = x - s2;
+    const float v1 = v->flt_a1 * s1 + v->flt_a2 * v3;
+    const float v2 = s2 + v->flt_a2 * s1 + v->flt_a3 * v3;
+    v->flt_ic1 = 2.0f * v1 - s1;
+    v->flt_ic2 = 2.0f * v2 - s2;
+    return v->flt_mode == PK_FILTER_HIGH ? x - v->flt_k * v1 - v2 : v->flt_mode == PK_FILTER_BAND ? v1 : v2;
+}
+
+/* The modulator: ENV 2 or LFO 2 a frame, its routes worked out every 16 frames. */
+static void voice_modulate(PkVoice *v, int every16)
+{
+    float src, unit;                                            /* -1..1 (LFO) or 0..1 (ENV); and 0..1 */
+    if (v->mod_type == PK_MOD_ENV) {
+        src = env_next(&v->env2);
+        unit = src;
+    } else {
+        const uint32_t was = v->lfo2_ph;
+        v->lfo2_ph += v->lfo2_dph;
+        if (v->lfo2_ph < was) {
+            v->lfo2_rng = next_rng(v->lfo2_rng);
+            v->lfo2_held = (float)(v->lfo2_rng >> 8) / 8388608.0f - 1.0f;
+        }
+        if (!every16)
+            return;
+        src = lfo_shape_at(v->lfo2_shape, v->lfo2_ph, v->lfo2_held) * v->lfo2_depth;
+        unit = 0.5f + 0.5f * src;
+    }
+    if (!every16)
+        return;
+    float pitch = 0.0f, oct = 0.0f, vol = 1.0f, pan = 0.0f, duty = 0.0f, rate = 0.0f;
+    for (int r = 0; r < 2; r++) {
+        const float a = v->mod_amt[r], m = src * a;
+        switch (v->mod_dest[r]) {
+        case PK_DEST_PITCH: pitch += m * 12.0f; break;
+        case PK_DEST_CUTOFF: oct += m * 6.0f; break;
+        case PK_DEST_VOLUME: {                                  /* full at the source's top (a negative amount: bottom) */
+            const float u = a >= 0.0f ? unit : 1.0f - unit, mag = a >= 0.0f ? a : -a;
+            vol *= 1.0f - mag * (1.0f - u);
+            break;
+        }
+        case PK_DEST_PAN: pan += m; break;
+        case PK_DEST_TIMBRE: duty += 0.5f * m; break;
+        case PK_DEST_LFO_RATE: rate += 2.0f * m; break;
+        default: break;
+        }
+    }
+    v->mod_pitch = pitch;
+    v->mod_oct = oct;
+    v->mod_vol = vol;
+    v->mod_pan = pan;
+    v->mod_duty = duty;
+    if (rate != 0.0f) {
+        const float d = (float)v->lfo_dph_base * pk_exp2f(rate);
+        v->lfo_dph = (uint32_t)(int32_t)(d < 2147483000.0f ? d : 2147483000.0f);
+    }
+}
+
 void pk_voice_render(PkVoice *v, float *out, unsigned frames)
 {
     if (!v->active)
@@ -434,28 +575,36 @@ void pk_voice_render(PkVoice *v, float *out, unsigned frames)
             v->sweep += v->sweep_per_frame;
             repitch = every16;
         }
+        float pitch = 0.0f;                                    /* the shaper's: the desktop's pitchNow_ */
+        if (v->penv != 0.0f) {
+            pitch = v->penv;
+            v->penv *= v->penv_mul;
+            if (v->penv < 1.0e-4f && v->penv > -1.0e-4f)
+                v->penv = 0.0f;
+        }
         if (v->lfo_target) {
             v->lfo_now = lfo_value(v);
             const uint32_t was = v->lfo_ph;
             v->lfo_ph += v->lfo_dph;
             if (v->lfo_ph < was) {                             /* a new cycle: RANDOM's next value */
-                uint32_t x = v->lfo_rng;
-                x ^= x << 13;
-                x ^= x >> 17;
-                x ^= x << 5;
-                v->lfo_rng = x;
-                v->lfo_held = (float)(x >> 8) / 8388608.0f - 1.0f;
+                v->lfo_rng = next_rng(v->lfo_rng);
+                v->lfo_held = (float)(v->lfo_rng >> 8) / 8388608.0f - 1.0f;
             }
-            if (v->lfo_target == PK_LFO_PITCH) {
-                const float pitch = v->lfo_now * 12.0f * v->lfo_depth * v->lfo_depth;   /* fine at small depths */
-                if (every16 && pitch != v->lfo_pitch) {
-                    v->lfo_pitch = pitch;
-                    repitch = 1;
-                }
-            } else if (v->lfo_target == PK_LFO_DUTY) {
-                float d = v->duty_base + 0.5f * v->lfo_depth * v->lfo_now;
-                v->duty = d < 1.0f / 256.0f ? 1.0f / 256.0f : d > 255.0f / 256.0f ? 255.0f / 256.0f : d;
-            }
+            if (v->lfo_target == PK_LFO_PITCH)
+                pitch += v->lfo_now * 12.0f * v->lfo_depth * v->lfo_depth;   /* fine at small depths */
+        }
+        if (v->mod_on)
+            voice_modulate(v, every16);
+        pitch += v->mod_pitch;
+        if (v->lfo_target == PK_LFO_DUTY || v->mod_duty != 0.0f) {
+            float d = v->duty_base + v->mod_duty;
+            if (v->lfo_target == PK_LFO_DUTY)
+                d += 0.5f * v->lfo_depth * v->lfo_now;
+            v->duty = d < 1.0f / 256.0f ? 1.0f / 256.0f : d > 255.0f / 256.0f ? 255.0f / 256.0f : d;
+        }
+        if (every16 && pitch != v->lfo_pitch) {
+            v->lfo_pitch = pitch;
+            repitch = 1;
         }
         if (repitch)
             update_increment(v);
@@ -478,14 +627,20 @@ void pk_voice_render(PkVoice *v, float *out, unsigned frames)
             }
         }
         const float env = env_next(&v->env);
-        const float s = y * v->gain * v->fade * env * LEVEL;
+        float s = y * v->gain * v->fade * env * LEVEL;
+        if (v->flt_mode)
+            s = voice_filter(v, s, every16);          /* (every16 is the note's first frame too) */
+        s *= v->mod_vol;
         float l = s, r = s;
         if (v->lfo_target == PK_LFO_VOLUME) {
             const float g = 1.0f - v->lfo_depth * (0.5f - 0.5f * v->lfo_now);   /* full at the LFO's top */
             l *= g;
             r *= g;
-        } else if (v->lfo_target == PK_LFO_PAN) {
-            float pan = v->lfo_now * v->lfo_depth;
+        }
+        float pan = v->pan_base + v->mod_pan;
+        if (v->lfo_target == PK_LFO_PAN)
+            pan += v->lfo_now * v->lfo_depth;
+        if (pan != 0.0f) {
             pan = pan > 1.0f ? 1.0f : pan < -1.0f ? -1.0f : pan;
             if (pan > 0.0f)
                 l *= 1.0f - pan;
@@ -518,6 +673,10 @@ void pk_voice_cycle(const PkInstrument *in, const int16_t *tables, float *out, i
     flat.sweep = 0;
     PkVoice v;
     flat.lfo_target = PK_LFO_OFF;
+    flat.flt_mode = PK_FILTER_OFF;
+    flat.pitch_amt = 0;
+    flat.pan = 0;
+    flat.route_dest[0] = flat.route_dest[1] = PK_DEST_OFF;
     pk_voice_start(&v, &flat, 24, 1.0f, 44100u, tables, 24000.0f);
     if (!v.active) {
         for (int i = 0; i < points; i++)

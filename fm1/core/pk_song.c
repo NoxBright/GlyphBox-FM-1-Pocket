@@ -59,6 +59,13 @@ PkInstrument pk_instrument(uint8_t type, const char *name)
     in.volume = 0xC0;
     in.shape = type == PK_PULSE ? 0x80 : 0;
     in.sustain = 0xFF;
+    /* the EDIT page's: the filter open, a pluck for ENV 2, LFO 2 at 1.2 Hz full depth, nothing routed */
+    in.flt_cutoff = 0xFF;
+    in.env2_d = 0x40;
+    in.env2_r = 0x20;
+    in.lfo2_rate = 0x80;
+    in.lfo2_depth = 0xFF;
+    in.pitch_time = 0x40;
     for (int i = 0; i < PK_NAME && name && name[i]; i++)
         in.name[i] = name[i];
     return in;

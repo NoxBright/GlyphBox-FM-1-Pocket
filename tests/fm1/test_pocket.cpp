@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -911,4 +912,221 @@ TEST_CASE("pocket: panic (and so New Song and LOAD) silences the delay's echoes 
     }
     CHECK(tail > 0.01f); // STOP: the echoes ring on
     CHECK(after == 0.0f);
+}
+
+namespace {
+
+// One note on a Pocket voice for `frames`, in odd blocks; its output.
+std::vector<float> pocketNote(const PkInstrument& in, std::uint8_t note, int frames, int releaseAt = -1)
+{
+    PkVoice v;
+    pk_voice_start(&v, &in, note, 0.7f, 44100, waves().data(), 22050.0f);
+    std::vector<float> out(static_cast<std::size_t>(frames) * 2, 0.0f);
+    for (int at = 0; at < frames; at += 97) {
+        const int n = std::min(97, frames - at);
+        if (releaseAt >= at && releaseAt < at + n) {
+            pk_voice_render(&v, out.data() + 2 * at, static_cast<unsigned>(releaseAt - at));
+            pk_voice_release(&v);
+            pk_voice_render(&v, out.data() + 2 * releaseAt, static_cast<unsigned>(n - (releaseAt - at)));
+        } else {
+            pk_voice_render(&v, out.data() + 2 * at, static_cast<unsigned>(n));
+        }
+    }
+    return out;
+}
+
+double energy(const std::vector<float>& a, std::size_t from, std::size_t to, int channel = -1)
+{
+    double e = 0.0;
+    for (std::size_t i = from; i < to && i < a.size(); ++i) {
+        if (channel < 0 || static_cast<int>(i & 1u) == channel) {
+            e += static_cast<double>(a[i]) * a[i];
+        }
+    }
+    return e;
+}
+
+} // namespace
+
+TEST_CASE("pocket: an instrument's filter, pitch envelope and pan are the desktop's voice settings")
+{
+    struct Case {
+        std::uint8_t mode, cutoff, reso;
+        std::int8_t pitch;
+        std::uint8_t time;
+        std::int8_t pan;
+        std::uint8_t lfoTarget, lfoDepth;
+    };
+    const Case cases[] = {
+        {PK_FILTER_LOW, 0x90, 0x80, 0, 0, 0, 0, 0},     {PK_FILTER_HIGH, 0xA0, 0x20, 0, 0, 0, 0, 0},
+        {PK_FILTER_BAND, 0x98, 0xC0, 0, 0, 0, 0, 0},    {PK_FILTER_OFF, 0xFF, 0x00, 24, 0x50, 0, 0, 0},
+        {PK_FILTER_LOW, 0x70, 0x60, -12, 0x30, 0, 0, 0}, {PK_FILTER_OFF, 0xFF, 0x00, 0, 0, -60, 0, 0},
+        {PK_FILTER_OFF, 0xFF, 0x00, 0, 0, 100, 0, 0},    {PK_FILTER_LOW, 0x80, 0x90, 0, 0, 0, PK_LFO_CUTOFF, 0xC0},
+    };
+    for (const Case& c : cases) {
+        // a saw, something to filter; a sine under a pitch sweep (a saw's band-limited tables change with the pitch,
+        // a moment apart on the two sides, and with them the harmonics: not this test's subject)
+        PkInstrument in = chip(PK_WAVE, c.pitch ? 0 : 2);
+        in.flt_mode = c.mode;
+        in.flt_cutoff = c.cutoff;
+        in.flt_reso = c.reso;
+        in.pitch_amt = c.pitch;
+        in.pitch_time = c.time;
+        in.pan = c.pan;
+        in.lfo_target = c.lfoTarget;
+        in.lfo_depth = c.lfoDepth;
+        in.lfo_rate = 0x90;
+        const std::vector<float> a = pocketNote(in, 45, 30000);
+        ChipVoice dv;
+        ChipParams cp;
+        cp.volume = in.volume;
+        cp.shape = in.shape;
+        model::VoiceSettings vs;
+        vs.filter = c.mode;
+        vs.cutoffDrop = static_cast<std::uint8_t>(0xFF - c.cutoff);
+        vs.resonance = c.reso;
+        vs.pitchAmount = c.pitch;
+        vs.pitchTime = c.time;
+        vs.pan = c.pan;
+        vs.lfoTarget = c.lfoTarget;
+        vs.lfoDepth = c.lfoDepth;
+        vs.lfoRate = 0x90;
+        dv.start(InstrumentType::Wave, cp, EnvelopeParams{}, 45, 0.7f, 44100, nullptr, &vs, 22050.0);
+        std::vector<float> b(a.size(), 0.0f);
+        for (int at = 0; at < 30000; at += 97) {
+            dv.render(b.data() + 2 * at, std::min(97, 30000 - at));
+        }
+        INFO("mode ", int(c.mode), " cutoff ", int(c.cutoff), " pitch ", int(c.pitch), " pan ", int(c.pan), " lfo ",
+             int(c.lfoTarget));
+        if (c.pitch == 0) {
+            double ref = 0.0;
+            const double share = shareOff(a, b, ref);
+            INFO("error share ", share);
+            CHECK(ref > 1.0);
+            CHECK(share < 1e-3);
+        } else {
+            // a pitch sweep: single precision (the FM-1's) and the desktop's double drift apart in phase, so the
+            // two are compared as heard, window by window: the pitch (zero crossings) and the loudness
+            for (int w = 0; w + 2500 <= 30000; w += 2500) {
+                int za = 0, zb = 0;
+                double ea = 0.0, eb = 0.0;
+                for (int i = w + 1; i < w + 2500; ++i) {
+                    const std::size_t k = 2 * static_cast<std::size_t>(i);
+                    za += (a[k] >= 0.0f) != (a[k - 2] >= 0.0f);
+                    zb += (b[k] >= 0.0f) != (b[k - 2] >= 0.0f);
+                    ea += static_cast<double>(a[k]) * a[k];
+                    eb += static_cast<double>(b[k]) * b[k];
+                }
+                INFO("window ", w, " crossings ", za, " vs ", zb, " energy ", ea, " vs ", eb);
+                CHECK(std::abs(za - zb) <= 2);
+                CHECK(std::abs(ea - eb) <= 0.03 * eb);
+            }
+        }
+    }
+}
+
+TEST_CASE("pocket: the modulator's routes (ENV 2 or LFO 2: pitch, cutoff, volume, pan)")
+{
+    // ENV 2 held full, PITCH at +127: the note an octave up, exactly
+    PkInstrument in = chip(PK_WAVE, 0);
+    in.env2_a = 0;
+    in.env2_s = 0xFF;
+    in.route_dest[0] = PK_DEST_PITCH;
+    in.route_amt[0] = 127;
+    const std::vector<float> up = pocketNote(in, 45, 8000);
+    const std::vector<float> octave = pocketNote(chip(PK_WAVE, 0), 57, 8000);
+    double ref = 0.0;
+    CHECK(shareOff(up, octave, ref) < 1e-6);
+
+    // ENV 2 decaying to nothing, VOLUME at +127: the note follows it down; unrouted it sustains
+    PkInstrument vol = chip(PK_PULSE, 0x80);
+    vol.env2_a = 0;
+    vol.env2_d = 0x30;
+    vol.env2_s = 0;
+    vol.route_dest[0] = PK_DEST_VOLUME;
+    vol.route_amt[0] = 127;
+    const std::vector<float> fading = pocketNote(vol, 45, 44100);
+    PkInstrument plain = vol;
+    plain.route_dest[0] = PK_DEST_OFF;
+    const std::vector<float> held = pocketNote(plain, 45, 44100);
+    CHECK(energy(fading, 2 * 30000, 2 * 44100) < 1e-6 * energy(held, 2 * 30000, 2 * 44100));
+    CHECK(energy(fading, 0, 200) > 0.5 * energy(held, 0, 200)); // full at the start
+
+    // ENV 2 full, CUTOFF at +127 on a low filter: brighter (more energy through) than the filter alone
+    PkInstrument dark = chip(PK_WAVE, 2);
+    dark.flt_mode = PK_FILTER_LOW;
+    dark.flt_cutoff = 0x30;
+    PkInstrument opened = dark;
+    opened.env2_a = 0;
+    opened.env2_s = 0xFF;
+    opened.route_dest[1] = PK_DEST_CUTOFF;
+    opened.route_amt[1] = 127;
+    CHECK(energy(pocketNote(opened, 45, 8000), 0, 16000) > 2.0 * energy(pocketNote(dark, 45, 8000), 0, 16000));
+
+    // LFO 2 (a square) to PAN: the sides take turns; the same with the modulator on ENV: centred
+    PkInstrument pan = chip(PK_PULSE, 0x80);
+    pan.mod_type = PK_MOD_LFO;
+    pan.lfo2_shape = 2;
+    pan.lfo2_rate = 0x90;
+    pan.lfo2_depth = 0xFF;
+    pan.route_dest[0] = PK_DEST_PAN;
+    pan.route_amt[0] = 127;
+    const std::vector<float> p = pocketNote(pan, 45, 44100);
+    const double l = energy(p, 0, 2 * 1000, 0), r = energy(p, 0, 2 * 1000, 1);
+    CHECK(r > 10.0 * l + 1e-9); // the square's top: right
+    PkInstrument still = pan;
+    still.env2_a = 0;
+    still.env2_s = 0xFF;
+    still.mod_type = PK_MOD_ENV; // ENV 2 at 1: right, all the time
+    const std::vector<float> q = pocketNote(still, 45, 8000);
+    CHECK(energy(q, 0, 16000, 0) < 1e-9);
+    // nothing routed: exactly the plain voice (the modulator costs nothing then)
+    PkInstrument idle = chip(PK_PULSE, 0x80);
+    idle.mod_type = PK_MOD_LFO;
+    idle.route_dest[0] = PK_DEST_PITCH; // a destination without an amount: off
+    CHECK(pocketNote(idle, 45, 4000) == pocketNote(chip(PK_PULSE, 0x80), 45, 4000));
+}
+
+TEST_CASE("pocket: an instrument's glide makes the same events as 0G on every step")
+{
+    auto withGlide = std::make_unique<PkSong>(), with0G = std::make_unique<PkSong>();
+    for (PkSong* s : {withGlide.get(), with0G.get()}) {
+        pk_song_clear(s);
+        s->instruments[0] = pk_instrument(PK_PULSE, "LEAD");
+        const std::uint8_t notes[4] = {48, 55, 52, 60};
+        for (int i = 0; i < 4; ++i) {
+            s->phrases[0].steps[i * 2].note = notes[i];
+            s->phrases[0].steps[i * 2].instrument = 0;
+        }
+        s->rows[0][0] = 0;
+    }
+    withGlide->instruments[0].glide = 0x08;
+    for (int i = 0; i < 4; ++i) { // (step 0 too: the phrase loops, and its first note glides from the last)
+        with0G->phrases[0].steps[i * 2].cmd = PK_CMD_GLIDE;
+        with0G->phrases[0].steps[i * 2].cmd_value = 0x08;
+    }
+    auto events = [](const PkSong* s) {
+        PkSeq q;
+        pk_seq_init(&q, 44100);
+        pk_seq_play(&q, s, 0);
+        std::vector<PkEvent> ev(64);
+        std::vector<std::tuple<std::uint32_t, int, int, int, int>> out;
+        std::uint32_t at = 0;
+        for (int b = 0; b < 400; ++b, at += 256) {
+            const int n = pk_seq_advance(&q, s, 256, ev.data(), 64);
+            for (int i = 0; i < n; ++i) {
+                const PkEvent& e = ev[static_cast<std::size_t>(i)];
+                out.emplace_back(at + e.frame, e.action, e.note, e.pitch, e.legato);
+            }
+        }
+        return out;
+    };
+    const auto a = events(withGlide.get()), b = events(with0G.get());
+    CHECK(a.size() == b.size());
+    CHECK(a == b);
+    int legato = 0;
+    for (const auto& e : a) {
+        legato += std::get<4>(e);
+    }
+    CHECK(legato >= 3); // every note after the very first glides in
 }

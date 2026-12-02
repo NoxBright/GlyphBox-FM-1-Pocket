@@ -107,8 +107,28 @@ typedef struct {
     uint8_t lfo_depth;
     uint8_t lfo_sync;       /* 0 free, 1 a note value at the tempo */
     char name[PK_NAME];
+    /* the EDIT page: the desktop's voice filter, pitch envelope and pan (VoiceSettings), and the Pocket's own
+     * modulator (a second envelope or a second LFO, routed twice) and default glide */
+    uint8_t flt_mode;       /* PK_FILTER_OFF, LOW, HIGH, BAND */
+    uint8_t flt_cutoff;     /* 20 Hz .. 20 kHz; FF */
+    uint8_t flt_reso;       /* 0-100 %; 00 */
+    uint8_t flt_key;        /* key tracking: FF moves the cutoff an octave an octave (from C-5) */
+    uint8_t mod_type;       /* PK_MOD_ENV or PK_MOD_LFO: which of the two below runs (both kept) */
+    uint8_t env2_a, env2_d, env2_s, env2_r;            /* as the main envelope's */
+    uint8_t lfo2_shape, lfo2_rate, lfo2_depth, lfo2_sync;   /* as LFO 1's */
+    uint8_t route_dest[2];  /* PK_DEST_* */
+    int8_t route_amt[2];    /* -127..127 */
+    int8_t pitch_amt;       /* semitones at the note's start, -48..48 (the desktop's pitchAmount) */
+    uint8_t pitch_time;     /* how fast it falls back: 5 ms .. 2 s */
+    uint8_t glide;          /* a new note on a sounding one glides to it, xx/16 semitone a tick (0G's); 00 off */
+    int8_t pan;             /* -127 left .. 127 right */
 } PkInstrument;
-enum { PK_LFO_OFF = 0, PK_LFO_PITCH = 1, PK_LFO_VOLUME = 2, PK_LFO_PAN = 4, PK_LFO_DUTY = 5 };
+enum { PK_LFO_OFF = 0, PK_LFO_PITCH = 1, PK_LFO_VOLUME = 2, PK_LFO_CUTOFF = 3, PK_LFO_PAN = 4, PK_LFO_DUTY = 5 };
+enum { PK_MOD_ENV = 0, PK_MOD_LFO = 1 };
+/* where a route of the modulator goes; its amount at full scale: PITCH 12 semitones, CUTOFF 6 octaves, VOLUME all
+ * of it, PAN all the way, TIMBRE half a pulse's duty, LFO RATE two octaves of LFO 1's rate */
+enum { PK_DEST_OFF, PK_DEST_PITCH, PK_DEST_CUTOFF, PK_DEST_VOLUME, PK_DEST_PAN, PK_DEST_TIMBRE, PK_DEST_LFO_RATE,
+       PK_DESTS };
 enum { PK_LFO_SHAPES = 5 };
 
 /* The mixer: each track's channel strip as the desktop's (volume (v/FF)^2, pan as a balance, 80 the centre), its
@@ -249,6 +269,18 @@ typedef struct {
     uint32_t lfo_ph, lfo_dph;
     float lfo_depth, lfo_now, lfo_held, lfo_pitch, duty_base;
     uint32_t lfo_rng;
+    uint32_t lfo_dph_base;          /* LFO 1's step before the LFO RATE route */
+    /* the filter (one channel: the voice is mono until its pan), the pitch envelope, the pan */
+    uint8_t flt_mode;
+    float flt_oct, flt_k, flt_a1, flt_a2, flt_a3, flt_ic1, flt_ic2;
+    float penv, penv_mul, pan_base;
+    /* the modulator and its routes, worked out every 16 frames */
+    uint8_t mod_on, mod_type, mod_dest[2], lfo2_shape;
+    float mod_amt[2];
+    PkEnvelope env2;
+    uint32_t lfo2_ph, lfo2_dph, lfo2_rng;
+    float lfo2_depth, lfo2_held;
+    float mod_pitch, mod_oct, mod_vol, mod_pan, mod_duty;
 } PkVoice;
 
 /* `beat_frames`: a beat at the tempo, for an LFO synced to it (rate * 60 / tempo). */

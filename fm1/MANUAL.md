@@ -118,6 +118,7 @@ One instrument, with a picture of its waveform and of its envelope.
 - **K1** changes the field under the cursor: the instrument (`INS`), its type, then the type's fields.
 - On the envelope (the bottom row) **K1–K4** are attack, decay, sustain and release.
 - Note keys play it; **PLAY** loops the phrase you came from.
+- **EDIT** opens the instrument's EDIT page (below); EDIT again comes back.
 
 | Field | Range |
 |---|---|
@@ -133,6 +134,26 @@ One instrument, with a picture of its waveform and of its envelope.
 
 ## 5. The pages
 
+### INSTRUMENT EDIT (EDIT on INSTRUMENT)
+
+The instrument's finer part, on one page: **PRESET** chooses the row, **K1–K4** set its four values, **EDIT** goes
+back. The pictures show the filter's response (left) and the modulator's shape (right).
+
+| Row | K1 | K2 | K3 | K4 |
+|---|---|---|---|---|
+| FLT, the filter | Mode: OFF, LOW, HIGH, BAND | Cutoff, 20 Hz–20 kHz | Resonance | Key tracking: higher notes brighter (FF: an octave an octave, from C-5) |
+| MOD, the modulator: ENV 2 (attack, decay, sustain, release) or LFO 2 (shape, rate, depth, sync); **SEL** switches, and both are kept | A or shape | D or rate | S or depth | R or sync |
+| MOD>, its two routes | Where the first goes | How much, + or − | Where the second goes | How much |
+| PITCH | A drop or rise at the note's start, in semitones (±48) | How fast it falls back, 5 ms–2 s | Glide: a new note on a sounding one slides to it, as `0G` on every step | Pan |
+
+The routes go to **PIT** (pitch, ±12 semitones at full), **CUT** (the filter's cutoff, ±6 octaves; the filter must be
+on), **VOL** (volume: full at the modulator's top, a negative amount at its bottom), **PAN**, **TIM** (a pulse's duty,
+the only timbre yet) or **RAT** (LFO 1's rate, ±2 octaves). Choosing a destination with no amount gives it `+40`.
+Nothing routed, the modulator does nothing and costs nothing.
+
+The filter, the pitch envelope and pan are the desktop's voice settings (its VOICE screen), the same sound; the
+modulator and its routes, key tracking and glide are the Pocket's own, and a desktop project has nothing like them.
+
 ### ENV
 
 The envelope full size. **K1–K4**: attack, decay, sustain, release. **REPEAT** (PRESET down, K1) cycles the attack
@@ -145,7 +166,7 @@ The LFO of one instrument, with a picture of its shape at its depth.
 | Field | |
 |---|---|
 | INS | The instrument |
-| TARGET | OFF, PITCH (up to ±12 semitones, finer at small depths), VOLUME, PAN, DUTY (pulse only) |
+| TARGET | OFF, PITCH (up to ±12 semitones, finer at small depths), VOLUME, CUTOFF (the instrument's filter, ±4 octaves), PAN, DUTY (pulse only) |
 | SHAPE | SINE, TRIANGLE, SQUARE, SAW (falling), RANDOM (a new value each cycle) |
 | RATE | 0.05–30 Hz; with SYNC, a note value at the tempo: 1/1 … 1/64, dotted and triplet ones too |
 | DEPTH | `00`–`FF` (choosing a target with no depth sets it to `40`) |

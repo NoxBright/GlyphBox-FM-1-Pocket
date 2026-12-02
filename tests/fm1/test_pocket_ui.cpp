@@ -409,6 +409,8 @@ TEST_CASE("pocket ui: FX sets a track's filter, drive and send (ALGO the track) 
     CHECK(lead.lfo_target == PK_LFO_PITCH);
     CHECK(lead.lfo_depth == 0x40); // a target with no depth gets some
     r.turn(PK_E_K1, 2);
+    CHECK(lead.lfo_target == PK_LFO_CUTOFF);
+    r.turn(PK_E_K1, 1);
     CHECK(lead.lfo_target == PK_LFO_PAN);
     r.turn(PK_E_K1, 5);
     CHECK(lead.lfo_target == PK_LFO_DUTY);
@@ -581,6 +583,64 @@ TEST_CASE("pocket ui: on SONG, K1 below 00 (or K2 below it) leaves the cell empt
     CHECK(r.song->rows[0][1] == 0x00);
 }
 
+TEST_CASE("pocket ui: EDIT on INSTRUMENT opens its EDIT page (EDIT again: back); elsewhere the phrase's")
+{
+    Rig r;
+    r.press(PK_B_EDIT); // on SONG: the phrase tools
+    CHECK(r.ui.screen == PK_PG_EDIT);
+    r.press(PK_B_EDIT);
+    r.turn(PK_E_TAB, 2); // INSTRUMENT 00, the lead
+    r.press(PK_B_EDIT);
+    CHECK(r.ui.screen == PK_PG_SYNTH);
+    PkInstrument& in = r.song->instruments[0];
+    // FLT: K1 the mode, K2 the cutoff, K3 the resonance, K4 key tracking
+    r.turn(PK_E_K1, 1);
+    r.turn(PK_E_K2, -1);
+    r.turn(PK_E_K3, 2);
+    r.turn(PK_E_K4, 1);
+    CHECK(in.flt_mode == PK_FILTER_LOW);
+    CHECK(in.flt_cutoff == 0xFE);
+    CHECK(in.flt_reso == 4);
+    CHECK(in.flt_key == 1);
+    // MOD: ENV 2's A D S R; SEL switches to LFO 2 (both kept)
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, 1);
+    r.turn(PK_E_K3, 1);
+    CHECK(in.env2_a == 1);
+    CHECK(in.env2_s == 1);
+    r.press(PK_B_SEL);
+    CHECK(in.mod_type == PK_MOD_LFO);
+    r.turn(PK_E_K1, 2);
+    r.turn(PK_E_K4, 1);
+    CHECK(in.lfo2_shape == 2);
+    CHECK(in.lfo2_sync == 1);
+    r.press(PK_B_SEL);
+    CHECK(in.mod_type == PK_MOD_ENV);
+    CHECK(in.env2_a == 1); // kept
+    // MOD>: two routes; a destination chosen with no amount gets one
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, 2);
+    CHECK(in.route_dest[0] == PK_DEST_CUTOFF);
+    CHECK(in.route_amt[0] == 0x40);
+    r.turn(PK_E_K4, -1);
+    CHECK(in.route_amt[1] == -1);
+    r.turn(PK_E_K3, 1);
+    CHECK(in.route_dest[1] == PK_DEST_PITCH);
+    CHECK(in.route_amt[1] == -1); // an amount already set stays
+    // PITCH: K1 a semitone a click, K2 the time, K3 glide, K4 pan
+    r.turn(PK_E_ROW, 5);
+    r.turn(PK_E_K1, -3);
+    r.turn(PK_E_K3, 1);
+    r.turn(PK_E_K4, -2);
+    CHECK(in.pitch_amt == -3);
+    CHECK(in.glide == 1);
+    CHECK(in.pan == -4);
+    CHECK(r.key(5, true).instrument == 0); // the keys play the page's instrument
+    CHECK(r.press(PK_B_PLAY).play == PK_DO_PHRASE);
+    r.press(PK_B_EDIT);
+    CHECK(r.ui.screen == PK_SCR_INSTRUMENT);
+}
+
 TEST_CASE("pocket ui: PLAY plays the song row or the phrase on screen, or stops")
 {
     Rig r;
@@ -712,6 +772,33 @@ TEST_CASE("pocket ui: every screen matches its golden image")
         lead.lfo_sync = 1;
         lead.lfo_target = PK_LFO_DUTY;
         checkGolden("lfo_random_sync", r.screen());
+    }
+    {
+        Rig r;
+        r.turn(PK_E_TAB, 2);
+        PkInstrument& lead = r.song->instruments[0];
+        lead.flt_mode = PK_FILTER_LOW;
+        lead.flt_cutoff = 0x80;
+        lead.flt_reso = 0xA0;
+        lead.flt_key = 0x40;
+        lead.env2_a = 0x10;
+        lead.env2_d = 0x60;
+        lead.env2_s = 0x30;
+        lead.env2_r = 0x40;
+        lead.route_dest[0] = PK_DEST_CUTOFF;
+        lead.route_amt[0] = 0x50;
+        lead.pitch_amt = 12;
+        lead.pitch_time = 0x30;
+        lead.pan = -0x20;
+        r.press(PK_B_EDIT);
+        checkGolden("synth", r.screen());
+        lead.mod_type = PK_MOD_LFO;
+        lead.lfo2_shape = 1;
+        lead.lfo2_depth = 0xC0;
+        lead.route_dest[1] = PK_DEST_PAN;
+        lead.route_amt[1] = -0x30;
+        r.turn(PK_E_ROW, 1);
+        checkGolden("synth_lfo", r.screen());
     }
     {
         Rig r;

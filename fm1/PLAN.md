@@ -147,6 +147,15 @@ pass and every erase; 40 s of random input in fm1-emu without a fault; the saved
 power-on checks (REC: update mode), and HOME at power-on skips it; safe mode, the chip's update mode and m-bootloader
 are fm1-base's, under any app.
 
+**The instrument's EDIT page (2026-12-02, the owner's design).** One page from EDIT on INSTRUMENT (EDIT again: back),
+four rows of four values on K1-K4: FLT (the desktop's voice filter: mode, cutoff, resonance; and key tracking), MOD
+(ENV 2 or LFO 2, SEL switching, both kept), MOD> (two routes: PITCH, CUTOFF, VOLUME, PAN, TIMBRE, LFO 1's RATE, a
+signed amount), PITCH (the desktop's pitch envelope, glide by default, pan), with the filter's response and the
+modulator's shape. LFO 1 gains the desktop's CUTOFF target. Checked against the desktop's ChipVoice with its
+VoiceSettings (the filter's three modes, pan, LFO 1 on the cutoff sample for sample; the pitch envelope window by
+window: single precision and double drift apart in phase under a sweep); the routes and glide by their own tests.
+An instrument is 46 bytes in a song now; songs saved before read with the defaults.
+
 **P4: on the device.** The owner installs it; nothing is flashed to hardware without them.
 
 Later, if the processor allows: CEPH and SHARK, samples, MIDI in, Bluetooth.

@@ -374,11 +374,14 @@ static void tick(PkSeq *q, const PkSong *s, uint32_t frame)
         int any = play_now;
         if (play_now) {
             if (e.action == PK_ACT_ON) {
-                if (e.cmd == PK_CMD_GLIDE && e.cmd_value > 0 && t->note_on) {
-                    /* 0G: the voice stays; its pitch moves from the old note to the new one */
+                /* 0G, or the instrument's own glide (its EDIT page) when the step has no 0G */
+                const uint8_t glide = e.cmd == PK_CMD_GLIDE ? e.cmd_value
+                                      : t->instrument < PK_INSTRUMENTS ? s->instruments[t->instrument].glide : 0;
+                if (glide > 0 && t->note_on) {
+                    /* the voice stays; its pitch moves from the old note to the new one */
                     t->pitch = (int16_t)clampi((t->base_note - e.note) * 16 + t->pitch, -MAX_PITCH, MAX_PITCH);
                     t->base_note = e.note;
-                    t->glide = e.cmd_value;
+                    t->glide = glide;
                     e.legato = 1;
                 } else {
                     start_note(t, &e);

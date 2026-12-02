@@ -74,6 +74,23 @@ std::unique_ptr<PkSong> fullSong(std::uint32_t seed)
         in.lfo_rate = r.byte();
         in.lfo_depth = r.byte();
         in.lfo_sync = static_cast<std::uint8_t>(r.below(2));
+        in.flt_mode = static_cast<std::uint8_t>(r.below(PK_FILTER_MODES));
+        in.flt_cutoff = r.byte();
+        in.flt_reso = r.byte();
+        in.flt_key = r.byte();
+        in.mod_type = static_cast<std::uint8_t>(r.below(2));
+        in.env2_a = r.byte(), in.env2_d = r.byte(), in.env2_s = r.byte(), in.env2_r = r.byte();
+        in.lfo2_shape = static_cast<std::uint8_t>(r.below(PK_LFO_SHAPES));
+        in.lfo2_rate = r.byte(), in.lfo2_depth = r.byte();
+        in.lfo2_sync = static_cast<std::uint8_t>(r.below(2));
+        for (int k = 0; k < 2; ++k) {
+            in.route_dest[k] = static_cast<std::uint8_t>(r.below(PK_DESTS));
+            in.route_amt[k] = static_cast<std::int8_t>(r.below(255) - 127);
+        }
+        in.pitch_amt = static_cast<std::int8_t>(r.below(97) - 48);
+        in.pitch_time = r.byte();
+        in.glide = r.byte();
+        in.pan = static_cast<std::int8_t>(r.below(255) - 127);
     }
     PkMix& m = s->mix;
     for (int t = 0; t < PK_TRACKS; ++t) {
@@ -231,10 +248,10 @@ TEST_CASE("pocket file: values out of range are read as empty or their defaults,
     b[544] = 0x33;                  // command 33
     const std::size_t inst = 540 + std::size_t{PK_PHRASES} * PK_STEPS * 6;
     b[inst] = 9;                    // type 9
-    b[inst + 25 + 2] = 0;           // instrument 01 (a WAVE): shape 0, fine
-    b[inst + 25 + 5] = 0x40;        // crush 40
-    b[inst + 25 + 11] = 3;          // LFO target 3 (the desktop's cutoff: not the Pocket's)
-    b[inst + 25 + 12] = 9;          // LFO shape 9
+    b[inst + PK_FILE_INSTRUMENT + 2] = 0;   // instrument 01 (a WAVE): shape 0, fine
+    b[inst + PK_FILE_INSTRUMENT + 5] = 0x40; // crush 40
+    b[inst + PK_FILE_INSTRUMENT + 11] = 6;  // LFO target 6 (the desktop's TIMBRE: not the Pocket's)
+    b[inst + PK_FILE_INSTRUMENT + 12] = 9;  // LFO shape 9
     const std::size_t mix = inst + std::size_t{PK_INSTRUMENTS} * PK_FILE_INSTRUMENT;
     b[mix + 16] = 7;                // filter 7
     auto s = std::make_unique<PkSong>();
@@ -288,6 +305,33 @@ TEST_CASE("pocket file: a song saved before the drive's mix and output (a 70-byt
         b->mix.drive_out[t] = a->mix.drive_out[t];
     }
     CHECK(same(*a, *b)); // all else as saved
+}
+
+TEST_CASE("pocket file: a song saved before the EDIT page (25-byte instruments) reads with its defaults")
+{
+    const auto a = fullSong(17);
+    const auto now = bytesOf(*a);
+    const std::size_t inst = 540 + std::size_t{PK_PHRASES} * PK_STEPS * 6;
+    std::vector<std::uint8_t> old(now.begin(), now.begin() + static_cast<long>(inst));
+    old[5] = PK_FILE_INSTRUMENT_FIRST;
+    for (int i = 0; i < PK_INSTRUMENTS; ++i) { // each instrument's first 25 bytes only
+        const auto at = now.begin() + static_cast<long>(inst + std::size_t(i) * PK_FILE_INSTRUMENT);
+        old.insert(old.end(), at, at + PK_FILE_INSTRUMENT_FIRST);
+    }
+    old.insert(old.end(), now.end() - PK_FILE_MIX, now.end());
+    auto b = std::make_unique<PkSong>();
+    REQUIRE(pk_song_read(b.get(), old.data(), static_cast<std::uint32_t>(old.size())) == 0);
+    for (int i = 0; i < PK_INSTRUMENTS; ++i) {
+        const PkInstrument d = pk_instrument(a->instruments[i].type, nullptr);
+        PkInstrument& got = b->instruments[i];
+        CHECK(got.flt_mode == d.flt_mode);
+        CHECK(got.flt_cutoff == d.flt_cutoff);
+        CHECK(got.route_dest[0] == PK_DEST_OFF);
+        CHECK(got.pitch_amt == 0);
+        CHECK(got.glide == 0);
+        CHECK(got.volume == a->instruments[i].volume); // the first fields as saved
+        CHECK(std::memcmp(got.name, a->instruments[i].name, PK_NAME) == 0);
+    }
 }
 
 TEST_CASE("pocket store: slots save and read back; the FM-1 opens the one saved last")
