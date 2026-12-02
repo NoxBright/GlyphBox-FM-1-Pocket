@@ -93,21 +93,23 @@ The volume is `(v/FF)²`, as on the desktop: `C0` is about −5 dB, `FF` full.
 
 A step is 6 ticks; a beat is 4 steps. Each command acts on its own step, as on the desktop.
 
-| Code | Name | Value |
-|---|---|---|
-| `0A xy` | Arpeggio | The note, +x, +y semitones, one a tick |
-| `0U xx` | Slide up | Up by xx/16 semitone a tick |
-| `0D xx` | Slide down | Down by xx/16 semitone a tick |
-| `0G xx` | Glide | To this note, xx/16 semitone a tick, without a new attack |
-| `0V xy` | Vibrato | Speed x, depth y |
-| `0T xy` | Tremolo | Speed x, depth y |
-| `0I xx` | Fade in | Level up by xx a tick |
-| `0O xx` | Fade out | Level down by xx a tick |
-| `0C xy` | Cut | Level x/F at tick y (x = 0: release) |
-| `0Q xx` | Delay | The step xx ticks late |
-| `0R xy` | Retrigger | The note again every y ticks, x/16 quieter each time |
-| `0X xx` | Kill | Release and stop the effects at tick xx |
-| `0Y xx` | Chance | Play the step with chance xx/FF (the song's seed makes it repeatable) |
+| Code | Name | What x and y (or xx) do | Example |
+|---|---|---|---|
+| `0A xy` | Arpeggio | The note, then +x, then +y semitones, one a tick, over and over | `0A C4` on C-4: C-4, C-5, E-4 (C = 12, an octave; 4, a major third). `0A 47`: a major chord; `0A 37`: minor |
+| `0U xx` | Slide up | Up by xx/16 semitone a tick, this step | `0U 10`: a semitone a tick |
+| `0D xx` | Slide down | Down by xx/16 semitone a tick | `0D 08`: half a semitone a tick |
+| `0G xx` | Glide | From the note before to this one, xx/16 semitone a tick, without a new attack | `0G 08`: a slow portamento |
+| `0V xy` | Vibrato | x the speed, y the depth (F: about ±2 semitones) | `0V 43`: gentle |
+| `0T xy` | Tremolo | x the speed, y the depth (the level dips) | `0T 8F`: a fast pulse |
+| `0I xx` | Fade in | Level up by xx a tick, this step. A note starts at full level, so it is heard after a fade out or cut | `0O 40` on one step, `0I 20` on the next: down, then back up |
+| `0O xx` | Fade out | Level down by xx a tick, this step | `0O 20`: silent in 8 ticks |
+| `0C xy` | Cut | Level x/F at tick y (x = 0: release) | `0C 03`: released at tick 3; `0C 82`: half level at tick 2 |
+| `0Q xx` | Delay | The step xx ticks late | `0Q 03`: half a step late (swing) |
+| `0R xy` | Retrigger | The note again every y ticks, x/16 quieter each time | `0R 02`: a roll; `0R 42`: a roll that dies away |
+| `0X xx` | Kill | Release and stop the step's effects at tick xx | `0X 04`: cut short at tick 4 |
+| `0Y xx` | Chance | Play the step with chance xx/FF (the song's seed makes it repeatable) | `0Y 80`: half the time |
+
+On the FM-1, HELP's COMMANDS part has these too (ARP on PHRASE opens it nearby).
 
 ### INSTRUMENT
 
