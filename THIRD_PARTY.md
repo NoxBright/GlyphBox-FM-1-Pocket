@@ -1,6 +1,8 @@
 # Third‑party code, assets and dependencies
 
-GlyphBox is MIT‑licensed. Everything listed here must be MIT‑compatible (MIT, BSD, zlib, Boost, public domain/CC0). **No GPL/LGPL.** See PLAN.md §5.1.
+GlyphBox’s own source is MIT-licensed. The desktop app uses MIT-compatible
+dependencies. The FM-1 firmware is distributed under GPL-3.0-only as a whole.
+See the firmware notes below and PLAN.md §5.1.
 
 Add a row in the same change that brings anything in. Code copied from a reference project keeps its original licence header.
 

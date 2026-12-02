@@ -1,7 +1,6 @@
 # GlyphBox FM-1 Pocket — Manual
 
-*For the development build (package identity `FM-1_6400`). It describes what is built today; what is not built yet is
-listed at the end.*
+*For GlyphBox Pocket on M-VAVE FM-1. The package identity is `FM-1_639`.*
 
 GlyphBox Pocket is a small edition of the GlyphBox tracker for the M-VAVE FM-1. It has eight tracks of chip
 instruments (pulse, wave and noise), a filter, drive and delay on every track, an LFO on every instrument, and four
@@ -14,13 +13,14 @@ On the FM-1 itself, **ARP** opens HELP at the part about the screen you are on.
 
 ## 1. Getting started
 
-Install the firmware (section 10) and switch the FM-1 on. It opens the song you saved last, or the demo song the first
-time.
+Install the firmware (section 10) and switch the FM-1 on. A release opens the last
+saved song or starts with a blank song and four starter instruments. On a first
+boot of a development build, the demo opens instead.
 
-1. Press **PLAY**: the demo plays from the song row under the cursor. **PLAY** again stops.
-2. Turn **SELECT** one click right: the **PHRASE** screen, showing the phrase under the song's cursor.
-3. Turn **PRESET** to move to an empty step and press a note key: the note is written, and the cursor moves down.
-4. Press **PLAY** to hear the phrase loop.
+1. From **SONG**, press **SEL** on a cell to open its phrase. An empty cell gets a new phrase.
+2. On **PHRASE**, turn **PRESET** to move to an empty step, then press a note key. The note is entered and the cursor moves down.
+3. Press **PLAY** to hear the phrase loop, then press **PLAY** again to stop.
+4. Press **HOME** to return to **SONG**, then press **PLAY** to hear the song from the selected row.
 5. Press **SAVE** to keep the song in its slot.
 
 ## 2. The panel

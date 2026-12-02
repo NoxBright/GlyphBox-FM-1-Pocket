@@ -1,0 +1,7 @@
+{
+  "what": "An eight-track music tracker for the FM-1. Build songs from reusable 16-step phrases, shape pulse, wave and noise instruments, and use tracker commands, filter, drive and delay. Save up to four songs on the device.",
+  "author": "NoxBright",
+  "kinds": ["tracker"],
+  "image": "fm1/docs/screen.png",
+  "color": "#50C8FF"
+}
