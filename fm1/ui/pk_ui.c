@@ -1745,6 +1745,15 @@ PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
     if (in->enc[PK_E_TAB] && ui->screen == PK_PG_FX) {
         ui->page_col = (uint8_t)ui_clamp(ui->page_col + in->enc[PK_E_TAB], 0, PK_TRACKS - 1);   /* FX: the track */
     } else if (in->enc[PK_E_TAB]) {
+        /* SONG -> PHRASE: the phrase under the song's cursor, as SEL would (an empty cell: the phrase shown before) */
+        const uint8_t cell = s->rows[ui->song_row][ui->song_track];
+        if (ui->screen == PK_SCR_SONG && in->enc[PK_E_TAB] == 1 && cell < PK_PHRASES) {
+            if (cell != ui->phrase)
+                ui->phrase_row = 0;
+            ui->phrase = cell;
+            ui->last_phrase = cell;
+            ui->track = ui->song_track;
+        }
         if (ui->screen < PK_TABS)
             go_tab(ui, ((ui->screen + in->enc[PK_E_TAB]) % PK_TABS + PK_TABS) % PK_TABS);
         else

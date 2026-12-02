@@ -480,6 +480,23 @@ TEST_CASE("pocket ui: FX in detail: ALGO right opens the field's effect, K1-K4 a
     CHECK(r.ui.fx_detail == 0);
 }
 
+TEST_CASE("pocket ui: SELECT from SONG to PHRASE opens the phrase under the song's cursor")
+{
+    Rig r;
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_COL, 1); // row 01, the bass: phrase 05
+    r.turn(PK_E_TAB, 1);
+    CHECK(r.ui.screen == PK_SCR_PHRASE);
+    CHECK(r.ui.phrase == 5);
+    CHECK(r.ui.track == 1);
+    r.turn(PK_E_TAB, -1);
+    r.turn(PK_E_COL, 4); // track 6: an empty cell keeps the phrase shown before
+    r.turn(PK_E_TAB, 1);
+    CHECK(r.ui.phrase == 5);
+    CHECK(r.ui.track == 1);
+    CHECK(r.song->rows[1][5] == PK_EMPTY); // and makes none
+}
+
 TEST_CASE("pocket ui: PLAY plays the song row or the phrase on screen, or stops")
 {
     Rig r;

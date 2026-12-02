@@ -8,7 +8,8 @@
  * solid block.
  *
  * Controls (the FM-1's printed names):
- *   SELECT knob  the tabs: SONG, PHRASE, INSTRUMENT (from a page: back to the tabs)
+ *   SELECT knob  the tabs: SONG, PHRASE, INSTRUMENT (from a page: back to the tabs); from SONG to PHRASE it
+ *                opens the phrase under the song's cursor
  *   PRESET knob  the cursor up / down        ALGO knob  the cursor between columns
  *   K1..K4       depend on the screen:
  *                  SONG        K1 the cell's phrase, K2 by 16
