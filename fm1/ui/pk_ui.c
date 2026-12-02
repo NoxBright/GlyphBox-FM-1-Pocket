@@ -1610,8 +1610,8 @@ static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, i
         copy_name(t, in->name, PK_NAME);
         text(c, 96, y, t, 2, PK_C_NAME);
         break;
-    case 2: text(c, 0, y, type_name(in->type), 2, PK_C_TITLE); break;
-    case 3:
+    case 1: text(c, 0, y, type_name(in->type), 2, PK_C_TITLE); break;
+    case 2:
         if (in->type == PK_PULSE) {
             hex2(t, (uint8_t)in->sweep);
             field(c, 0, y, "SWEEP", t, in->sweep ? PK_C_VALUE : PK_C_EMPTY, row == DT_SWEEP);
@@ -1619,7 +1619,7 @@ static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, i
             text(c, 4, y + 4, "NOTHING MORE FOR THIS ENGINE YET.", 1, PK_C_LABEL);
         }
         break;
-    case 5: {
+    case 4: {
         if (in->type == PK_NONE)
             break;
         synth_label(c, "ENV2", row == DT_ENV2);
@@ -1630,7 +1630,7 @@ static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, i
         }
         break;
     }
-    case 6:
+    case 5:
         if (in->type == PK_NONE)
             break;
         synth_label(c, "LFO2", row == DT_LFO2);
@@ -1639,7 +1639,7 @@ static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, i
         text(c, 114, y, t, 2, lfo_on ? PK_C_VALUE : PK_C_EMPTY);
         text(c, 156, y, in->lfo2_sync ? "SY" : "FR", 2, lfo_on ? PK_C_NAME : PK_C_EMPTY);
         break;
-    case 7: {
+    case 6: {
         static const char *const hints[DT_ROWS] = {"K1 THE INSTRUMENT", "K1 SWEEP: THE PITCH SLIDES, +/-",
                                                    "K1-K4 A D S R", "K1 SHAPE  K2 RATE  K3 SYNC"};
         if (in->type != PK_NONE)
@@ -1652,11 +1652,11 @@ static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, i
         break;
     default: break;
     }
-    /* ENV 2 (left) and LFO 2 (right), lines 9-15; lit when the matrix uses them */
-    if (i >= 8 && i <= 14 && in->type != PK_NONE) {
-        const int top = pk_ui_line_y(9), h = 7 * PK_UI_LINE_H;
-        draw_env2_shape(c, in, 2, top, 116, h, env_on ? PK_C_ACCENT2 : PK_C_EMPTY);
-        draw_lfo_shape(c, in->lfo2_shape, 1.0f, 122, top, 116, h, lfo_on ? PK_C_ACCENT2 : PK_C_EMPTY);
+    /* ENV 2 (lines 8-11) above LFO 2 (lines 12-15), each the screen's width; lit when the matrix uses them */
+    if (i >= 7 && i <= 14 && in->type != PK_NONE) {
+        const int h = 4 * PK_UI_LINE_H - 2;             /* (a 2 px gap between them) */
+        draw_env2_shape(c, in, 4, pk_ui_line_y(8), 232, h, env_on ? PK_C_ACCENT2 : PK_C_EMPTY);
+        draw_lfo_shape(c, in->lfo2_shape, 1.0f, 4, pk_ui_line_y(12) + 2, 232, h, lfo_on ? PK_C_ACCENT2 : PK_C_EMPTY);
     }
 }
 
