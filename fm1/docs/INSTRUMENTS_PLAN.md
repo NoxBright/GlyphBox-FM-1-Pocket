@@ -108,6 +108,11 @@ Each engine is one step. It lands as a commit of its own, with its own decision 
   not explained yet (the emulator counts instructions, and soft float's cost depends on the values); it is not
   more. Over 12 s the same song before Phase 0 read 85.6 %: this song is far past a real one, and the headroom left
   for the engines is what each engine's step measures.
+- **Memory** (fm1-base's build report): RAM .data+.bss 69,448 → 74,392 B of 98,304 (+4,944: the song's 32
+  instruments +1,248, the 16 voices' matrix state the rest), **23,912 B free**; the pool unchanged, 321,196 of
+  344,064 (22,868 free); the image 126,828 → 131,100 B. CEPH's tables (generated at boot, into RAM) must fit in
+  what is free: about 23 KB of RAM, or the pool's 22 KB.
+- **Phase 0 is done**: every item above is built and measured. Next: WAVES.
 
 ## Each engine's step
 
