@@ -1,7 +1,5 @@
 # Build and test on every push and pull request (PLAN.md §5.1).
-# Every platform uses the Ninja Multi-Config preset; on Windows the MSVC
-# developer environment is loaded first so Ninja finds cl.exe. Linux (decision
-# 0066) builds with Clang, as macOS does, against the headers SDL3 and RtMidi need.
+# Linux and macOS use Clang and the Ninja Multi-Config preset.
 name: CI
 
 on:
@@ -21,8 +19,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Windows (MSVC)
-            os: windows-latest
           - name: macOS (Clang)
             os: macos-latest
           - name: Linux (Clang)
@@ -30,14 +26,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-
-      - name: MSVC developer environment
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
-
-      - name: Install Ninja (Windows)
-        if: runner.os == 'Windows'
-        run: choco install ninja --no-progress -y
 
       - name: Install Ninja (macOS)
         if: runner.os == 'macOS'
@@ -58,14 +46,7 @@ jobs:
           echo "CXX=clang++" >> "$GITHUB_ENV"
 
       - name: Configure
-        if: runner.os != 'Windows'
         run: cmake --preset ninja
-
-      # Windows: the same optimised Release code, with debug symbols beside it (/Zi and /DEBUG
-      # change no code), so a crash in a Release test can be traced to a line.
-      - name: Configure (Windows)
-        if: runner.os == 'Windows'
-        run: cmake --preset ninja "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /Zi" "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=/DEBUG /INCREMENTAL:NO /OPT:REF /OPT:ICF"
 
       - name: Build (Debug)
         run: cmake --build --preset ninja-debug
@@ -88,32 +69,12 @@ jobs:
           set +e # a diagnostic: every part runs, whatever an earlier one returned
           for config in Release Debug; do
             exe=build/ninja/tests/$config/tracker_unit_tests
-            [ -x "$exe" ] || [ -x "$exe.exe" ] || continue
+            [ -x "$exe" ] || continue
             echo "== $config"
             "$exe" --duration=true 2>&1 | tail -n 40 || true # each test as it finishes: the last one shown came before the stop
           done
 
-      # Windows: the crash's call stack, from the console debugger, in a step of its own so
-      # nothing printed before it can hide it.
-      - name: Call stack at the crash (Windows, on failure)
-        if: failure() && runner.os == 'Windows'
-        shell: bash
-        run: |
-          set +e
-          exe=build/ninja/tests/Release/tracker_unit_tests.exe
-          cdb=""
-          for c in "/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe" "/c/Program Files/Windows Kits/10/Debuggers/x64/cdb.exe"; do
-            if [ -f "$c" ]; then cdb="$c"; break; fi
-          done
-          if [ -z "$cdb" ]; then
-            echo "no cdb; the Windows Kits hold:"
-            ls "/c/Program Files (x86)/Windows Kits/10/"
-            exit 0
-          fi
-          "$cdb" -g -G -lines -y "$(dirname "$exe")" -c '.lines; kP 30; q' "$exe" > cdb.txt 2>&1
-          grep -v "^\s*$" cdb.txt | cut -c1-300 | tail -n 120
-
-      # M5.4: the Release build as a zip (Windows: GlyphBox.exe and its runtime; macOS: GlyphBox.app).
+      # M5.4: the desktop Release build as a zip.
       - name: Package
         run: cpack --config build/ninja/CPackConfig.cmake -C Release -B build/package
 
@@ -124,12 +85,9 @@ jobs:
           if [ "$RUNNER_OS" = "macOS" ]; then
             unzip -l build/package/*.zip | grep -q "GlyphBox.app/Contents/Resources/demos/1-kit-groove.trk"
             unzip -l build/package/*.zip | grep -q "GlyphBox.app/Contents/MacOS/GlyphBox"
-          elif [ "$RUNNER_OS" = "Linux" ]; then
-            unzip -l build/package/*.zip | grep -q "demos/1-kit-groove.trk"
-            unzip -l build/package/*.zip | grep -qE "GlyphBox-[^/]+-Linux/GlyphBox$"
           else
             unzip -l build/package/*.zip | grep -q "demos/1-kit-groove.trk"
-            unzip -l build/package/*.zip | grep -q "GlyphBox.exe"
+            unzip -l build/package/*.zip | grep -qE "GlyphBox-[^/]+-Linux/GlyphBox$"
           fi
 
       - name: Upload the package

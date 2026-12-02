@@ -97,7 +97,7 @@ Golden screens replay input logs from `tests/golden/*.log` headless and compare 
 $env:TRACKER_UPDATE_GOLDENS = "1"; ctest --preset msvc-debug -R golden; Remove-Item Env:TRACKER_UPDATE_GOLDENS
 ```
 
-CI (`.github/workflows/ci.yml`) builds and tests Debug and Release on Windows (MSVC), macOS (Clang) and Linux (Clang) for every push.
+CI (`.github/workflows/ci.yml`) builds and tests Debug and Release on macOS and Linux with Clang.
 
 ## Licence
 

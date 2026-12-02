@@ -23,6 +23,8 @@ has the full control and command reference.
 
 ## Install
 
+Download the `.fwsc` from the [latest GlyphBox Pocket release](https://github.com/NoxBright/GlyphBox-FM-1-Pocket/releases/latest).
+
 Back up any work you want to keep before switching firmware. Pocket stores up to
 four songs in its own format. Projects and samples from other FM-1 firmware need
 to stay with the firmware that created them.
