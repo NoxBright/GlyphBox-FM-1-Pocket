@@ -42,7 +42,6 @@ static float pk_sin_turn(uint32_t k, uint32_t n)
 }
 
 /* ---- the WAVE tables ---- */
-#define PK_WAVE_ONE 16384.0f      /* a table's full scale (1.0) as stored */
 
 /* Amplitude of harmonic h of a shape, as a sine term and a cosine term (the desktop's harmonic()). */
 static void harmonic(int shape, int h, float *s, float *c)
@@ -231,7 +230,7 @@ static void step_lfsr(PkVoice *v)
 
 static void update_increment(PkVoice *v)
 {
-    const float semis = v->note + v->sweep;
+    const float semis = v->note + v->pitch + v->sweep;
     float inc = 440.0f * pk_exp2f((semis - 57.0f) / 12.0f) / (float)v->rate;
     inc = inc < 1.0e-6f ? 1.0e-6f : inc > 0.49f ? 0.49f : inc;
     v->inc = inc;
@@ -283,6 +282,7 @@ void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain
     update_increment(v);
     env_start(&v->env, in, v->rate);
     v->gain = gain;
+    v->gain_target = gain;
     v->fade = 1.0f;
     v->active = 1;
     /* CRUSH c (1-F) keeps 2^(16 - c) levels, F two (the sign): crush_levels holds c itself (see render) */
@@ -299,6 +299,30 @@ void pk_voice_release(PkVoice *v)
         env_release(&v->env);
         v->fade_step = 1.0f / maxf(1.0f, DECLICK_SECONDS * (float)v->rate);
     }
+}
+
+void pk_voice_set_pitch(PkVoice *v, float semitones)
+{
+    if (v->active && semitones != v->pitch) {
+        v->pitch = semitones;
+        update_increment(v);
+    }
+}
+
+void pk_voice_set_note(PkVoice *v, uint8_t note)
+{
+    if (v->active) {
+        v->note = (float)note + v->fine;
+        update_increment(v);
+    }
+}
+
+void pk_voice_set_gain(PkVoice *v, float gain)
+{
+    v->gain_target = gain;
+    const float frames = maxf(1.0f, DECLICK_SECONDS * (float)v->rate);   /* the desktop's 5 ms glide */
+    const float d = gain - v->gain;
+    v->gain_step = (d < 0.0f ? -d : d) / frames;
 }
 
 static float oscillator(PkVoice *v)
@@ -399,6 +423,17 @@ void pk_voice_render(PkVoice *v, float *out, unsigned frames)
             const float half = (float)(1u << (16 - v->crush_levels)) * 0.5f;
             y = pk_roundf(y * half) / half;
         }
+        if (v->gain != v->gain_target) {
+            if (v->gain < v->gain_target) {
+                v->gain += v->gain_step;
+                if (v->gain > v->gain_target)
+                    v->gain = v->gain_target;
+            } else {
+                v->gain -= v->gain_step;
+                if (v->gain < v->gain_target)
+                    v->gain = v->gain_target;
+            }
+        }
         const float env = env_next(&v->env);
         const float s = y * v->gain * v->fade * env * LEVEL;
         out[2 * i] += s;
@@ -415,5 +450,42 @@ void pk_voice_render(PkVoice *v, float *out, unsigned frames)
                 return;
             }
         }
+    }
+}
+
+void pk_voice_cycle(const PkInstrument *in, const int16_t *tables, float *out, int points)
+{
+    /* the oscillator itself, no envelope: a note whose cycle is exactly `points` frames long */
+    PkInstrument flat = *in;
+    flat.attack = flat.decay = flat.release = flat.repeat = 0;
+    flat.sustain = 0xFF;
+    flat.sweep = 0;
+    PkVoice v;
+    pk_voice_start(&v, &flat, 24, 1.0f, 44100u, tables);
+    if (!v.active) {
+        for (int i = 0; i < points; i++)
+            out[i] = 0.0f;
+        return;
+    }
+    v.inc = 1.0f / (float)points;
+    v.dph = (uint32_t)(4294967296.0f / (float)points);
+    if (v.type == PK_WAVE && v.tables) {
+        int level = PK_WAVE_LEVELS - 1;
+        while (level > 0 && (float)(1 << level) * v.inc >= 0.45f)
+            level--;
+        v.table = v.tables + ((uint32_t)v.shape * PK_WAVE_LEVELS + (uint32_t)level) * PK_WAVE_SIZE;
+    } else if (v.type == PK_NOISE) {
+        v.noise_inc = 0.5f;
+        v.lowpass_coef = 1.0f;
+    }
+    for (int i = 0; i < points; i++) {
+        float y = oscillator(&v);
+        if (v.crush_levels == 15) {
+            y = y >= 0.0f ? 0.5f : -0.5f;
+        } else if (v.crush_levels) {
+            const float half = (float)(1u << (16 - v.crush_levels)) * 0.5f;
+            y = pk_roundf(y * half) / half;
+        }
+        out[i] = y;
     }
 }

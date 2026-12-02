@@ -1,19 +1,28 @@
 /* SPDX-License-Identifier: MIT */
-/* GlyphBox Pocket: the screens, 240 x 240, for the M-VAVE FM-1 (fm1/PLAN.md, P2). Portable C11 like fm1/core: the
- * FM-1 app draws them line by line; the desktop draws them whole for golden images (tests/fm1).
+/* GlyphBox Pocket: the screens, 240 x 240, for the M-VAVE FM-1 (fm1/PLAN.md). Portable C11 like fm1/core: the FM-1
+ * app draws them line by line; the desktop draws them whole for golden images (tests/fm1).
  *
- * Screens: SONG -> CHAIN -> PHRASE -> INSTRUMENT, and PROJECT. A header line (16 px, Torrent 1x), then 16 lines
- * (14 px, Torrent 2x: 20 characters), one per step. GlyphBox's colours and conventions: --- and -- for empty, OFF,
- * hex ids, the playing step green with a play mark, the cursor a solid block.
+ * Three tabs, SONG -> PHRASE -> INSTRUMENT, and pages: FX, ENV, LFO, EDIT, PROJECT, HELP, MIXER. A header line
+ * (16 px, Torrent 1x: the tabs, the tempo), then 16 lines (14 px, Torrent 2x: 20 characters). GlyphBox's colours,
+ * themes and conventions: --- and -- for empty, OFF, hex ids, the playing step green with a play mark, the cursor a
+ * solid block.
  *
  * Controls (the FM-1's printed names):
- *   SELECT knob  cursor up / down             ALGO knob  cursor between columns
- *   PRESET knob  value -1 / +1                K1 knob    value in big steps (an octave, 16, 10 BPM)
- *   SEL          into what is under the cursor (an empty cell or step: a new chain or phrase)
- *   HOME         back out a level             GLO        PROJECT
- *   PLAY         play this song row / chain / phrase, or stop
- *   REC          clear the field              EDIT       OFF (a phrase's note)
- *   ARP          copy the row                 SEQ        paste it
+ *   SELECT knob  the tabs: SONG, PHRASE, INSTRUMENT (from a page: back to the tabs)
+ *   PRESET knob  the cursor up / down        ALGO knob  the cursor between columns
+ *   K1..K4       depend on the screen:
+ *                  SONG        K1 the cell's phrase, K2 by 16
+ *                  PHRASE      K1 the note (on the instrument column: the instrument), K2 the volume,
+ *                              K3 the command, K4 its value
+ *                  INSTRUMENT  K1 the field under the cursor; on the envelope: K1 attack, K2 decay, K3 sustain,
+ *                              K4 release
+ *                  pages       K1 the field under the cursor (MIXER: K1 volume, K2 pan, K3 mute, K4 master)
+ *   SEL          open what is under the cursor: a song cell's phrase (an empty cell gets a new one), a phrase
+ *                step's instrument; on PROJECT and EDIT, do the row's action
+ *   HOME         SONG                          GLO   PROJECT (name, tempo, theme, save, load)
+ *   FX ENV LFO EDIT  their pages               ARP   HELP     SEQ  MIXER   (pressed again: back to the tab)
+ *   SAVE         quick save to the song's slot PLAY  play this song row / phrase, or stop
+ *   REC          clear the field (an empty note: OFF)
  *   OCT- OCT+    the keyboard's octave
  *   note keys    PHRASE: write the note (and the instrument, on an empty step), then the next row; elsewhere play it
  */
@@ -31,13 +40,19 @@ enum { PK_UI_W = 240, PK_UI_H = 240, PK_UI_LINES = 17, PK_UI_HEADER_H = 16, PK_U
 /* Buttons and knobs, in fm1-base's order (plat.h B_*, EN_*): the app passes its bits straight through. */
 enum { PK_B_FX, PK_B_SEL, PK_B_ENV, PK_B_LFO, PK_B_EDIT, PK_B_GLO, PK_B_HOME, PK_B_SAVE, PK_B_ARP, PK_B_SEQ,
        PK_B_PLAY, PK_B_REC, PK_B_OCTDN, PK_B_OCTUP };
-enum { PK_E_ROW, PK_E_COL, PK_E_VALUE, PK_E_BIG, PK_E_K2, PK_E_K3, PK_E_K4, PK_E_COUNT };
+enum { PK_E_TAB, PK_E_COL, PK_E_ROW, PK_E_K1, PK_E_K2, PK_E_K3, PK_E_K4, PK_E_COUNT };
 
-enum { PK_SCR_SONG, PK_SCR_CHAIN, PK_SCR_PHRASE, PK_SCR_INSTRUMENT, PK_SCR_PROJECT };
+/* The tabs, then the pages. */
+enum { PK_SCR_SONG, PK_SCR_PHRASE, PK_SCR_INSTRUMENT, PK_TABS,
+       PK_PG_FX = PK_TABS, PK_PG_ENV, PK_PG_LFO, PK_PG_EDIT, PK_PG_PROJECT, PK_PG_HELP, PK_PG_MIXER };
 
-/* GlyphBox's colour roles (ui/src/palette.cpp, the default theme). */
+/* GlyphBox's colour roles (ui/src/palette.cpp) and its five themes. */
 enum { PK_C_PANEL, PK_C_GRID, PK_C_EMPTY, PK_C_LABEL, PK_C_TEXT, PK_C_VALUE, PK_C_NAME, PK_C_TITLE, PK_C_CURSOR,
-       PK_C_CURSOR_TEXT, PK_C_ACCENT2, PK_C_PLAY, PK_C_WARN, PK_C_COUNT };
+       PK_C_CURSOR_TEXT, PK_C_ACCENT, PK_C_ACCENT2, PK_C_PLAY, PK_C_WARN, PK_C_COUNT };
+enum { PK_THEMES = 5 };
+const char *pk_theme_name(int theme);       /* DEFAULT, HIGH CONTRAST, AMBER, MOSS, PAPER */
+
+enum { PK_SLOTS = 4 };                      /* songs kept on the FM-1 */
 
 typedef struct {
     uint32_t pressed;               /* buttons that went down this frame: bit PK_B_* */
@@ -46,45 +61,53 @@ typedef struct {
     int8_t key_up;                  /* a note key released this frame, or -1 */
 } PkInput;
 
-/* What the app should do after an input: play, stop, or sound a note. */
-enum { PK_DO_NONE, PK_DO_STOP, PK_DO_SONG, PK_DO_CHAIN, PK_DO_PHRASE };
+/* What the app should do after an input: play, stop, sound a note, save, load. */
+enum { PK_DO_NONE, PK_DO_STOP, PK_DO_SONG, PK_DO_PHRASE };
 typedef struct {
     uint8_t play;                   /* PK_DO_* */
-    uint8_t track;                  /* the chain or phrase preview's track */
-    uint8_t id;                     /* PK_DO_SONG: the row; CHAIN, PHRASE: its id */
+    uint8_t track;                  /* the phrase preview's track */
+    uint8_t id;                     /* PK_DO_SONG: the row; PK_DO_PHRASE: the phrase */
     int16_t note;                   /* >= 0: sound this note now ... */
     uint8_t instrument;             /* ... with this instrument */
     uint8_t release;                /* 1: release the sounding audition */
     uint8_t edited;                 /* the song changed */
+    uint8_t save;                   /* 1 + the slot to save the song to */
+    uint8_t load;                   /* 1 + the slot to load from */
+    uint8_t clear;                  /* 1: start a new, empty song */
 } PkUiOut;
 
 typedef struct {
-    uint8_t screen;
-    uint8_t track;                  /* the track the chain and phrase screens belong to */
-    uint8_t song_row, song_track, song_top;   /* the song's cursor (row, track) and the first row shown */
-    uint8_t chain, chain_row, chain_col;
+    uint8_t screen;                 /* a tab or a page */
+    uint8_t tab;                    /* the tab a page goes back to */
+    uint8_t track;                  /* the track the phrase screen belongs to */
+    uint8_t song_row, song_track, song_top;
     uint8_t phrase, phrase_row, phrase_col;
-    uint8_t instrument, inst_row;
-    uint8_t project_row;
+    uint8_t instrument, inst_row, inst_col;
+    uint8_t page_row, page_col;     /* the cursor on a page */
+    uint8_t help_top;
+    uint8_t slot;                   /* the song's slot: SAVE writes it */
     int8_t octave;                  /* the keyboard's: key 0 is F of this octave */
-    uint8_t last_chain, last_phrase, last_note, last_instrument, last_volume;
+    uint8_t last_phrase, last_note, last_instrument, last_volume, last_cmd;
     int8_t sounding_key;            /* the key the audition is sounding, or -1 */
-    uint8_t clip_kind;              /* what was copied: 0 nothing, else the screen it came from */
-    PkStep clip_step;
-    PkChainStep clip_chain;
-    uint8_t clip_cell;
+    uint8_t has_clip;
+    PkPhrase clip;                  /* EDIT's copy */
     char message[21];               /* shown in the header for a moment */
     uint8_t message_frames;
+    uint8_t meter[PK_TRACKS];       /* each track's level for the mixer, 0-255 (the app fills it) */
     const uint8_t (*font)[7];       /* Torrent: 95 glyphs from ' ', 7 rows each, MSB = left pixel */
-    uint16_t colour[PK_C_COUNT];    /* RGB565, byte-swapped if the screen wants it */
+    const int16_t *tables;          /* the WAVE tables (pk_waves_build), for the waveform */
+    uint16_t colour[PK_THEMES][PK_C_COUNT];   /* RGB565, byte-swapped if the screen wants it */
 } PkUi;
 
-/* `font`: the Torrent glyphs; `swap`: 1 to store pixels byte-swapped (the FM-1's panel takes big-endian RGB565). */
-void pk_ui_init(PkUi *ui, const uint8_t (*font)[7], int swap);
+/* `font`: the Torrent glyphs; `tables`: the WAVE tables; `swap`: 1 to store pixels byte-swapped (the FM-1's panel
+ * takes big-endian RGB565). */
+void pk_ui_init(PkUi *ui, const uint8_t (*font)[7], const int16_t *tables, int swap);
 
 /* One frame's input against the song (edits it), with the sequencer to know whether it plays. */
 PkUiOut pk_ui_input(PkUi *ui, PkSong *song, const PkSeq *seq, const PkInput *in);
 
+/* A message in the header for a moment (the app's: "SAVED"). */
+void pk_ui_say(PkUi *ui, const char *message);
 /* Ages the header message; call once a frame. */
 void pk_ui_tick(PkUi *ui);
 

@@ -1,29 +1,50 @@
 /* SPDX-License-Identifier: MIT */
-/* GlyphBox Pocket: the empty song and default instruments. */
+/* GlyphBox Pocket: the empty song, default instruments, the commands' names, the demo. */
 #include "pocket.h"
+
+const uint8_t PK_COMMAND_ORDER[PK_COMMANDS] = {
+    PK_CMD_NONE, PK_CMD_ARPEGGIO, PK_CMD_CUT, PK_CMD_SLIDE_DOWN, PK_CMD_GLIDE, PK_CMD_FADE_IN, PK_CMD_FADE_OUT,
+    PK_CMD_DELAY, PK_CMD_RETRIGGER, PK_CMD_TREMOLO, PK_CMD_SLIDE_UP, PK_CMD_VIBRATO, PK_CMD_KILL, PK_CMD_CHANCE,
+};
+
+const char *pk_command_code(uint8_t cmd)
+{
+    static const char *const codes[] = {"--", "0A", "0U", "0D", "0G", "0V", "0I", "0O", "0T", "0C", "0Q", "0R", "0Y", "0X"};
+    return cmd < sizeof codes / sizeof codes[0] ? codes[cmd] : "??";
+}
+
+const char *pk_command_name(uint8_t cmd)
+{
+    static const char *const names[] = {"",         "ARPEGGIO", "SLIDE UP", "SLIDE DOWN", "GLIDE",
+                                        "VIBRATO",  "FADE IN",  "FADE OUT", "TREMOLO",    "CUT",
+                                        "DELAY",    "RETRIGGER", "CHANCE",  "KILL"};
+    return cmd < sizeof names / sizeof names[0] ? names[cmd] : "";
+}
 
 void pk_song_clear(PkSong *s)
 {
-    uint8_t *p = (uint8_t *)s;
-    for (uint32_t i = 0; i < sizeof *s; i++)
-        p[i] = 0;
+    pk_zero(s, sizeof *s);
     s->tempo = PK_DEFAULT_TEMPO;
+    s->seed = 0x00C0FFEEu;                       /* the desktop's default */
     for (int r = 0; r < PK_ROWS; r++)
         for (int t = 0; t < PK_TRACKS; t++)
             s->rows[r][t] = PK_EMPTY;
-    for (int c = 0; c < PK_CHAINS; c++)
-        for (int i = 0; i < PK_STEPS; i++)
-            s->chains[c].steps[i].phrase = PK_EMPTY;
-    for (int p2 = 0; p2 < PK_PHRASES; p2++)
+    for (int p = 0; p < PK_PHRASES; p++)
         for (int i = 0; i < PK_STEPS; i++) {
-            s->phrases[p2].steps[i].note = PK_NOTE_EMPTY;
-            s->phrases[p2].steps[i].instrument = PK_EMPTY;
+            s->phrases[p].steps[i].note = PK_NOTE_EMPTY;
+            s->phrases[p].steps[i].instrument = PK_EMPTY;
         }
+    for (int t = 0; t < PK_TRACKS; t++) {
+        s->mix.volume[t] = 0xC0;
+        s->mix.pan[t] = 0x80;
+    }
+    s->mix.master = 0xFF;
 }
 
 PkInstrument pk_instrument(uint8_t type, const char *name)
 {
-    PkInstrument in = {0};
+    PkInstrument in;
+    pk_zero(&in, sizeof in);
     in.type = type;
     in.volume = 0xC0;
     in.shape = type == PK_PULSE ? 0x80 : 0;
@@ -33,7 +54,17 @@ PkInstrument pk_instrument(uint8_t type, const char *name)
     return in;
 }
 
-/* The demo: lead, bass, hat and pad at 140 BPM, each chain twice, the second time a fifth up. */
+static void transposed(PkSong *s, int to, int from, int semitones)
+{
+    s->phrases[to] = s->phrases[from];
+    for (int i = 0; i < PK_STEPS; i++) {
+        PkStep *st = &s->phrases[to].steps[i];
+        if (st->note < PK_NOTES)
+            st->note = (uint8_t)(st->note + semitones);
+    }
+}
+
+/* The demo: lead, bass, hat and pad at 140 BPM; row 01 plays the lead, bass and pad a fifth up. */
 void pk_song_demo(PkSong *s)
 {
     static const uint8_t lead[16] = {72, PK_NOTE_EMPTY, 75, PK_NOTE_EMPTY, 79, PK_NOTE_EMPTY, 77, 75,
@@ -43,6 +74,9 @@ void pk_song_demo(PkSong *s)
                                      PK_NOTE_EMPTY, 43};
     pk_song_clear(s);
     s->tempo = 140;
+    const char name[] = "DEMO";
+    for (int i = 0; name[i]; i++)
+        s->name[i] = name[i];
     s->instruments[0] = pk_instrument(PK_PULSE, "LEAD");
     s->instruments[0].shape = 0x40;
     s->instruments[0].decay = 0x50;
@@ -64,21 +98,25 @@ void pk_song_demo(PkSong *s)
         s->phrases[2].steps[i].note = (i & 1) ? PK_NOTE_EMPTY : 72;
     }
     s->phrases[0].steps[0].instrument = 0;
+    s->phrases[0].steps[4].cmd = PK_CMD_VIBRATO;         /* a held note sings */
+    s->phrases[0].steps[4].cmd_value = 0x43;
+    s->phrases[0].steps[9].cmd = PK_CMD_SLIDE_UP;        /* and one bends up */
+    s->phrases[0].steps[9].cmd_value = 0x04;
     s->phrases[1].steps[0].instrument = 1;
     s->phrases[2].steps[0].instrument = 2;
+    s->phrases[2].steps[14].cmd = PK_CMD_RETRIGGER;      /* a roll into the next bar */
+    s->phrases[2].steps[14].cmd_value = 0x22;
     s->phrases[3].steps[0].note = 55;
     s->phrases[3].steps[0].instrument = 3;
+    s->phrases[3].steps[0].cmd = PK_CMD_ARPEGGIO;        /* a major chord, arpeggiated */
+    s->phrases[3].steps[0].cmd_value = 0x47;
     s->phrases[3].steps[8].note = PK_NOTE_OFF;
-    s->chains[0].steps[0].phrase = 0;            /* each part, then again a fifth up */
-    s->chains[0].steps[1].phrase = 0;
-    s->chains[0].steps[1].transpose = 7;
-    s->chains[1].steps[0].phrase = 1;
-    s->chains[1].steps[1].phrase = 1;
-    s->chains[1].steps[1].transpose = 7;
-    s->chains[2].steps[0].phrase = 2;
-    s->chains[3].steps[0].phrase = 3;
-    s->chains[3].steps[1].phrase = 3;
-    s->chains[3].steps[1].transpose = 7;
-    for (int t = 0; t < 4; t++)
-        s->rows[0][t] = (uint8_t)t;
+    transposed(s, 4, 0, 7);
+    transposed(s, 5, 1, 7);
+    transposed(s, 6, 3, 7);
+    const uint8_t row0[4] = {0, 1, 2, 3}, row1[4] = {4, 5, 2, 6};
+    for (int t = 0; t < 4; t++) {
+        s->rows[0][t] = row0[t];
+        s->rows[1][t] = row1[t];
+    }
 }

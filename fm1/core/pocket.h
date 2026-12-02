@@ -1,15 +1,17 @@
 /* SPDX-License-Identifier: MIT */
-/* GlyphBox Pocket: the song, the sequencer and the chip voices, in C11 for the M-VAVE FM-1 (fm1/PLAN.md, P1).
+/* GlyphBox Pocket: the song, the sequencer and the chip voices, in C11 for the M-VAVE FM-1 (fm1/PLAN.md).
  * The same code builds on the desktop, where tests/fm1 checks it against GlyphBox's own engine.
  *
  * The rules are the desktop's (engine/include/tracker/engine/sequencer.hpp), with less of everything:
- *   Song rows hold a chain per track; a chain is 16 steps of (phrase, transpose); a phrase is 16 steps of
- *   (note, instrument, volume). Every track walks its own column: after a chain it takes the next row, and an
- *   empty cell (or the last row) sends it back to the top of its block of filled rows. A step lasts 6 ticks; a
- *   tick lasts rate * 60 / (tempo * 24) frames, exactly (the remainder carries). Notes are transposed by the chain
- *   step and the song, clamped to C-0..B-9. The instrument column sets the track's instrument until changed; OFF
- *   releases; stopping releases every note.
- *   Not yet (later milestones): tables, grooves, commands, FX, phrase length, live mode, play once.
+ *   Song rows hold a phrase per track (the Pocket has no chains: a song cell plays as a desktop chain of that one
+ *   phrase would). A phrase is 16 steps of (note, instrument, volume, command). Every track walks its own column:
+ *   after a phrase it takes the next row, and an empty cell (or the last row) sends it back to the top of its block
+ *   of filled rows. A step lasts 6 ticks; a tick lasts rate * 60 / (tempo * 24) frames, exactly (the remainder
+ *   carries). Notes are transposed by the song, clamped to C-0..B-9. The instrument column sets the track's
+ *   instrument until changed; OFF releases; stopping releases every note.
+ *   Commands (the desktop's ids, codes and meanings, decision 0019): 0A arpeggio, 0U / 0D slide, 0G glide,
+ *   0V vibrato, 0I / 0O fade, 0T tremolo, 0C cut, 0Q delay, 0R retrigger, 0X kill, 0Y chance.
+ *   Not yet: tables, grooves, the other commands, FX, phrase length, live mode, play once.
  *
  * No heap, no floats in the song, no doubles anywhere (the FM-1's FPU is single precision). */
 #ifndef GLYPHBOX_POCKET_H
@@ -24,11 +26,10 @@ extern "C" {
 enum {
     PK_TRACKS = 8,
     PK_ROWS = 64,           /* song rows 00-3F */
-    PK_CHAINS = 64,         /* chain ids 00-3F */
     PK_PHRASES = 128,       /* phrase ids 00-7F */
-    PK_STEPS = 16,          /* steps in a chain and in a phrase */
+    PK_STEPS = 16,          /* steps in a phrase */
     PK_INSTRUMENTS = 32,    /* instrument ids 00-1F */
-    PK_EMPTY = 0xFF,        /* an empty cell, chain step, instrument column */
+    PK_EMPTY = 0xFF,        /* an empty cell, instrument column */
     PK_NOTES = 120,         /* C-0 .. B-9; note 57 is A-4, 440 Hz */
     PK_NOTE_OFF = 0xFE,
     PK_NOTE_EMPTY = 0xFF,
@@ -39,7 +40,31 @@ enum {
     PK_MIN_TEMPO = 20,
     PK_MAX_TEMPO = 999,
     PK_NAME = 8,
+    PK_SONG_NAME = 12,
 };
+
+/* Commands: the desktop's ids (engine/include/tracker/engine/model/commands.hpp). 0 = none. */
+enum {
+    PK_CMD_NONE = 0x00,
+    PK_CMD_ARPEGGIO = 0x01,   /* 0A xy  note, +x, +y semitones, one a tick */
+    PK_CMD_SLIDE_UP = 0x02,   /* 0U xx  pitch up xx/16 semitone a tick, this step */
+    PK_CMD_SLIDE_DOWN = 0x03, /* 0D xx  down */
+    PK_CMD_GLIDE = 0x04,      /* 0G xx  glide to this note, xx/16 semitone a tick, no retrigger */
+    PK_CMD_VIBRATO = 0x05,    /* 0V xy  speed x, depth y */
+    PK_CMD_FADE_IN = 0x06,    /* 0I xx  level up xx a tick, this step */
+    PK_CMD_FADE_OUT = 0x07,   /* 0O xx  down */
+    PK_CMD_TREMOLO = 0x08,    /* 0T xy  speed x, depth y */
+    PK_CMD_CUT = 0x09,        /* 0C xy  level x/F at tick y (x 0: release) */
+    PK_CMD_DELAY = 0x0A,      /* 0Q xx  the step xx ticks late */
+    PK_CMD_RETRIGGER = 0x0B,  /* 0R xy  the note again every y ticks, level down x/16 each time */
+    PK_CMD_CHANCE = 0x0C,     /* 0Y xx  the note with chance xx/FF */
+    PK_CMD_KILL = 0x0D,       /* 0X xx  release and stop its effects at tick xx */
+};
+/* The Pocket's commands in the order the K3 knob steps through them, with their codes. */
+enum { PK_COMMANDS = 14 };   /* none + 13 */
+extern const uint8_t PK_COMMAND_ORDER[PK_COMMANDS];
+const char *pk_command_code(uint8_t cmd);   /* "0A" ..; "--" for none, "??" for an unknown id */
+const char *pk_command_name(uint8_t cmd);   /* "ARPEGGIO" .. */
 
 /* Instrument types: the desktop's chip instruments. */
 enum { PK_NONE = 0, PK_PULSE, PK_WAVE, PK_NOISE };
@@ -54,20 +79,13 @@ typedef struct {
     uint8_t instrument;     /* 00-1F, PK_EMPTY = keep the track's */
     uint8_t volume;         /* 00-FF, with PK_HAS_VOLUME */
     uint8_t flags;
+    uint8_t cmd;            /* PK_CMD_*, PK_CMD_NONE */
+    uint8_t cmd_value;
 } PkStep;
 
 typedef struct {
     PkStep steps[PK_STEPS];
 } PkPhrase;
-
-typedef struct {
-    uint8_t phrase;         /* phrase id, PK_EMPTY ends the chain */
-    int8_t transpose;       /* semitones */
-} PkChainStep;
-
-typedef struct {
-    PkChainStep steps[PK_STEPS];
-} PkChain;
 
 /* The desktop's chip settings and envelope (engine/include/tracker/engine/synth/chip_params.hpp), same meanings. */
 typedef struct {
@@ -86,17 +104,27 @@ typedef struct {
     char name[PK_NAME];
 } PkInstrument;
 
+/* The mixer: each track's channel strip as the desktop's (volume (v/FF)^2, pan as a balance, 80 the centre). */
+typedef struct {
+    uint8_t volume[PK_TRACKS];  /* C0 */
+    uint8_t pan[PK_TRACKS];     /* 80 */
+    uint8_t mute;               /* a bit per track */
+    uint8_t master;             /* FF = unity */
+} PkMix;
+
 typedef struct {
     uint16_t tempo;         /* BPM, PK_MIN_TEMPO..PK_MAX_TEMPO */
     int8_t transpose;       /* semitones, every note */
-    uint8_t reserved;
-    uint8_t rows[PK_ROWS][PK_TRACKS];       /* chain id per track, PK_EMPTY */
-    PkChain chains[PK_CHAINS];
+    uint8_t theme;          /* the screens' colours (the desktop's palettes) */
+    char name[PK_SONG_NAME];
+    uint32_t seed;          /* seeds 0Y, as the desktop's project.randomSeed */
+    uint8_t rows[PK_ROWS][PK_TRACKS];       /* phrase id per track, PK_EMPTY */
     PkPhrase phrases[PK_PHRASES];
     PkInstrument instruments[PK_INSTRUMENTS];
+    PkMix mix;
 } PkSong;
 
-/* An empty song: every cell, chain step and phrase step empty, instruments NONE, tempo 128. */
+/* An empty song: every cell and phrase step empty, instruments NONE, tempo 128, the mixer at its defaults. */
 void pk_song_clear(PkSong *s);
 /* The demo song: four tracks (PULSE lead, PULSE bass, NOISE hat, WAVE pad), 140 BPM. */
 void pk_song_demo(PkSong *s);
@@ -116,22 +144,39 @@ typedef struct {
     uint8_t instrument;     /* the track's current instrument, PK_EMPTY: none yet */
     uint8_t volume;
     uint8_t has_volume;
+    uint8_t level;          /* 00-FF multiplies the volume (fades, tremolo, cut, retrigger) */
+    uint8_t legato;         /* ON without restarting the voice (0G): the pitch only */
+    uint8_t retrigger;      /* ON: 0R's, not the step's own */
+    uint8_t cmd, cmd_value;
+    int16_t pitch;          /* 1/16 semitones on the sounding note (slides, glide, arpeggio, vibrato) */
 } PkEvent;
 
 typedef struct {
     uint8_t active, started, note_on;
     uint8_t instrument;
-    uint8_t row, chain_step, phrase_step, phrase;
+    uint8_t row, phrase_step, phrase;
     int16_t ticks_left;
     int16_t preview_phrase;  /* >= 0: phrase preview */
-    int16_t preview_chain;   /* >= 0: chain preview */
+    /* the commands' state (the desktop's Track) */
+    int16_t tick_in_step;
+    uint8_t base_note;
+    int16_t pitch, level, slide, glide, fade;
+    uint8_t arp_x, arp_y, arp_tick;
+    uint8_t vib_speed, vib_depth, vib_phase;
+    uint8_t trem_speed, trem_depth, trem_phase;
+    int16_t delay_at, cut_at, cut_level, kill_at, retrig_every, retrig_fade;
+    int16_t note_volume;     /* the sounding note's volume column, -1: none */
+    int16_t sent_pitch;
+    uint8_t sent_level;
+    PkEvent delayed;
 } PkTrack;
 
-enum { PK_STOPPED = 0, PK_PLAY_SONG, PK_PLAY_CHAIN, PK_PLAY_PHRASE };
+enum { PK_STOPPED = 0, PK_PLAY_SONG, PK_PLAY_PHRASE };
 
 typedef struct {
     uint32_t rate;
     uint32_t num, den, remainder, until_tick;  /* the exact tick clock (engine tick_clock.hpp) */
+    uint32_t rng;
     uint8_t mode;
     uint8_t release_pending;
     PkTrack tracks[PK_TRACKS];
@@ -142,10 +187,9 @@ typedef struct {
 } PkSeq;
 
 void pk_seq_init(PkSeq *q, uint32_t rate);
-void pk_seq_play(PkSeq *q, const PkSong *s, int row);                   /* every track from song row `row` */
-void pk_seq_play_chain(PkSeq *q, const PkSong *s, int track, int chain); /* one track loops a chain */
+void pk_seq_play(PkSeq *q, const PkSong *s, int row);                     /* every track from song row `row` */
 void pk_seq_play_phrase(PkSeq *q, const PkSong *s, int track, int phrase); /* one track loops a phrase */
-void pk_seq_stop(PkSeq *q);                                             /* notes off at the next advance */
+void pk_seq_stop(PkSeq *q);                                               /* notes off at the next advance */
 /* Runs `frames` frames and writes their events to out[0..max), in time order; returns how many. */
 int pk_seq_advance(PkSeq *q, const PkSong *s, uint32_t frames, PkEvent *out, int max);
 static inline int pk_seq_playing(const PkSeq *q) { return q->mode != PK_STOPPED; }
@@ -156,6 +200,7 @@ static inline int pk_seq_playing(const PkSeq *q) { return q->mode != PK_STOPPED;
  * once by pk_waves_build into a buffer the caller owns (the FM-1: its RAM pool). */
 enum { PK_WAVE_SIZE = 1024, PK_WAVE_LEVELS = 10 };
 #define PK_WAVES_LEN ((uint32_t)PK_WAVE_SHAPES * PK_WAVE_LEVELS * PK_WAVE_SIZE)
+#define PK_WAVE_ONE 16384.0f      /* a table's full scale (1.0) as stored */
 void pk_waves_build(int16_t *tables);
 
 typedef struct {
@@ -166,7 +211,7 @@ typedef struct {
 typedef struct {
     uint8_t active, type, shape, crush_levels;
     uint32_t rate;
-    float note, fine, sweep, sweep_per_frame;
+    float note, fine, pitch, sweep, sweep_per_frame;
     uint32_t ph, dph;               /* the phase, a 32-bit fraction of a cycle, and its step */
     float inc, duty;
     const int16_t *table;           /* WAVE: the band for this pitch */
@@ -177,15 +222,21 @@ typedef struct {
     float lowpass, lowpass_coef, pink[3], brown, metal[6], crackle, crackle_decay;
     uint32_t tick16;
     PkEnvelope env;
-    float gain, fade, fade_step;
+    float gain, gain_target, gain_step, fade, fade_step;
 } PkVoice;
 
 void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain, uint32_t rate,
                     const int16_t *tables);
 void pk_voice_release(PkVoice *v);      /* the envelope's release, or the 5 ms de-click */
+void pk_voice_set_pitch(PkVoice *v, float semitones);   /* an offset on the note (commands) */
+void pk_voice_set_note(PkVoice *v, uint8_t note);       /* a new note on the same voice (0G) */
+void pk_voice_set_gain(PkVoice *v, float gain);         /* glides there in 5 ms */
 static inline int pk_voice_active(const PkVoice *v) { return v->active; }
+static inline int pk_voice_releasing(const PkVoice *v) { return v->fade_step > 0.0f || v->env.stage == 3; }
 /* Adds `frames` stereo frames to out (L, R, ...), at the desktop's level (oscillator peak 0.5 x gain). */
 void pk_voice_render(PkVoice *v, float *out, unsigned frames);
+/* One cycle of the instrument's oscillator at a low note, `points` values -1..1, for drawing it. */
+void pk_voice_cycle(const PkInstrument *in, const int16_t *tables, float *out, int points);
 
 /* Zeroes n bytes (no libc in the FM-1's audio path). */
 static inline void pk_zero(void *p, uint32_t n)
@@ -204,12 +255,16 @@ static inline float pk_volume_gain(uint8_t v)
 
 /* ---------------------------------------------------------------------- engine --- */
 
-/* The sequencer and two voices a track (the sounding note, and the one before it fading out), mixed to stereo. */
-enum { PK_ENGINE_BLOCK = 64, PK_ENGINE_EVENTS = 32 };
+/* The sequencer and two voices a track (the sounding note, and the one before it fading out), mixed to stereo
+ * through each track's strip (PkMix). */
+enum { PK_ENGINE_BLOCK = 64, PK_ENGINE_EVENTS = 48 };
 
 typedef struct {
     PkVoice voice[2];
     uint8_t main;           /* which of voice[] is the sounding note */
+    float instrument_gain, column_gain;
+    uint8_t level;
+    float gain_l, gain_r;   /* the strip's gains reached, gliding to the mixer's */
 } PkTrackVoices;
 
 typedef struct {
@@ -217,15 +272,18 @@ typedef struct {
     PkTrackVoices tracks[PK_TRACKS];
     const int16_t *tables;
     uint32_t rate;
-    float track_gain;       /* each track's level: the desktop's default channel strip, (C0 / FF)^2 */
     float mix[2 * PK_ENGINE_BLOCK];
+    float track[2 * PK_ENGINE_BLOCK];
     PkEvent events[PK_ENGINE_EVENTS];
+    uint8_t peak[PK_TRACKS];  /* each track's peak since the mixer last looked, 0-255 */
 } PkEngine;
 
 void pk_engine_init(PkEngine *e, uint32_t rate, const int16_t *tables);
 /* Renders `frames` stereo frames of the song as floats (full scale 1.0), adding nothing: out is overwritten. */
 void pk_engine_render(PkEngine *e, const PkSong *s, float *out, uint32_t frames);
 void pk_engine_panic(PkEngine *e);       /* silence at once */
+/* The strip's gains for volume v and pan p (the desktop's balance: centre leaves both sides at unity). */
+void pk_strip_gains(uint8_t v, uint8_t p, float *left, float *right);
 
 #ifdef __cplusplus
 }

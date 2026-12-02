@@ -1,4 +1,4 @@
-// GlyphBox Pocket's screens (fm1/ui, P2): what the controls do to the song, and each screen as a golden image
+// GlyphBox Pocket's screens (fm1/ui): what the controls do to the song, and each screen as a golden image
 // (tests/golden/fm1/*.png, 240 x 240). To accept an intended change: set TRACKER_UPDATE_GOLDENS=1, run the
 // fm1_pocket test, then review the changed PNGs before committing.
 
@@ -30,7 +30,6 @@
 
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <memory>
 #include <string>
 #include <vector>
@@ -38,6 +37,16 @@
 namespace {
 
 namespace fs = std::filesystem;
+
+const std::int16_t* tables()
+{
+    static const std::vector<std::int16_t> t = [] {
+        std::vector<std::int16_t> v(PK_WAVES_LEN);
+        pk_waves_build(v.data());
+        return v;
+    }();
+    return t.data();
+}
 
 struct Rig {
     std::unique_ptr<PkSong> song = std::make_unique<PkSong>();
@@ -47,7 +56,7 @@ struct Rig {
     {
         pk_song_demo(song.get());
         pk_seq_init(&seq, 44100);
-        pk_ui_init(&ui, kTorrentGlyphs, 0);
+        pk_ui_init(&ui, kTorrentGlyphs, tables(), 0);
     }
     PkUiOut press(int button)
     {
@@ -78,6 +87,18 @@ struct Rig {
             pk_ui_draw_line(&ui, song.get(), &seq, line, px.data() + pk_ui_line_y(line) * PK_UI_W);
         }
         return px;
+    }
+    void play(const PkUiOut& out, std::uint32_t frames)
+    {
+        if (out.play == PK_DO_SONG) {
+            pk_seq_play(&seq, song.get(), out.id);
+        } else if (out.play == PK_DO_PHRASE) {
+            pk_seq_play_phrase(&seq, song.get(), out.track, out.id);
+        }
+        std::vector<PkEvent> ev(256);
+        for (std::uint32_t at = 0; at < frames; at += 256) {
+            pk_seq_advance(&seq, song.get(), 256, ev.data(), 256);
+        }
     }
 };
 
@@ -113,22 +134,26 @@ std::vector<std::uint8_t> toRgb(const std::vector<std::uint16_t>& px)
     return rgb;
 }
 
+void writePng(const fs::path& p, const std::vector<std::uint8_t>& rgb)
+{
+    fs::create_directories(p.parent_path());
+    stbi_write_png(p.string().c_str(), PK_UI_W, PK_UI_H, 3, rgb.data(), PK_UI_W * 3);
+}
+
 void checkGolden(const char* name, const std::vector<std::uint16_t>& px)
 {
     const fs::path golden = fs::path(TRACKER_GOLDEN_DIR) / "fm1" / (std::string(name) + ".png");
+    const fs::path actual = fs::path(TRACKER_GOLDEN_OUT) / "fm1" / (std::string(name) + ".actual.png");
     const std::vector<std::uint8_t> rgb = toRgb(px);
     if (updating()) {
-        fs::create_directories(golden.parent_path());
-        REQUIRE(stbi_write_png(golden.string().c_str(), PK_UI_W, PK_UI_H, 3, rgb.data(), PK_UI_W * 3) != 0);
+        writePng(golden, rgb);
         MESSAGE("updated ", golden.string());
         return;
     }
     int w = 0, h = 0, comp = 0;
     stbi_uc* expected = stbi_load(golden.string().c_str(), &w, &h, &comp, 3);
     if (expected == nullptr) {
-        const fs::path actual = fs::path(TRACKER_GOLDEN_OUT) / "fm1" / (std::string(name) + ".actual.png");
-        fs::create_directories(actual.parent_path());
-        stbi_write_png(actual.string().c_str(), PK_UI_W, PK_UI_H, 3, rgb.data(), PK_UI_W * 3);
+        writePng(actual, rgb);
         FAIL_CHECK("no reference image ", golden.string(), "; wrote ", actual.string(),
                    ". Review it, then set TRACKER_UPDATE_GOLDENS=1 to accept.");
         return;
@@ -141,187 +166,306 @@ void checkGolden(const char* name, const std::vector<std::uint16_t>& px)
     }
     stbi_image_free(expected);
     if (diffs != 0) {
-        const fs::path actual = fs::path(TRACKER_GOLDEN_OUT) / "fm1" / (std::string(name) + ".actual.png");
-        fs::create_directories(actual.parent_path());
-        stbi_write_png(actual.string().c_str(), PK_UI_W, PK_UI_H, 3, rgb.data(), PK_UI_W * 3);
+        writePng(actual, rgb);
     }
     CHECK_MESSAGE(diffs == 0, name, ": ", diffs, " channel values differ; see the .actual.png in ", TRACKER_GOLDEN_OUT);
 }
 
-void play(Rig& r, const PkUiOut& out, std::uint32_t frames)
-{
-    if (out.play == PK_DO_SONG) {
-        pk_seq_play(&r.seq, r.song.get(), out.id);
-    } else if (out.play == PK_DO_CHAIN) {
-        pk_seq_play_chain(&r.seq, r.song.get(), out.track, out.id);
-    } else if (out.play == PK_DO_PHRASE) {
-        pk_seq_play_phrase(&r.seq, r.song.get(), out.track, out.id);
-    }
-    std::vector<PkEvent> ev(256);
-    for (std::uint32_t at = 0; at < frames; at += 256) {
-        pk_seq_advance(&r.seq, r.song.get(), 256, ev.data(), 256);
-    }
-}
-
 } // namespace
 
-TEST_CASE("pocket ui: SEL goes into a song cell's chain, its phrase, its instrument; HOME comes back out")
+TEST_CASE("pocket ui: the SELECT knob turns through SONG, PHRASE and INSTRUMENT; pages go back; HOME is SONG")
 {
     Rig r;
     CHECK(r.ui.screen == PK_SCR_SONG);
-    r.turn(PK_E_COL, 1); // track 2: the bass
-    r.press(PK_B_SEL);
-    CHECK(r.ui.screen == PK_SCR_CHAIN);
-    CHECK(r.ui.chain == 1);
-    CHECK(r.ui.track == 1);
+    r.turn(PK_E_TAB, 1);
+    CHECK(r.ui.screen == PK_SCR_PHRASE);
+    r.turn(PK_E_TAB, 1);
+    CHECK(r.ui.screen == PK_SCR_INSTRUMENT);
+    r.turn(PK_E_TAB, 1);
+    CHECK(r.ui.screen == PK_SCR_SONG);
+    r.turn(PK_E_TAB, -1);
+    CHECK(r.ui.screen == PK_SCR_INSTRUMENT);
+    r.press(PK_B_SEQ);
+    CHECK(r.ui.screen == PK_PG_MIXER);
+    r.press(PK_B_SEQ); // pressed again: back to the tab
+    CHECK(r.ui.screen == PK_SCR_INSTRUMENT);
+    r.press(PK_B_ARP);
+    CHECK(r.ui.screen == PK_PG_HELP);
+    r.turn(PK_E_TAB, 1); // from a page: back to the tab it came from
+    CHECK(r.ui.screen == PK_SCR_INSTRUMENT);
+    for (int b : {PK_B_FX, PK_B_ENV, PK_B_LFO, PK_B_EDIT, PK_B_GLO}) {
+        r.press(b);
+        CHECK(r.ui.screen >= PK_TABS);
+    }
+    CHECK(r.ui.screen == PK_PG_PROJECT);
+    r.press(PK_B_HOME);
+    CHECK(r.ui.screen == PK_SCR_SONG);
+}
+
+TEST_CASE("pocket ui: SEL opens a song cell's phrase (an empty cell gets a new one) and a step's instrument")
+{
+    Rig r;
+    r.turn(PK_E_COL, 1); // the bass
     r.press(PK_B_SEL);
     CHECK(r.ui.screen == PK_SCR_PHRASE);
     CHECK(r.ui.phrase == 1);
+    CHECK(r.ui.track == 1);
     r.press(PK_B_SEL);
     CHECK(r.ui.screen == PK_SCR_INSTRUMENT);
-    CHECK(r.ui.instrument == 1); // the bass's own, on its first step
+    CHECK(r.ui.instrument == 1);
     r.press(PK_B_HOME);
+    r.turn(PK_E_COL, 4); // track 6, empty
+    const PkUiOut o = r.press(PK_B_SEL);
+    CHECK(o.edited);
+    CHECK(r.song->rows[0][5] == 7); // phrases 0-6 are the demo's
+    CHECK(r.ui.phrase == 7);
+    // K1 on SONG picks the cell's phrase, K2 by 16
     r.press(PK_B_HOME);
-    r.press(PK_B_HOME);
-    CHECK(r.ui.screen == PK_SCR_SONG);
-    r.press(PK_B_GLO);
-    CHECK(r.ui.screen == PK_SCR_PROJECT);
-    r.press(PK_B_GLO);
-    CHECK(r.ui.screen == PK_SCR_SONG);
+    r.turn(PK_E_ROW, 3);
+    r.turn(PK_E_K1, 1);
+    CHECK(r.song->rows[3][5] == 7); // an empty cell takes the last one used
+    r.turn(PK_E_K2, 1);
+    CHECK(r.song->rows[3][5] == 23);
+    r.press(PK_B_REC);
+    CHECK(r.song->rows[3][5] == PK_EMPTY);
 }
 
-TEST_CASE("pocket ui: SEL on an empty cell makes a new chain, on an empty chain step a new phrase")
-{
-    Rig r;
-    r.turn(PK_E_COL, 5); // track 6, empty
-    const PkUiOut a = r.press(PK_B_SEL);
-    CHECK(a.edited);
-    CHECK(r.song->rows[0][5] == 4); // chains 0-3 are the demo's
-    CHECK(r.ui.chain == 4);
-    const PkUiOut b = r.press(PK_B_SEL);
-    CHECK(b.edited);
-    CHECK(r.song->chains[4].steps[0].phrase == 4); // phrases 0-3 are the demo's
-    CHECK(r.ui.screen == PK_SCR_PHRASE);
-}
-
-TEST_CASE("pocket ui: the note keys write notes on PHRASE, with the instrument on an empty step, and move down")
+TEST_CASE("pocket ui: on PHRASE, K1 the note, K2 the volume, K3 the command, K4 its value; keys write notes")
 {
     Rig r;
     r.turn(PK_E_COL, 5);
-    r.press(PK_B_SEL);
-    r.press(PK_B_SEL); // phrase 04, empty
+    r.press(PK_B_SEL); // phrase 07, empty, on track 6
     r.ui.last_instrument = 2;
     const PkUiOut o = r.key(7, true); // F-3 + 7 = C-4
     CHECK(o.note == 48);
     CHECK(o.instrument == 2);
-    CHECK(r.song->phrases[4].steps[0].note == 48);
-    CHECK(r.song->phrases[4].steps[0].instrument == 2);
+    const PkPhrase& ph = r.song->phrases[7];
+    CHECK(ph.steps[0].note == 48);
+    CHECK(ph.steps[0].instrument == 2);
     CHECK(r.ui.phrase_row == 1);
     CHECK(r.key(7, false).release == 1);
-    r.press(PK_B_OCTUP);
-    CHECK(r.key(0, true).note == 4 * 12 + 5); // F-4
-    // PRESET a semitone, K1 an octave; EDIT writes OFF; REC clears
     r.turn(PK_E_ROW, -1);
-    r.turn(PK_E_VALUE, 2);
-    CHECK(r.song->phrases[4].steps[1].note == 4 * 12 + 7);
-    r.turn(PK_E_BIG, -1);
-    CHECK(r.song->phrases[4].steps[1].note == 3 * 12 + 7);
-    r.press(PK_B_EDIT);
-    CHECK(r.song->phrases[4].steps[1].note == PK_NOTE_OFF);
+    r.turn(PK_E_K1, 3);
+    CHECK(ph.steps[0].note == 51);
+    r.turn(PK_E_K2, 1); // an empty volume takes C0 first
+    CHECK((ph.steps[0].flags & PK_HAS_VOLUME) != 0);
+    CHECK(ph.steps[0].volume == 0xC0);
+    r.turn(PK_E_K2, -3); // a quick turn: eight a detent
+    CHECK(ph.steps[0].volume == 0xC0 - 24);
+    r.turn(PK_E_K3, 1);
+    CHECK(ph.steps[0].cmd == PK_CMD_ARPEGGIO);
+    r.turn(PK_E_K4, 1);
+    CHECK(ph.steps[0].cmd_value == 1);
+    r.turn(PK_E_K3, 10);
+    CHECK(ph.steps[0].cmd == PK_CMD_VIBRATO);
+    // on the instrument column K1 chooses the instrument
+    r.turn(PK_E_COL, 1);
+    r.turn(PK_E_K1, 1);
+    CHECK(ph.steps[0].instrument == 3);
+    // REC clears the field; on an empty note it writes OFF
+    r.turn(PK_E_COL, -1);
     r.press(PK_B_REC);
-    CHECK(r.song->phrases[4].steps[1].note == PK_NOTE_EMPTY);
-    // the volume column: an empty one takes C0 first
-    r.turn(PK_E_COL, 2);
-    r.turn(PK_E_VALUE, 1);
-    CHECK((r.song->phrases[4].steps[1].flags & PK_HAS_VOLUME) != 0);
-    CHECK(r.song->phrases[4].steps[1].volume == 0xC0);
+    CHECK(ph.steps[0].note == PK_NOTE_EMPTY);
+    r.press(PK_B_REC);
+    CHECK(ph.steps[0].note == PK_NOTE_OFF);
+    r.turn(PK_E_COL, 3);
+    r.press(PK_B_REC);
+    CHECK(ph.steps[0].cmd == PK_CMD_NONE);
+    // OCT+ raises the keyboard
+    r.press(PK_B_OCTUP);
+    CHECK(r.key(0, true).note == 4 * 12 + 5);
 }
 
-TEST_CASE("pocket ui: ARP copies the row, SEQ pastes it; PLAY plays what is on screen, or stops")
+TEST_CASE("pocket ui: on INSTRUMENT, K1 changes the field; on the envelope K1-K4 are A, D, S, R")
 {
     Rig r;
-    r.press(PK_B_SEL);
-    r.press(PK_B_SEL); // phrase 00, the lead
-    r.press(PK_B_ARP);
+    r.turn(PK_E_TAB, 2);
+    REQUIRE(r.ui.screen == PK_SCR_INSTRUMENT);
+    PkInstrument& lead = r.song->instruments[0];
+    r.turn(PK_E_ROW, 1); // TYPE | VOL
+    r.turn(PK_E_COL, 1);
+    r.turn(PK_E_K1, -1);
+    CHECK(lead.volume == 0xBF);
+    r.turn(PK_E_ROW, 1); // DUTY
+    r.turn(PK_E_K1, 1);
+    CHECK(lead.shape == 0x41);
+    r.turn(PK_E_ROW, 3); // FINE | CRU, SWEEP, then the envelope
+    CHECK(r.ui.inst_row == 5);
+    r.turn(PK_E_K1, 1);
+    r.turn(PK_E_K2, -1);
+    r.turn(PK_E_K3, 1);
+    r.turn(PK_E_K4, 2);
+    CHECK(lead.attack == 1);
+    CHECK(lead.decay == 0x4F);
+    CHECK(lead.sustain == 0xA1);
+    CHECK(lead.release == 4);
+    // the instrument row: K1 picks which instrument; a NOISE has no SWEEP row
+    r.turn(PK_E_ROW, -10);
+    r.turn(PK_E_K1, 2);
+    CHECK(r.ui.instrument == 2);
+    r.turn(PK_E_ROW, 4);
+    CHECK(r.ui.inst_row == 5); // INS, TYPE, NOISE, FINE, (no SWEEP,) the envelope
+    // TYPE keeps the name
+    r.turn(PK_E_ROW, -3);
+    r.turn(PK_E_K1, -1);
+    CHECK(r.song->instruments[2].type == PK_WAVE);
+    CHECK(r.song->instruments[2].name[0] == 'H');
+}
+
+TEST_CASE("pocket ui: PROJECT's name, tempo, theme, save, load and new; SAVE is a quick save")
+{
+    Rig r;
+    r.press(PK_B_GLO);
+    r.turn(PK_E_COL, 5); // the name's sixth character
+    r.turn(PK_E_K1, 2);  // ' ' -> B
+    CHECK(std::string(r.song->name) == "DEMO B");
     r.turn(PK_E_ROW, 1);
-    CHECK(r.press(PK_B_SEQ).edited);
-    CHECK(r.song->phrases[0].steps[1].note == r.song->phrases[0].steps[0].note);
+    r.turn(PK_E_K2, 2);
+    CHECK(r.song->tempo == 160);
+    r.turn(PK_E_ROW, 2);
+    r.turn(PK_E_K1, 2);
+    CHECK(r.song->theme == 2);
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, 2);
+    CHECK(r.ui.slot == 2);
+    r.turn(PK_E_ROW, 1);
+    CHECK(r.press(PK_B_SEL).save == 3);
+    r.turn(PK_E_ROW, 1);
+    CHECK(r.press(PK_B_SEL).load == 3);
+    r.turn(PK_E_ROW, 1);
+    CHECK(r.press(PK_B_SEL).clear == 1);
+    CHECK(r.press(PK_B_SAVE).save == 3);
+}
+
+TEST_CASE("pocket ui: the MIXER's knobs; EDIT clones, clears, transposes, copies and pastes the phrase")
+{
+    Rig r;
+    r.press(PK_B_SEQ);
+    r.turn(PK_E_COL, 2);
+    r.turn(PK_E_K1, -1);
+    r.turn(PK_E_K2, 3);
+    r.turn(PK_E_K3, 1);
+    r.turn(PK_E_K4, -1);
+    CHECK(r.song->mix.volume[2] == 0xBF);
+    CHECK(r.song->mix.pan[2] == 0x80 + 24);
+    CHECK(r.song->mix.mute == 1u << 2);
+    CHECK(r.song->mix.master == 0xFE);
+    r.press(PK_B_HOME);
+    r.press(PK_B_SEL); // phrase 00 from the song's first cell
+    r.press(PK_B_EDIT);
+    r.turn(PK_E_ROW, 1); // CLONE TO NEW
+    CHECK(r.press(PK_B_SEL).edited);
+    CHECK(r.ui.phrase == 7);
+    CHECK(r.song->rows[0][0] == 7); // the cell now plays the clone
+    CHECK(r.song->phrases[7].steps[0].note == r.song->phrases[0].steps[0].note);
+    r.turn(PK_E_ROW, 2); // TRANSPOSE
+    r.turn(PK_E_K1, 2);
+    CHECK(r.song->phrases[7].steps[0].note == r.song->phrases[0].steps[0].note + 2);
+    r.turn(PK_E_ROW, 1); // COPY
+    r.press(PK_B_SEL);
+    r.turn(PK_E_ROW, -2); // CLEAR
+    r.press(PK_B_SEL);
+    CHECK(r.song->phrases[7].steps[0].note == PK_NOTE_EMPTY);
+    r.turn(PK_E_ROW, 3); // PASTE
+    r.press(PK_B_SEL);
+    CHECK(r.song->phrases[7].steps[0].note == r.song->phrases[0].steps[0].note + 2);
+}
+
+TEST_CASE("pocket ui: PLAY plays the song row or the phrase on screen, or stops")
+{
+    Rig r;
     PkUiOut o = r.press(PK_B_PLAY);
+    CHECK(o.play == PK_DO_SONG);
+    r.play(o, 100);
+    CHECK(r.press(PK_B_PLAY).play == PK_DO_STOP);
+    pk_seq_stop(&r.seq);
+    r.play(PkUiOut{}, 256);
+    r.press(PK_B_SEL);
+    o = r.press(PK_B_PLAY);
     CHECK(o.play == PK_DO_PHRASE);
     CHECK(o.id == 0);
-    play(r, o, 100);
-    CHECK(r.press(PK_B_PLAY).play == PK_DO_STOP);
-    r.press(PK_B_HOME);
-    pk_seq_stop(&r.seq);
-    play(r, PkUiOut{}, 256);
-    o = r.press(PK_B_PLAY);
-    CHECK(o.play == PK_DO_CHAIN);
-    r.press(PK_B_HOME);
-    o = r.press(PK_B_PLAY);
-    CHECK(o.play == PK_DO_SONG);
-    CHECK(o.id == 0);
-}
-
-TEST_CASE("pocket ui: the instrument screen's fields follow its type; PROJECT sets the tempo")
-{
-    Rig r;
-    r.ui.screen = PK_SCR_INSTRUMENT;
-    r.ui.instrument = 2; // the hat, NOISE
-    r.turn(PK_E_ROW, 2); // MODE
-    r.turn(PK_E_VALUE, 3); // SHORT + 3
-    CHECK(r.song->instruments[2].shape == PK_NOISE_BROWN);
-    r.turn(PK_E_ROW, -2);
-    r.turn(PK_E_VALUE, -1); // TYPE: WAVE
-    CHECK(r.song->instruments[2].type == PK_WAVE);
-    CHECK(r.song->instruments[2].name[0] == 'H'); // the name stays
-    r.ui.screen = PK_SCR_PROJECT;
-    r.turn(PK_E_BIG, 2);
-    CHECK(r.song->tempo == 160);
 }
 
 TEST_CASE("pocket ui: every screen matches its golden image")
 {
     {
         Rig r;
-        r.turn(PK_E_ROW, 2);
-        r.turn(PK_E_COL, 3);
+        r.turn(PK_E_ROW, 1);
+        r.turn(PK_E_COL, 2);
         checkGolden("song", r.screen());
         PkUiOut o{};
         o.play = PK_DO_SONG;
-        r.turn(PK_E_ROW, -2);
-        play(r, o, 4725 * 5 + 10); // the sixth step of every part
+        r.play(o, 4725 * 21 + 10); // row 01, its sixth step
         checkGolden("song_playing", r.screen());
     }
     {
         Rig r;
         r.press(PK_B_SEL);
-        r.turn(PK_E_ROW, 1);
-        r.turn(PK_E_COL, 1);
-        checkGolden("chain", r.screen());
-    }
-    {
-        Rig r;
-        r.press(PK_B_SEL);
-        r.press(PK_B_SEL);
         r.turn(PK_E_ROW, 4);
+        r.turn(PK_E_COL, 3);
         PkUiOut o{};
         o.play = PK_DO_PHRASE;
-        play(r, o, 4725 * 6 + 10);
+        r.play(o, 4725 * 6 + 10);
         checkGolden("phrase_playing", r.screen());
     }
     {
         Rig r;
-        r.press(PK_B_SEL);
-        r.press(PK_B_SEL);
-        r.press(PK_B_SEL);
-        r.turn(PK_E_ROW, 3);
-        checkGolden("instrument", r.screen());
+        r.turn(PK_E_TAB, 2); // the lead, PULSE
+        r.turn(PK_E_ROW, 2);
+        checkGolden("instrument_pulse", r.screen());
+        r.turn(PK_E_ROW, -2);
+        r.turn(PK_E_K1, 3); // the pad, WAVE TRIANGLE
+        r.turn(PK_E_ROW, 4);
+        checkGolden("instrument_wave_envelope", r.screen());
+        r.turn(PK_E_ROW, -4);
+        r.turn(PK_E_K1, -1); // the hat, NOISE SHORT
+        checkGolden("instrument_noise", r.screen());
+    }
+    {
+        Rig r;
+        r.turn(PK_E_TAB, 2);
+        r.press(PK_B_ENV);
+        checkGolden("env", r.screen());
     }
     {
         Rig r;
         r.press(PK_B_GLO);
         checkGolden("project", r.screen());
+        r.press(PK_B_SAVE);
+        pk_ui_say(&r.ui, "SAVED TO SLOT 1");
+        checkGolden("project_saved", r.screen());
+    }
+    {
+        Rig r;
         r.press(PK_B_ARP);
-        checkGolden("project_message", r.screen()); // "NOTHING TO COPY" in the header
+        checkGolden("help", r.screen());
+    }
+    {
+        Rig r;
+        r.press(PK_B_SEQ);
+        r.song->mix.volume[1] = 0x90;
+        r.song->mix.pan[1] = 0x50;
+        r.song->mix.mute = 1u << 3;
+        const std::uint8_t meters[PK_TRACKS] = {200, 120, 60, 0, 0, 0, 0, 0};
+        for (int t = 0; t < PK_TRACKS; ++t) {
+            r.ui.meter[t] = meters[t];
+        }
+        checkGolden("mixer", r.screen());
+    }
+    {
+        Rig r;
+        r.press(PK_B_SEL);
+        r.press(PK_B_EDIT);
+        checkGolden("edit", r.screen());
+        r.press(PK_B_FX);
+        checkGolden("fx", r.screen());
+    }
+    {
+        Rig r;
+        r.song->theme = 2; // AMBER
+        r.press(PK_B_SEL);
+        checkGolden("phrase_amber", r.screen());
+        r.song->theme = 4; // PAPER
+        checkGolden("phrase_paper", r.screen());
     }
 }

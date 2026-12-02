@@ -74,7 +74,20 @@ app draws every line each frame and sends only the lines whose pixels changed. C
 fm1-emu, a phrase entered, a note written with a key, the phrase played, back out to SONG. Not yet: naming
 instruments, selections, undo, the beat-row highlight settings.
 
-**P3: keeping songs.** Save and load through fm1-base's store, and import of a desktop project's chip parts.
+**P2b: the owner's redesign (2026-12-02).** Simpler to use on the FM-1. Stage 1 *done*: three tabs (SONG, PHRASE,
+INSTRUMENT) on the SELECT knob; the PRESET knob moves up and down, ALGO across; K1-K4 by screen (PHRASE: note, volume,
+command, value; INSTRUMENT: the field, or on the envelope attack, decay, sustain, release); the waveform and a solid
+envelope on INSTRUMENT; SEL opens what is under the cursor; HOME is SONG; pages on their buttons: GLO PROJECT (name,
+tempo, transpose, theme, slot, save, load, new song), ARP HELP, SEQ MIXER (volume, pan, mute per track, master,
+meters), ENV (the envelope full size), EDIT (clone, clear, transpose, copy, paste the phrase), FX and LFO (to come);
+SAVE a quick save. Song cells hold phrases (no chains: each plays as a desktop chain of that phrase would). The
+desktop's core commands: 0A 0U 0D 0G 0V 0I 0O 0T 0C 0Q 0R 0X 0Y, with its codes and meanings, checked event for event
+against the desktop's sequencer (pitch, level, legato, retrigger) and a sounding note's pitch and gain against its
+voice. The five desktop themes. 15 golden images. Stage 2: FX (per-track filter, drive, delay send) and LFO (per
+instrument: pitch, volume, duty). Stage 3: SAVE, save and load (P3).
+
+**P3: keeping songs.** SAVE and PROJECT's save and load in the flash (four slots), and import of a desktop project's
+chip parts (its chains flattened into song rows).
 
 **P4: on the device.** The owner installs it; nothing is flashed to hardware without them.
 

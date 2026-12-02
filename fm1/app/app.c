@@ -37,7 +37,6 @@ static void take_requests(void)
     switch (req.play) {
     case PK_DO_STOP: pk_seq_stop(&engine.seq); break;
     case PK_DO_SONG: pk_seq_play(&engine.seq, &song, req.play_id); break;
-    case PK_DO_CHAIN: pk_seq_play_chain(&engine.seq, &song, req.play_track, req.play_id); break;
     case PK_DO_PHRASE: pk_seq_play_phrase(&engine.seq, &song, req.play_track, req.play_id); break;
     default: break;
     }
@@ -85,15 +84,16 @@ static uint32_t held_keys, held_buttons;
 
 void app_say(const char *a, const char *b)       /* the platform's messages: in the header for a moment */
 {
+    char m[21];
     int i = 0;
     for (; i < 20 && a && a[i]; i++)
-        ui.message[i] = a[i];
+        m[i] = a[i];
     if (b && b[0] && i < 19)
-        ui.message[i++] = ' ';
+        m[i++] = ' ';
     for (int j = 0; i < 20 && b && b[j]; j++)
-        ui.message[i++] = b[j];
-    ui.message[i] = 0;
-    ui.message_frames = 90;
+        m[i++] = b[j];
+    m[i] = 0;
+    pk_ui_say(&ui, m);
 }
 
 static void input(void)
@@ -117,6 +117,22 @@ static void input(void)
     held_keys = keys;
     held_buttons = buttons;
     const PkUiOut out = pk_ui_input(&ui, &song, &engine.seq, &in);
+    if (out.save || out.load)
+        pk_ui_say(&ui, "SAVING COMES NEXT");   /* stage 3: the song in the flash's data area */
+    if (out.clear) {
+        /* a new song keeps the instruments; nothing plays on */
+        static PkInstrument keep[PK_INSTRUMENTS];
+        for (int i = 0; i < PK_INSTRUMENTS; i++)
+            keep[i] = song.instruments[i];
+        req.play = PK_DO_STOP;
+        req.note = -1;
+        req.release = 1;
+        req.seq++;
+        pk_song_clear(&song);
+        for (int i = 0; i < PK_INSTRUMENTS; i++)
+            song.instruments[i] = keep[i];
+        pk_ui_say(&ui, "NEW SONG");
+    }
     if (out.play || out.note >= 0 || out.release) {
         req.play = out.play;
         req.play_track = out.track;
@@ -133,7 +149,7 @@ void app_input_only(void) { input(); }
 
 void app_ui_init(void)
 {
-    pk_ui_init(&ui, TORRENT, 1);                 /* the panel takes big-endian RGB565 */
+    pk_ui_init(&ui, TORRENT, waves, 1);          /* the panel takes big-endian RGB565 */
     for (int i = 0; i < PK_UI_LINES; i++)
         line_hash[i] = 0xFFFFFFFFu;              /* everything is drawn the first time */
     lcd_fill(0, 0, 240, 240, RGB(14, 22, 25));
@@ -152,6 +168,13 @@ void app_frame(void)
 {
     input();
     pk_ui_tick(&ui);
+    /* the mixer's meters: each track's peak, falling back slowly */
+    for (int t = 0; t < PK_TRACKS; t++) {
+        const int fall = ui.meter[t] > 6 ? ui.meter[t] - 6 : 0;
+        const int peak = engine.peak[t];
+        engine.peak[t] = 0;
+        ui.meter[t] = (uint8_t)(peak > fall ? peak : fall);
+    }
     /* every line drawn into the strip, sent only when its pixels changed (a whole screen takes ~80 ms on the SPI) */
     for (int line = 0; line < PK_UI_LINES; line++) {
         const int h = pk_ui_line_h(line);

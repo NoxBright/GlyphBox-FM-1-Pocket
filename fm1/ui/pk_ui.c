@@ -4,51 +4,86 @@
 
 /* ------------------------------------------------------------------ colours --- */
 
-static uint16_t rgb565(uint32_t argb, int swap)
+/* GlyphBox's themes (ui/src/palette.cpp), the roles the Pocket uses. */
+static const uint32_t THEMES[PK_THEMES][PK_C_COUNT] = {
+    /* DEFAULT */
+    {0x0E1619, 0x1F2B31, 0x26353B, 0x557178, 0x9DBDB5, 0xEEF6F1, 0x8EE3D8, 0x4FD1C5, 0x4FD1C5, 0x0B1214, 0x4FD1C5,
+     0xF6C177, 0x7EE787, 0xFF6B6B},
+    /* HIGH CONTRAST */
+    {0x000000, 0x3A3A3A, 0x4A4A4A, 0xB0B0B0, 0xE8E8E8, 0xFFFFFF, 0x7FFFF0, 0xFFE14D, 0xFFE14D, 0x000000, 0x5CE1FF,
+     0xFFB347, 0x5CFF7A, 0xFF5050},
+    /* AMBER */
+    {0x120E08, 0x2B2213, 0x3A2E19, 0x8A6A35, 0xD9A85A, 0xFFE6B3, 0xFFC46B, 0xFFB000, 0xFFB000, 0x120E08, 0xFFB000,
+     0xFF7A3D, 0xFFD27A, 0xFF4D3D},
+    /* MOSS */
+    {0x13220F, 0x223A1E, 0x2E4A27, 0x5E8C47, 0x9BBC0F, 0xE0F8D0, 0xC4E86A, 0x9BBC0F, 0x9BBC0F, 0x0F1A0F, 0x8BAC0F,
+     0xE0F8D0, 0xC4E86A, 0xFF5A4D},
+    /* PAPER */
+    {0xF2ECDF, 0xDDD5C4, 0xCFC5B1, 0x8C8170, 0x3F3A33, 0x101010, 0x1F5F8B, 0xB0412E, 0x1F5F8B, 0xF2ECDF, 0x1F5F8B,
+     0xB0412E, 0x2E7D32, 0xC62828},
+};
+
+const char *pk_theme_name(int theme)
 {
-    const uint32_t r = (argb >> 16) & 0xFFu, g = (argb >> 8) & 0xFFu, b = argb & 0xFFu;
+    static const char *const names[PK_THEMES] = {"DEFAULT", "HIGH CONTRAST", "AMBER", "MOSS", "PAPER"};
+    return names[(unsigned)theme % PK_THEMES];
+}
+
+static uint16_t rgb565(uint32_t rgb, int swap)
+{
+    const uint32_t r = (rgb >> 16) & 0xFFu, g = (rgb >> 8) & 0xFFu, b = rgb & 0xFFu;
     const uint16_t c = (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
     return swap ? (uint16_t)((c >> 8) | (c << 8)) : c;
 }
 
-void pk_ui_init(PkUi *ui, const uint8_t (*font)[7], int swap)
+void pk_ui_init(PkUi *ui, const uint8_t (*font)[7], const int16_t *tables, int swap)
 {
-    /* GlyphBox's default theme (ui/src/palette.cpp) */
-    static const uint32_t argb[PK_C_COUNT] = {
-        0xFF0E1619, /* Panel */  0xFF1F2B31, /* Grid */   0xFF26353B, /* Empty */  0xFF557178, /* Label */
-        0xFF9DBDB5, /* Text */   0xFFEEF6F1, /* Value */  0xFF8EE3D8, /* Name */   0xFF4FD1C5, /* Title */
-        0xFF4FD1C5, /* Cursor */ 0xFF0B1214, /* CursorText */ 0xFFF6C177, /* Accent2 */ 0xFF7EE787, /* Play */
-        0xFFFF6B6B, /* Warn */
-    };
     pk_zero(ui, sizeof *ui);
     ui->font = font;
-    for (int i = 0; i < PK_C_COUNT; i++)
-        ui->colour[i] = rgb565(argb[i], swap);
+    ui->tables = tables;
+    for (int t = 0; t < PK_THEMES; t++)
+        for (int i = 0; i < PK_C_COUNT; i++)
+            ui->colour[t][i] = rgb565(THEMES[t][i], swap);
     ui->octave = 3;                      /* key 0 is F-3 */
     ui->last_note = 48;                  /* C-4 */
     ui->last_volume = 0xC0;
+    ui->last_cmd = PK_CMD_ARPEGGIO;
     ui->sounding_key = -1;
 }
 
 /* ------------------------------------------------------------------ drawing --- */
 
+/* A strip of the screen: rows y0 .. y0 + h - 1, drawn in screen coordinates and clipped to the strip. */
 typedef struct {
     uint16_t *px;
-    int h;
+    int y0, h;
+    const uint16_t *colour;
     const PkUi *ui;
 } Canvas;
 
-static void fill_rect(const Canvas *c, int x, int y, int w, int h, uint16_t colour)
+static void fill_rect(const Canvas *c, int x, int y, int w, int h, int role)
 {
-    for (int j = y < 0 ? 0 : y; j < y + h && j < c->h; j++)
-        for (int i = x < 0 ? 0 : x; i < x + w && i < PK_UI_W; i++)
-            c->px[j * PK_UI_W + i] = colour;
+    const uint16_t colour = c->colour[role];
+    const int top = y < c->y0 ? c->y0 : y, bottom = y + h > c->y0 + c->h ? c->y0 + c->h : y + h;
+    const int left = x < 0 ? 0 : x, right = x + w > PK_UI_W ? PK_UI_W : x + w;
+    for (int j = top; j < bottom; j++)
+        for (int i = left; i < right; i++)
+            c->px[(j - c->y0) * PK_UI_W + i] = colour;
 }
 
-/* Torrent at `scale`, top-left (x, y); returns the x after it. */
+static int text_len(const char *s)
+{
+    int n = 0;
+    while (s[n])
+        n++;
+    return n;
+}
+
+/* Torrent at `scale`, top-left (x, y) in screen coordinates; returns the x after it. */
 static int text(const Canvas *c, int x, int y, const char *s, int scale, int role)
 {
-    const uint16_t colour = c->ui->colour[role];
+    if (y + 7 * scale <= c->y0 || y >= c->y0 + c->h)
+        return x + 6 * scale * text_len(s);
     for (; *s; s++, x += 6 * scale) {
         const unsigned ch = (unsigned char)*s;
         if (ch < 0x20u || ch > 0x7Eu || !c->ui->font)
@@ -57,18 +92,16 @@ static int text(const Canvas *c, int x, int y, const char *s, int scale, int rol
         for (int row = 0; row < 7; row++)
             for (int bit = 0; bit < 6; bit++)
                 if (g[row] & (0x80u >> bit))
-                    fill_rect(c, x + bit * scale, y + row * scale, scale, scale, colour);
+                    fill_rect(c, x + bit * scale, y + row * scale, scale, scale, role);
     }
     return x;
 }
 
-/* A field under the cursor: a solid block, the text in the cursor's colour. */
+/* A field under the cursor: a solid block across the line, the text in the cursor's colour. */
 static void cursor_text(const Canvas *c, int x, int y, const char *s, int scale)
 {
-    int n = 0;
-    while (s[n])
-        n++;
-    fill_rect(c, x - 1, 0, n * 6 * scale + 2, c->h, c->ui->colour[PK_C_CURSOR]);
+    fill_rect(c, x - 1, y - (scale == 2 ? 0 : 3), text_len(s) * 6 * scale + 2, scale == 2 ? PK_UI_LINE_H : 13,
+              PK_C_CURSOR);
     text(c, x, y, s, scale, PK_C_CURSOR_TEXT);
 }
 
@@ -77,8 +110,16 @@ static void play_mark(const Canvas *c, int x, int y, int h, int role)
 {
     for (int j = 0; j < h; j++) {
         const int w = j < h / 2 ? j + 1 : h - j;
-        fill_rect(c, x, y + j, w, 1, c->ui->colour[role]);
+        fill_rect(c, x, y + j, w, 1, role);
     }
+}
+
+static void frame_rect(const Canvas *c, int x, int y, int w, int h, int role)
+{
+    fill_rect(c, x, y, w, 1, role);
+    fill_rect(c, x, y + h - 1, w, 1, role);
+    fill_rect(c, x, y, 1, h, role);
+    fill_rect(c, x + w - 1, y, 1, h, role);
 }
 
 static void hex2(char *out, unsigned v)
@@ -107,7 +148,7 @@ static void note_text(char *out, uint8_t note)
 
 static void dec3(char *out, unsigned v)
 {
-    out[0] = v >= 100 ? (char)('0' + v / 100) : ' ';
+    out[0] = v >= 100 ? (char)('0' + v / 100 % 10) : ' ';
     out[1] = v >= 10 ? (char)('0' + v / 10 % 10) : ' ';
     out[2] = (char)('0' + v % 10);
     out[3] = 0;
@@ -119,6 +160,15 @@ static void copy_name(char *out, const char *name, int n)
     for (; i < n && name[i]; i++)
         out[i] = name[i];
     out[i] = 0;
+}
+
+static void cat(char *d, const char *s)
+{
+    while (*d)
+        d++;
+    while (*s)
+        *d++ = *s++;
+    *d = 0;
 }
 
 static const char *type_name(uint8_t type)
@@ -142,24 +192,9 @@ static int track_playing(const PkSeq *seq, int t)
     return seq && pk_seq_playing(seq) && seq->tracks[t].active && seq->tracks[t].started;
 }
 
-/* Is song row `row`, track `t` the one playing? */
 static int song_cell_playing(const PkSeq *seq, int row, int t)
 {
     return track_playing(seq, t) && seq->mode == PK_PLAY_SONG && seq->tracks[t].row == row;
-}
-
-/* The chain step of chain `chain` some track plays now, or -1. */
-static int chain_step_playing(const PkSeq *seq, const PkSong *s, int chain)
-{
-    for (int t = 0; t < PK_TRACKS; t++) {
-        if (!track_playing(seq, t))
-            continue;
-        const PkTrack *tr = &seq->tracks[t];
-        const int here = seq->mode == PK_PLAY_SONG ? s->rows[tr->row][t] : tr->preview_chain;
-        if (here == chain)
-            return tr->chain_step;
-    }
-    return -1;
 }
 
 static int phrase_step_playing(const PkSeq *seq, int phrase, int step)
@@ -170,125 +205,70 @@ static int phrase_step_playing(const PkSeq *seq, int phrase, int step)
     return 0;
 }
 
-/* ---- instrument fields ---- */
+/* ---- the header: the tabs (or the page), then the tempo ---- */
 
-enum { F_TYPE, F_VOLUME, F_DUTY, F_SWEEP, F_SHAPE, F_MODE, F_FINE, F_CRUSH, F_ATTACK, F_DECAY, F_SUSTAIN, F_RELEASE,
-       F_REPEAT, F_COUNT };
-static const char *const FIELD_LABELS[F_COUNT] = {"TYPE", "VOLUME", "DUTY", "SWEEP", "SHAPE", "MODE", "FINE", "CRUSH",
-                                                  "ATTACK", "DECAY", "SUSTAIN", "RELEASE", "REPEAT"};
-
-static int inst_fields(uint8_t type, uint8_t *out)
+static const char *page_name(int screen)
 {
-    int n = 0;
-    out[n++] = F_TYPE;
-    if (type == PK_NONE)
-        return n;
-    out[n++] = F_VOLUME;
-    if (type == PK_PULSE) {
-        out[n++] = F_DUTY;
-        out[n++] = F_SWEEP;
-    } else if (type == PK_WAVE) {
-        out[n++] = F_SHAPE;
-    } else {
-        out[n++] = F_MODE;
-    }
-    out[n++] = F_FINE;
-    out[n++] = F_CRUSH;
-    out[n++] = F_ATTACK;
-    out[n++] = F_DECAY;
-    out[n++] = F_SUSTAIN;
-    out[n++] = F_RELEASE;
-    out[n++] = F_REPEAT;
-    return n;
-}
-
-static void field_text(const PkInstrument *in, int f, char *out, int *role)
-{
-    *role = PK_C_VALUE;
-    switch (f) {
-    case F_TYPE: copy_name(out, type_name(in->type), 8); *role = PK_C_NAME; break;
-    case F_VOLUME: hex2(out, in->volume); break;
-    case F_DUTY: hex2(out, in->shape); break;
-    case F_SWEEP: hex2(out, (uint8_t)in->sweep); if (!in->sweep) *role = PK_C_EMPTY; break;
-    case F_SHAPE: copy_name(out, SHAPE_NAMES[in->shape % PK_WAVE_SHAPES], 8); *role = PK_C_NAME; break;
-    case F_MODE: copy_name(out, MODE_NAMES[in->shape % PK_NOISE_MODES], 8); *role = PK_C_NAME; break;
-    case F_FINE: hex2(out, (uint8_t)in->fine); if (!in->fine) *role = PK_C_EMPTY; break;
-    case F_CRUSH: out[0] = "0123456789ABCDEF"[in->crush & 15u]; out[1] = 0; if (!in->crush) *role = PK_C_EMPTY; break;
-    case F_ATTACK: hex2(out, in->attack); if (!in->attack) *role = PK_C_EMPTY; break;
-    case F_DECAY: hex2(out, in->decay); if (!in->decay) *role = PK_C_EMPTY; break;
-    case F_SUSTAIN: hex2(out, in->sustain); if (in->sustain == 0xFF) *role = PK_C_EMPTY; break;
-    case F_RELEASE: hex2(out, in->release); if (!in->release) *role = PK_C_EMPTY; break;
-    case F_REPEAT: copy_name(out, in->repeat ? "ON" : "OFF", 4); *role = in->repeat ? PK_C_NAME : PK_C_EMPTY; break;
-    default: out[0] = 0; break;
+    switch (screen) {
+    case PK_PG_FX: return "FX";
+    case PK_PG_ENV: return "ENV";
+    case PK_PG_LFO: return "LFO";
+    case PK_PG_EDIT: return "EDIT";
+    case PK_PG_PROJECT: return "PROJECT";
+    case PK_PG_HELP: return "HELP";
+    case PK_PG_MIXER: return "MIXER";
+    default: return "";
     }
 }
-
-/* ---- the header ---- */
 
 static void draw_header(const Canvas *c, const PkUi *ui, const PkSong *s, const PkSeq *seq)
 {
     char t[24];
-    int x = 4;
     const int y = 5;
-    fill_rect(c, 0, c->h - 1, PK_UI_W, 1, ui->colour[PK_C_GRID]);
-    switch (ui->screen) {
-    case PK_SCR_SONG:
-        x = text(c, x, y, "SONG", 1, PK_C_TITLE);
-        break;
-    case PK_SCR_CHAIN:
-        x = text(c, x, y, "CHAIN ", 1, PK_C_TITLE);
-        hex2(t, ui->chain);
-        x = text(c, x, y, t, 1, PK_C_VALUE);
-        break;
-    case PK_SCR_PHRASE:
-        x = text(c, x, y, "PHRASE ", 1, PK_C_TITLE);
-        hex2(t, ui->phrase);
-        x = text(c, x, y, t, 1, PK_C_VALUE);
-        break;
-    case PK_SCR_INSTRUMENT: {
-        const PkInstrument *in = &s->instruments[ui->instrument];
-        x = text(c, x, y, "INSTRUMENT ", 1, PK_C_TITLE);
-        hex2(t, ui->instrument);
-        x = text(c, x, y, t, 1, PK_C_VALUE);
-        copy_name(t, in->name, PK_NAME);
-        x = text(c, x + 6, y, t, 1, PK_C_NAME);
-        break;
-    }
-    default:
-        x = text(c, x, y, "PROJECT", 1, PK_C_TITLE);
-        break;
+    int x = 4;
+    fill_rect(c, 0, PK_UI_HEADER_H - 1, PK_UI_W, 1, PK_C_GRID);
+    const int on_page = ui->screen >= PK_TABS;
+    if (on_page) {
+        const char *name = page_name(ui->screen);
+        fill_rect(c, x - 2, 2, text_len(name) * 6 + 3, 12, PK_C_ACCENT2);
+        x = text(c, x, y, name, 1, PK_C_CURSOR_TEXT) + 8;
     }
     if (ui->message_frames) {
-        text(c, x + 12, y, ui->message, 1, PK_C_ACCENT2);
+        text(c, x, y, ui->message, 1, PK_C_ACCENT2);
         return;
     }
-    /* the right: the track (chain, phrase), the octave, the tempo, and the play mark */
-    int rx = PK_UI_W - 4 - 3 * 6;
+    for (int tab = 0; tab < PK_TABS; tab++) {
+        t[0] = 0;
+        if (tab == PK_SCR_SONG) {
+            cat(t, "SONG");
+        } else if (tab == PK_SCR_PHRASE) {
+            cat(t, "PHR ");
+            hex2(t + 4, ui->phrase);
+        } else {
+            cat(t, "INS ");
+            hex2(t + 4, ui->instrument);
+        }
+        if (!on_page && tab == ui->screen) {
+            fill_rect(c, x - 2, 2, text_len(t) * 6 + 3, 12, PK_C_CURSOR);
+            x = text(c, x, y, t, 1, PK_C_CURSOR_TEXT);
+        } else {
+            x = text(c, x, y, t, 1, on_page ? PK_C_EMPTY : PK_C_LABEL);
+        }
+        x += 8;
+    }
+    /* the right: the tempo, and the play mark while playing */
+    const int rx = PK_UI_W - 4 - 3 * 6;
     dec3(t, s->tempo);
     text(c, rx, y, t, 1, PK_C_VALUE);
-    rx -= 6 * 6;
-    t[0] = 'O';
-    t[1] = 'C';
-    t[2] = 'T';
-    t[3] = (char)('0' + (ui->octave % 10));
-    t[4] = 0;
-    text(c, rx, y, t, 1, PK_C_LABEL);
-    if (ui->screen == PK_SCR_CHAIN || ui->screen == PK_SCR_PHRASE) {
-        rx -= 4 * 6;
-        t[0] = 'T';
-        t[1] = (char)('1' + ui->track);
-        t[2] = 0;
-        text(c, rx, y, t, 1, PK_C_LABEL);
-    }
     if (seq && pk_seq_playing(seq))
-        play_mark(c, rx - 12, y, 7, PK_C_PLAY);
+        play_mark(c, rx - 10, y, 7, PK_C_PLAY);
 }
 
-/* ---- the screens' lines ---- */
+/* ---- SONG ---- */
 
 static void draw_song_line(const Canvas *c, const PkUi *ui, const PkSong *s, const PkSeq *seq, int i)
 {
-    const int row = ui->song_top + i;
+    const int row = ui->song_top + i, y = c->y0;
     char t[4];
     if (row >= PK_ROWS)
         return;
@@ -296,148 +276,459 @@ static void draw_song_line(const Canvas *c, const PkUi *ui, const PkSong *s, con
     for (int k = 0; k < PK_TRACKS; k++)
         any |= song_cell_playing(seq, row, k);
     hex2(t, (unsigned)row);
-    text(c, 2, 4, t, 1, any ? PK_C_PLAY : row == ui->song_row ? PK_C_TEXT : row % 4 == 0 ? PK_C_LABEL : PK_C_EMPTY);
+    text(c, 2, y + 4, t, 1, any ? PK_C_PLAY : row == ui->song_row ? PK_C_TEXT : row % 4 == 0 ? PK_C_LABEL : PK_C_EMPTY);
     for (int k = 0; k < PK_TRACKS; k++) {
         const int x = 18 + k * 28;
         const uint8_t id = s->rows[row][k];
-        if (id < PK_CHAINS)
+        if (id < PK_PHRASES)
             hex2(t, id);
         else
             t[0] = t[1] = '-', t[2] = 0;
         if (row == ui->song_row && k == ui->song_track)
-            cursor_text(c, x, 0, t, 2);
+            cursor_text(c, x, y, t, 2);
         else
-            text(c, x, 0, t, 2, song_cell_playing(seq, row, k) ? PK_C_PLAY : id < PK_CHAINS ? PK_C_VALUE : PK_C_EMPTY);
+            text(c, x, y, t, 2, song_cell_playing(seq, row, k) ? PK_C_PLAY : id < PK_PHRASES ? PK_C_VALUE : PK_C_EMPTY);
     }
 }
 
-static void draw_chain_line(const Canvas *c, const PkUi *ui, const PkSong *s, const PkSeq *seq, int step)
-{
-    const PkChainStep *cs = &s->chains[ui->chain].steps[step];
-    const int playing = chain_step_playing(seq, s, ui->chain) == step;
-    char t[4];
-    t[0] = "0123456789ABCDEF"[step];
-    t[1] = 0;
-    text(c, 0, 0, t, 2, playing ? PK_C_PLAY : step % 4 == 0 ? PK_C_TEXT : PK_C_LABEL);
-    if (playing)
-        play_mark(c, 14, 3, 8, PK_C_PLAY);
-    if (cs->phrase < PK_PHRASES)
-        hex2(t, cs->phrase);
-    else
-        t[0] = t[1] = '-', t[2] = 0;
-    if (ui->chain_row == step && ui->chain_col == 0)
-        cursor_text(c, 24, 0, t, 2);
-    else
-        text(c, 24, 0, t, 2, cs->phrase < PK_PHRASES ? PK_C_VALUE : PK_C_EMPTY);
-    hex2(t, (uint8_t)cs->transpose);
-    if (ui->chain_row == step && ui->chain_col == 1)
-        cursor_text(c, 60, 0, t, 2);
-    else
-        text(c, 60, 0, t, 2, cs->transpose ? PK_C_VALUE : PK_C_EMPTY);
-    /* the right: what the columns are */
-    if (step == 0) {
-        text(c, 108, 4, "PHR TSP", 1, PK_C_LABEL);
-    }
-}
+/* ---- PHRASE ---- */
+
+enum { PH_NOTE, PH_INST, PH_VOL, PH_CMD, PH_VAL, PH_COLS };
+static const int PH_X[PH_COLS] = {24, 66, 96, 126, 156};
 
 static void draw_phrase_line(const Canvas *c, const PkUi *ui, const PkSong *s, const PkSeq *seq, int step)
 {
     const PkStep *ps = &s->phrases[ui->phrase].steps[step];
-    const int playing = phrase_step_playing(seq, ui->phrase, step);
+    const int playing = phrase_step_playing(seq, ui->phrase, step), y = c->y0;
     char t[12];
     t[0] = "0123456789ABCDEF"[step];
     t[1] = 0;
-    text(c, 0, 0, t, 2, playing ? PK_C_PLAY : step % 4 == 0 ? PK_C_TEXT : PK_C_LABEL);
+    text(c, 0, y, t, 2, playing ? PK_C_PLAY : step % 4 == 0 ? PK_C_TEXT : PK_C_LABEL);
     if (playing)
-        play_mark(c, 14, 3, 8, PK_C_PLAY);
-    note_text(t, ps->note);
-    if (ui->phrase_row == step && ui->phrase_col == 0)
-        cursor_text(c, 24, 0, t, 2);
-    else
-        text(c, 24, 0, t, 2, ps->note == PK_NOTE_EMPTY ? PK_C_EMPTY : ps->note == PK_NOTE_OFF ? PK_C_NAME : PK_C_VALUE);
-    if (ps->instrument < PK_INSTRUMENTS)
-        hex2(t, ps->instrument);
-    else
-        t[0] = t[1] = '-', t[2] = 0;
-    if (ui->phrase_row == step && ui->phrase_col == 1)
-        cursor_text(c, 72, 0, t, 2);
-    else
-        text(c, 72, 0, t, 2, ps->instrument < PK_INSTRUMENTS ? PK_C_VALUE : PK_C_EMPTY);
-    if (ps->flags & PK_HAS_VOLUME)
-        hex2(t, ps->volume);
-    else
-        t[0] = t[1] = '-', t[2] = 0;
-    if (ui->phrase_row == step && ui->phrase_col == 2)
-        cursor_text(c, 108, 0, t, 2);
-    else
-        text(c, 108, 0, t, 2, (ps->flags & PK_HAS_VOLUME) ? PK_C_VALUE : PK_C_EMPTY);
-    /* the right: the cursor step's instrument */
+        play_mark(c, 14, y + 3, 8, PK_C_PLAY);
+    for (int col = 0; col < PH_COLS; col++) {
+        int role = PK_C_VALUE;
+        switch (col) {
+        case PH_NOTE:
+            note_text(t, ps->note);
+            role = ps->note == PK_NOTE_EMPTY ? PK_C_EMPTY : ps->note == PK_NOTE_OFF ? PK_C_NAME : PK_C_VALUE;
+            break;
+        case PH_INST:
+            if (ps->instrument < PK_INSTRUMENTS)
+                hex2(t, ps->instrument);
+            else
+                t[0] = t[1] = '-', t[2] = 0, role = PK_C_EMPTY;
+            break;
+        case PH_VOL:
+            if (ps->flags & PK_HAS_VOLUME)
+                hex2(t, ps->volume);
+            else
+                t[0] = t[1] = '-', t[2] = 0, role = PK_C_EMPTY;
+            break;
+        case PH_CMD:
+            copy_name(t, pk_command_code(ps->cmd), 2);
+            role = ps->cmd ? PK_C_TEXT : PK_C_EMPTY;
+            break;
+        default:
+            if (ps->cmd)
+                hex2(t, ps->cmd_value);
+            else
+                t[0] = t[1] = '-', t[2] = 0;
+            role = ps->cmd ? PK_C_TEXT : PK_C_EMPTY;
+            break;
+        }
+        if (ui->phrase_row == step && ui->phrase_col == col)
+            cursor_text(c, PH_X[col], y, t, 2);
+        else
+            text(c, PH_X[col], y, t, 2, role);
+    }
+    /* the right: the track, the cursor step's command and instrument */
     const PkStep *cur = &s->phrases[ui->phrase].steps[ui->phrase_row];
     const uint8_t id = cur->instrument < PK_INSTRUMENTS ? cur->instrument : ui->last_instrument;
-    const PkInstrument *in = &s->instruments[id];
     if (step == 0) {
-        text(c, 150, 4, "NOT IN VL", 1, PK_C_LABEL);
+        t[0] = 'T';
+        t[1] = (char)('1' + ui->track);
+        t[2] = 0;
+        text(c, 192, y + 4, t, 1, PK_C_LABEL);
     } else if (step == 2) {
-        text(c, 150, 4, "INS", 1, PK_C_LABEL);
-        hex2(t, id);
-        text(c, 174, 4, t, 1, cur->instrument < PK_INSTRUMENTS ? PK_C_VALUE : PK_C_EMPTY);
-    } else if (step == 3) {
-        copy_name(t, in->name, PK_NAME);
-        text(c, 150, 4, t, 1, PK_C_NAME);
+        text(c, 190, y + 4, cur->cmd ? pk_command_name(cur->cmd) : "", 1, PK_C_NAME);
     } else if (step == 4) {
-        text(c, 150, 4, type_name(in->type), 1, PK_C_TEXT);
+        text(c, 190, y + 4, "INS", 1, PK_C_LABEL);
+        hex2(t, id);
+        text(c, 214, y + 4, t, 1, cur->instrument < PK_INSTRUMENTS ? PK_C_VALUE : PK_C_EMPTY);
+    } else if (step == 5) {
+        copy_name(t, s->instruments[id].name, PK_NAME);
+        text(c, 190, y + 4, t, 1, PK_C_NAME);
     }
+}
+
+/* ---- INSTRUMENT: fields, then the waveform and the envelope ---- */
+
+/* the cursor's rows: INS; TYPE | VOL; SHAPE; FINE | CRUSH; SWEEP (PULSE only); the envelope */
+enum { IR_INS, IR_TYPE, IR_SHAPE, IR_FINE, IR_SWEEP, IR_ENV, IR_ROWS };
+
+static int inst_row_valid(const PkInstrument *in, int row)
+{
+    if (in->type == PK_NONE)
+        return row == IR_INS || row == IR_TYPE;
+    return row != IR_SWEEP || in->type == PK_PULSE;
+}
+
+static int inst_cols(int row) { return row == IR_TYPE || row == IR_FINE ? 2 : 1; }
+
+/* The envelope as a solid shape in the box (x, y, w, h): attack up, decay to the sustain, held, release down. */
+static void draw_envelope(const Canvas *c, const PkInstrument *in, int x, int y, int w, int h, int selected)
+{
+    frame_rect(c, x, y, w, h, selected ? PK_C_CURSOR : PK_C_GRID);
+    if (in->type == PK_NONE)
+        return;
+    const int iw = w - 4, ih = h - 6, bx = x + 2, by = y + 3;
+    const int span = iw / 4;                 /* attack, decay and release each up to a quarter; sustain the rest */
+    const int wa = 2 + (int)in->attack * (span - 2) / 255;
+    const int wd = 2 + (int)in->decay * (span - 2) / 255;
+    const int wr = 2 + (int)in->release * (span - 2) / 255;
+    const int ws = iw - wa - wd - wr;
+    const int sus = in->sustain == 0xFF ? ih : (int)in->sustain * ih / 255;
+    for (int i = 0; i < iw; i++) {
+        int level;
+        if (i < wa)
+            level = in->attack ? ih * (i + 1) / wa : ih;
+        else if (i < wa + wd)
+            level = ih - (ih - sus) * (i - wa + 1) / wd;
+        else if (i < wa + wd + ws)
+            level = sus;
+        else
+            level = sus - sus * (i - wa - wd - ws + 1) / wr;
+        if (level > 0) {
+            fill_rect(c, bx + i, by + ih - level, 1, level, PK_C_ACCENT);
+            fill_rect(c, bx + i, by + ih - level, 1, 1, PK_C_VALUE);   /* the edge */
+        }
+    }
+}
+
+/* One cycle of the oscillator in the box (x, y, w, h). */
+static void draw_waveform(const Canvas *c, const PkUi *ui, const PkInstrument *in, int x, int y, int w, int h)
+{
+    frame_rect(c, x, y, w, h, PK_C_GRID);
+    const int mid = y + h / 2;
+    fill_rect(c, x + 1, mid, w - 2, 1, PK_C_GRID);
+    if (in->type == PK_NONE || y + h <= c->y0 || y >= c->y0 + c->h)
+        return;
+    float cycle[232];
+    const int n = w - 8 > 232 ? 232 : w - 8;
+    pk_voice_cycle(in, ui->tables, cycle, n);
+    /* scaled to its own peak: a narrow pulse, centred on zero, swings past 1 */
+    float peak = 1e-6f;
+    for (int i = 0; i < n; i++)
+        peak = cycle[i] > peak ? cycle[i] : -cycle[i] > peak ? -cycle[i] : peak;
+    const float amp = (float)(h / 2 - 4) / peak;
+    int prev = mid - (int)(cycle[0] * amp);
+    for (int i = 0; i < n; i++) {
+        const int cur = mid - (int)(cycle[i] * amp);
+        const int top = cur < prev ? cur : prev, bot = cur < prev ? prev : cur;
+        fill_rect(c, x + 4 + i, top, 1, bot - top + 1, PK_C_TITLE);
+        prev = cur;
+    }
+}
+
+static void field(const Canvas *c, int x, int y, const char *label, const char *value, int role, int selected)
+{
+    const int vx = text(c, x, y, label, 2, selected ? PK_C_TEXT : PK_C_LABEL) + 12;
+    if (selected)
+        cursor_text(c, vx, y, value, 2);
+    else
+        text(c, vx, y, value, 2, role);
 }
 
 static void draw_instrument_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
 {
     const PkInstrument *in = &s->instruments[ui->instrument];
-    uint8_t fields[F_COUNT];
-    const int n = inst_fields(in->type, fields);
-    if (i >= n)
-        return;
-    char t[12];
-    int role;
-    text(c, 0, 0, FIELD_LABELS[fields[i]], 2, i == ui->inst_row ? PK_C_TEXT : PK_C_LABEL);
-    field_text(in, fields[i], t, &role);
-    if (i == ui->inst_row)
-        cursor_text(c, 108, 0, t, 2);
-    else
-        text(c, 108, 0, t, 2, role);
+    const int y = c->y0;
+    char t[16];
+    const int row = ui->inst_row, col = ui->inst_col;
+    switch (i) {
+    case 0:
+        hex2(t, ui->instrument);
+        field(c, 0, y, "INS", t, PK_C_VALUE, row == IR_INS);
+        copy_name(t, in->name, PK_NAME);
+        text(c, 96, y, t, 2, PK_C_NAME);
+        break;
+    case 1:
+        field(c, 0, y, "TYPE", type_name(in->type), PK_C_NAME, row == IR_TYPE && col == 0);
+        if (in->type != PK_NONE) {
+            hex2(t, in->volume);
+            field(c, 144, y, "VOL", t, PK_C_VALUE, row == IR_TYPE && col == 1);
+        }
+        break;
+    case 2:
+        if (in->type == PK_PULSE) {
+            hex2(t, in->shape);
+            field(c, 0, y, "DUTY", t, PK_C_VALUE, row == IR_SHAPE);
+        } else if (in->type == PK_WAVE) {
+            field(c, 0, y, "WAVE", SHAPE_NAMES[in->shape % PK_WAVE_SHAPES], PK_C_NAME, row == IR_SHAPE);
+        } else if (in->type == PK_NOISE) {
+            field(c, 0, y, "NOISE", MODE_NAMES[in->shape % PK_NOISE_MODES], PK_C_NAME, row == IR_SHAPE);
+        }
+        break;
+    case 3:
+        if (in->type != PK_NONE) {
+            hex2(t, (uint8_t)in->fine);
+            field(c, 0, y, "FINE", t, in->fine ? PK_C_VALUE : PK_C_EMPTY, row == IR_FINE && col == 0);
+            t[0] = "0123456789ABCDEF"[in->crush & 15u];
+            t[1] = 0;
+            field(c, 144, y, "CRU", t, in->crush ? PK_C_VALUE : PK_C_EMPTY, row == IR_FINE && col == 1);
+        }
+        break;
+    case 4:
+        if (in->type == PK_PULSE) {
+            hex2(t, (uint8_t)in->sweep);
+            field(c, 0, y, "SWEEP", t, in->sweep ? PK_C_VALUE : PK_C_EMPTY, row == IR_SWEEP);
+        }
+        break;
+    case 15: {
+        /* the envelope's numbers, K1..K4 */
+        static const char *const labels[4] = {"A", "D", "S", "R"};
+        const uint8_t v[4] = {in->attack, in->decay, in->sustain, in->release};
+        if (in->type == PK_NONE)
+            break;
+        int x = 4;
+        for (int k = 0; k < 4; k++) {
+            x = text(c, x, y, labels[k], 2, row == IR_ENV ? PK_C_TEXT : PK_C_LABEL);
+            hex2(t, v[k]);
+            x = text(c, x + 4, y, t, 2, PK_C_VALUE) + 12;
+        }
+        break;
+    }
+    default: break;
+    }
+    /* the pictures span lines 6-10 and 11-15 (their parts that fall on this line) */
+    if (i >= 5 && i <= 9)
+        draw_waveform(c, ui, in, 4, pk_ui_line_y(6), 232, 5 * PK_UI_LINE_H);
+    if (i >= 10 && i <= 14)
+        draw_envelope(c, in, 4, pk_ui_line_y(11), 232, 5 * PK_UI_LINE_H, row == IR_ENV);
 }
 
-static void draw_project_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
+/* ---- the pages ---- */
+
+static void draw_env_page_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
 {
-    static const char *const legend[] = {
-        "SELECT KNOB UP/DOWN  ALGO KNOB COLUMN",
-        "PRESET KNOB VALUE    K1 KNOB BIG STEP",
-        "SEL  GO INTO         HOME  GO BACK",
-        "PLAY PLAY / STOP     GLO   PROJECT",
-        "REC  CLEAR           EDIT  NOTE OFF",
-        "ARP  COPY ROW        SEQ   PASTE ROW",
-        "OCT- OCT+  KEYBOARD OCTAVE",
-        "KEYS ON PHRASE: WRITE THE NOTE",
-    };
-    char t[8];
-    if (i == 0 || i == 1) {
-        text(c, 0, 0, i == 0 ? "TEMPO" : "TRANSPOSE", 2, i == ui->project_row ? PK_C_TEXT : PK_C_LABEL);
-        if (i == 0)
-            dec3(t, s->tempo);
-        else
-            hex2(t, (uint8_t)s->transpose);
-        if (i == ui->project_row)
-            cursor_text(c, 132, 0, t, 2);
-        else
-            text(c, 132, 0, t, 2, PK_C_VALUE);
-    } else if (i >= 4 && i - 4 < (int)(sizeof legend / sizeof legend[0])) {
-        text(c, 4, 4, legend[i - 4], 1, PK_C_LABEL);
+    const PkInstrument *in = &s->instruments[ui->instrument];
+    const int y = c->y0;
+    char t[16];
+    if (i == 0) {
+        text(c, 0, y, "INS", 2, PK_C_LABEL);
+        hex2(t, ui->instrument);
+        text(c, 48, y, t, 2, PK_C_VALUE);
+        copy_name(t, in->name, PK_NAME);
+        text(c, 84, y, t, 2, PK_C_NAME);
+    } else if (i >= 1 && i <= 11) {
+        draw_envelope(c, in, 4, pk_ui_line_y(2), 232, 11 * PK_UI_LINE_H, ui->page_row == 0);
+    } else if (i == 13) {
+        static const char *const labels[4] = {"A", "D", "S", "R"};
+        const uint8_t v[4] = {in->attack, in->decay, in->sustain, in->release};
+        int x = 4;
+        for (int k = 0; k < 4; k++) {
+            x = text(c, x, y, labels[k], 2, ui->page_row == 0 ? PK_C_TEXT : PK_C_LABEL);
+            hex2(t, v[k]);
+            x = text(c, x + 4, y, t, 2, PK_C_VALUE) + 12;
+        }
+    } else if (i == 14) {
+        field(c, 0, y, "REPEAT", in->repeat ? "ON" : "OFF", in->repeat ? PK_C_NAME : PK_C_EMPTY, ui->page_row == 1);
+    } else if (i == 15) {
+        text(c, 4, y + 4, "K1-K4: ATTACK DECAY SUSTAIN RELEASE", 1, PK_C_LABEL);
     }
 }
 
+static void draw_text_page_line(const Canvas *c, const char *const *lines, int n, int top, int i)
+{
+    const int k = top + i;
+    if (k < n && lines[k]) {
+        const int heading = lines[k][0] == '#';
+        text(c, 4, c->y0 + 4, lines[k] + (heading ? 2 : 0), 1, heading ? PK_C_TITLE : PK_C_TEXT);
+    }
+}
+
+static const char *const HELP[] = {
+    "# GLYPHBOX FM-1: A POCKET TRACKER",
+    "A SONG IS 64 ROWS; EACH ROW PLAYS A",
+    "PHRASE ON EACH OF 8 TRACKS. A PHRASE",
+    "IS 16 STEPS: NOTE, INSTRUMENT, VOLUME",
+    "AND A COMMAND.",
+    "",
+    "# MOVING ABOUT",
+    "SELECT KNOB  SONG / PHRASE / INSTRUMENT",
+    "PRESET KNOB  UP AND DOWN",
+    "ALGO KNOB    LEFT AND RIGHT",
+    "K1-K4        CHANGE VALUES (SEE BELOW)",
+    "SEL          OPEN WHAT IS UNDER THE",
+    "             CURSOR (EMPTY: A NEW ONE)",
+    "HOME         BACK TO THE SONG",
+    "",
+    "# PHRASE",
+    "K1 NOTE  K2 VOLUME  K3 COMMAND  K4 VALUE",
+    "ON THE INSTRUMENT COLUMN K1 CHOOSES IT.",
+    "THE KEYS WRITE NOTES AND MOVE DOWN.",
+    "REC CLEARS; ON AN EMPTY NOTE, OFF.",
+    "",
+    "# INSTRUMENT",
+    "K1 CHANGES THE FIELD; ON THE ENVELOPE",
+    "K1-K4 ARE ATTACK, DECAY, SUSTAIN AND",
+    "RELEASE.",
+    "",
+    "# PAGES",
+    "FX ENV LFO EDIT  THEIR PAGES",
+    "GLO   PROJECT: NAME, TEMPO, THEME,",
+    "      SAVE AND LOAD",
+    "SEQ   MIXER    ARP  THIS HELP",
+    "SAVE  QUICK SAVE    PLAY  PLAY / STOP",
+    "OCT- OCT+  THE KEYBOARD'S OCTAVE",
+    "",
+    "# COMMANDS",
+    "0A ARPEGGIO   0U 0D SLIDE  0G GLIDE",
+    "0V VIBRATO    0I 0O FADE   0T TREMOLO",
+    "0C CUT  0Q DELAY  0R RETRIGGER",
+    "0X KILL       0Y CHANCE",
+};
+enum { HELP_LINES = (int)(sizeof HELP / sizeof HELP[0]) };
+
+/* PROJECT's rows */
+enum { PJ_NAME, PJ_TEMPO, PJ_TRANSPOSE, PJ_THEME, PJ_SLOT, PJ_SAVE, PJ_LOAD, PJ_NEW, PJ_ROWS };
+
+static void draw_project_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
+{
+    const int y = c->y0, sel = ui->page_row == i - 1;
+    char t[20];
+    switch (i - 1) {
+    case PJ_NAME: {
+        const int vx = text(c, 0, y, "NAME", 2, sel ? PK_C_TEXT : PK_C_LABEL) + 12;
+        for (int k = 0; k < PK_SONG_NAME; k++) {
+            t[0] = s->name[k] ? s->name[k] : '.';
+            t[1] = 0;
+            if (sel && k == ui->page_col)
+                cursor_text(c, vx + k * 12, y, t, 2);
+            else
+                text(c, vx + k * 12, y, t, 2, s->name[k] ? PK_C_VALUE : PK_C_EMPTY);
+        }
+        break;
+    }
+    case PJ_TEMPO:
+        dec3(t, s->tempo);
+        field(c, 0, y, "TEMPO", t, PK_C_VALUE, sel);
+        break;
+    case PJ_TRANSPOSE:
+        hex2(t, (uint8_t)s->transpose);
+        field(c, 0, y, "TRANSPOSE", t, s->transpose ? PK_C_VALUE : PK_C_EMPTY, sel);
+        break;
+    case PJ_THEME:
+        field(c, 0, y, "THEME", pk_theme_name(s->theme), PK_C_NAME, sel);
+        break;
+    case PJ_SLOT:
+        t[0] = (char)('1' + ui->slot);
+        t[1] = 0;
+        field(c, 0, y, "SLOT", t, PK_C_VALUE, sel);
+        break;
+    case PJ_SAVE:
+        field(c, 0, y, "SAVE", "SEL", PK_C_ACCENT2, sel);
+        break;
+    case PJ_LOAD:
+        field(c, 0, y, "LOAD", "SEL", PK_C_ACCENT2, sel);
+        break;
+    case PJ_NEW:
+        field(c, 0, y, "NEW SONG", "SEL", PK_C_WARN, sel);
+        break;
+    default:
+        if (i == 10)
+            text(c, 4, y + 4, "SEL ON A ROW DOES IT. SAVE: QUICK SAVE.", 1, PK_C_LABEL);
+        else if (i == 11)
+            text(c, 4, y + 4, "NEW SONG KEEPS THE INSTRUMENTS.", 1, PK_C_LABEL);
+        break;
+    }
+}
+
+/* EDIT's rows */
+enum { ED_PHRASE, ED_CLONE, ED_CLEAR, ED_TRANSPOSE, ED_COPY, ED_PASTE, ED_ROWS };
+
+static void draw_edit_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
+{
+    const int y = c->y0, sel = ui->page_row == i - 1;
+    char t[8];
+    (void)s;
+    switch (i - 1) {
+    case ED_PHRASE: hex2(t, ui->phrase); field(c, 0, y, "PHRASE", t, PK_C_VALUE, sel); break;
+    case ED_CLONE: field(c, 0, y, "CLONE TO NEW", "SEL", PK_C_ACCENT2, sel); break;
+    case ED_CLEAR: field(c, 0, y, "CLEAR", "SEL", PK_C_WARN, sel); break;
+    case ED_TRANSPOSE: field(c, 0, y, "TRANSPOSE", "K1", PK_C_ACCENT2, sel); break;
+    case ED_COPY: field(c, 0, y, "COPY", "SEL", PK_C_ACCENT2, sel); break;
+    case ED_PASTE: field(c, 0, y, "PASTE", ui->has_clip ? "SEL" : "--", ui->has_clip ? PK_C_ACCENT2 : PK_C_EMPTY, sel); break;
+    default:
+        if (i == 9)
+            text(c, 4, y + 4, "THE PHRASE ON THE PHRASE TAB.", 1, PK_C_LABEL);
+        else if (i == 10)
+            text(c, 4, y + 4, "TRANSPOSE: K1 A SEMITONE, K2 AN OCTAVE.", 1, PK_C_LABEL);
+        break;
+    }
+}
+
+static void draw_mixer_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
+{
+    const int top = pk_ui_line_y(2), height = 10 * PK_UI_LINE_H, y = c->y0;
+    char t[8];
+    for (int k = 0; k <= PK_TRACKS; k++) {
+        const int x = 4 + k * 26, master = k == PK_TRACKS, sel = ui->page_col == k;
+        const uint8_t vol = master ? s->mix.master : s->mix.volume[k];
+        const int muted = !master && (s->mix.mute >> k & 1u);
+        if (i == 0) {
+            t[0] = master ? 'M' : (char)('1' + k);
+            t[1] = 0;
+            if (sel)
+                cursor_text(c, x + 6, y, t, 2);
+            else
+                text(c, x + 6, y, t, 2, muted ? PK_C_WARN : PK_C_LABEL);
+        } else if (i >= 1 && i <= 10) {
+            /* the fader: its level filled, the meter beside it */
+            frame_rect(c, x + 2, top, 12, height, sel ? PK_C_CURSOR : PK_C_GRID);
+            const int h = (int)vol * (height - 4) / 255;
+            fill_rect(c, x + 4, top + height - 2 - h, 8, h, muted ? PK_C_EMPTY : PK_C_ACCENT);
+            if (!master) {
+                const int m = (int)ui->meter[k] * (height - 4) / 255;
+                fill_rect(c, x + 16, top + height - 2 - m, 3, m, ui->meter[k] > 230 ? PK_C_WARN : PK_C_PLAY);
+            }
+        } else if (i == 11) {
+            hex2(t, vol);
+            text(c, x + 3, y + 4, t, 1, PK_C_VALUE);
+        } else if (i == 12 && !master) {
+            const uint8_t p = s->mix.pan[k];
+            if (p == 0x80) {
+                t[0] = 'C';
+                t[1] = 0;
+            } else {
+                t[0] = p < 0x80 ? 'L' : 'R';
+                hex2(t + 1, (unsigned)(p < 0x80 ? 0x80 - p : p - 0x80));
+            }
+            text(c, x + 2, y + 4, t, 1, p == 0x80 ? PK_C_EMPTY : PK_C_VALUE);
+        } else if (i == 13 && !master) {
+            text(c, x + 5, y + 4, muted ? "MUTE" : "", 1, PK_C_WARN);
+        } else if (i == 15 && k == 0) {
+            text(c, 4, y + 4, "K1 VOLUME K2 PAN K3 MUTE K4 MASTER", 1, PK_C_LABEL);
+        }
+    }
+}
+
+static const char *const FX_TEXT[] = {
+    "# FX",
+    "EACH TRACK'S FILTER, DRIVE AND DELAY",
+    "SEND COME HERE NEXT.",
+};
+static const char *const LFO_TEXT[] = {
+    "# LFO",
+    "EACH INSTRUMENT'S LFO (ON PITCH,",
+    "VOLUME OR DUTY) COMES HERE NEXT.",
+};
+
 void pk_ui_draw_line(const PkUi *ui, const PkSong *song, const PkSeq *seq, int line, uint16_t *buf)
 {
-    const Canvas c = {buf, pk_ui_line_h(line), ui};
-    fill_rect(&c, 0, 0, PK_UI_W, c.h, ui->colour[PK_C_PANEL]);
+    const Canvas c = {buf, pk_ui_line_y(line), pk_ui_line_h(line), ui->colour[song->theme % PK_THEMES], ui};
+    fill_rect(&c, 0, c.y0, PK_UI_W, c.h, PK_C_PANEL);
     if (line == 0) {
         draw_header(&c, ui, song, seq);
         return;
@@ -445,18 +736,30 @@ void pk_ui_draw_line(const PkUi *ui, const PkSong *song, const PkSeq *seq, int l
     const int i = line - 1;
     switch (ui->screen) {
     case PK_SCR_SONG: draw_song_line(&c, ui, song, seq, i); break;
-    case PK_SCR_CHAIN: draw_chain_line(&c, ui, song, seq, i); break;
     case PK_SCR_PHRASE: draw_phrase_line(&c, ui, song, seq, i); break;
     case PK_SCR_INSTRUMENT: draw_instrument_line(&c, ui, song, i); break;
-    default: draw_project_line(&c, ui, song, i); break;
+    case PK_PG_ENV: draw_env_page_line(&c, ui, song, i); break;
+    case PK_PG_EDIT: draw_edit_line(&c, ui, song, i); break;
+    case PK_PG_PROJECT: draw_project_line(&c, ui, song, i); break;
+    case PK_PG_HELP: draw_text_page_line(&c, HELP, HELP_LINES, ui->help_top, i); break;
+    case PK_PG_MIXER: draw_mixer_line(&c, ui, song, i); break;
+    case PK_PG_FX: draw_text_page_line(&c, FX_TEXT, 3, 0, i); break;
+    default: draw_text_page_line(&c, LFO_TEXT, 3, 0, i); break;
     }
 }
 
 /* ------------------------------------------------------------------ input --- */
 
-static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+static int ui_clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-static void say(PkUi *ui, const char *m)
+/* A quick turn moves further: two detents in a frame count double, three or more eight times. */
+static int accel(int d)
+{
+    const int a = d < 0 ? -d : d;
+    return a >= 3 ? d * 8 : a == 2 ? d * 2 : d;
+}
+
+void pk_ui_say(PkUi *ui, const char *m)
 {
     copy_name(ui->message, m, 20);
     ui->message_frames = 90;              /* 1.5 s at 60 frames a second */
@@ -468,277 +771,383 @@ void pk_ui_tick(PkUi *ui)
         ui->message_frames--;
 }
 
-static int chain_empty(const PkSong *s, int c)
-{
-    for (int i = 0; i < PK_STEPS; i++)
-        if (s->chains[c].steps[i].phrase != PK_EMPTY)
-            return 0;
-    return 1;
-}
-
 static int phrase_empty(const PkSong *s, int p)
 {
     for (int i = 0; i < PK_STEPS; i++) {
         const PkStep *st = &s->phrases[p].steps[i];
-        if (st->note != PK_NOTE_EMPTY || st->instrument != PK_EMPTY || st->flags)
+        if (st->note != PK_NOTE_EMPTY || st->instrument != PK_EMPTY || st->flags || st->cmd)
             return 0;
     }
     return 1;
 }
 
-/* The first chain nothing uses and nothing is in, or -1. */
-static int new_chain(const PkSong *s)
-{
-    for (int c = 0; c < PK_CHAINS; c++) {
-        int used = !chain_empty(s, c);
-        for (int r = 0; r < PK_ROWS && !used; r++)
-            for (int t = 0; t < PK_TRACKS && !used; t++)
-                used = s->rows[r][t] == c;
-        if (!used)
-            return c;
-    }
-    return -1;
-}
-
+/* The first phrase nothing uses and nothing is in, or -1. */
 static int new_phrase(const PkSong *s)
 {
     for (int p = 0; p < PK_PHRASES; p++) {
         int used = !phrase_empty(s, p);
-        for (int c = 0; c < PK_CHAINS && !used; c++)
-            for (int i = 0; i < PK_STEPS && !used; i++)
-                used = s->chains[c].steps[i].phrase == p;
+        for (int r = 0; r < PK_ROWS && !used; r++)
+            for (int t = 0; t < PK_TRACKS && !used; t++)
+                used = s->rows[r][t] == p;
         if (!used)
             return p;
     }
     return -1;
 }
 
-/* An id field turned by d: empty takes the last one used, else it moves, kept in 0..max-1. */
+/* An id turned by d: empty takes the last one used, else it moves, kept in 0..max-1. */
 static uint8_t turn_id(uint8_t v, int d, uint8_t last, int max)
 {
     if (v >= max)
         return last < max ? last : 0;
-    return (uint8_t)clampi(v + d, 0, max - 1);
+    return (uint8_t)ui_clamp(v + d, 0, max - 1);
+}
+
+static int page_rows(int screen)
+{
+    switch (screen) {
+    case PK_PG_ENV: return 2;
+    case PK_PG_EDIT: return ED_ROWS;
+    case PK_PG_PROJECT: return PJ_ROWS;
+    default: return 1;
+    }
 }
 
 static void move_cursor(PkUi *ui, const PkSong *s, int rows, int cols)
 {
     switch (ui->screen) {
     case PK_SCR_SONG:
-        ui->song_row = (uint8_t)clampi(ui->song_row + rows, 0, PK_ROWS - 1);
-        ui->song_track = (uint8_t)clampi(ui->song_track + cols, 0, PK_TRACKS - 1);
+        ui->song_row = (uint8_t)ui_clamp(ui->song_row + rows, 0, PK_ROWS - 1);
+        ui->song_track = (uint8_t)ui_clamp(ui->song_track + cols, 0, PK_TRACKS - 1);
         if (ui->song_row < ui->song_top)
             ui->song_top = ui->song_row;
         if (ui->song_row > ui->song_top + 15)
             ui->song_top = (uint8_t)(ui->song_row - 15);
         break;
-    case PK_SCR_CHAIN:
-        ui->chain_row = (uint8_t)clampi(ui->chain_row + rows, 0, PK_STEPS - 1);
-        ui->chain_col = (uint8_t)clampi(ui->chain_col + cols, 0, 1);
-        break;
     case PK_SCR_PHRASE:
-        ui->phrase_row = (uint8_t)clampi(ui->phrase_row + rows, 0, PK_STEPS - 1);
-        ui->phrase_col = (uint8_t)clampi(ui->phrase_col + cols, 0, 2);
+        ui->phrase_row = (uint8_t)ui_clamp(ui->phrase_row + rows, 0, PK_STEPS - 1);
+        ui->phrase_col = (uint8_t)ui_clamp(ui->phrase_col + cols, 0, PH_COLS - 1);
         break;
     case PK_SCR_INSTRUMENT: {
-        uint8_t f[F_COUNT];
-        const int n = inst_fields(s->instruments[ui->instrument].type, f);
-        ui->inst_row = (uint8_t)clampi(ui->inst_row + rows, 0, n - 1);
+        const PkInstrument *in = &s->instruments[ui->instrument];
+        int row = ui->inst_row;
+        const int dir = rows > 0 ? 1 : -1;
+        for (int n = rows < 0 ? -rows : rows; n > 0; n--) {
+            int next = row + dir;
+            while (next >= 0 && next < IR_ROWS && !inst_row_valid(in, next))
+                next += dir;
+            if (next >= 0 && next < IR_ROWS)
+                row = next;
+        }
+        ui->inst_row = (uint8_t)row;
+        ui->inst_col = (uint8_t)ui_clamp(ui->inst_col + cols, 0, inst_cols(row) - 1);
         break;
     }
+    case PK_PG_HELP:
+        ui->help_top = (uint8_t)ui_clamp(ui->help_top + rows, 0, HELP_LINES > 16 ? HELP_LINES - 16 : 0);
+        break;
+    case PK_PG_MIXER:
+        ui->page_col = (uint8_t)ui_clamp(ui->page_col + cols, 0, PK_TRACKS);
+        break;
+    case PK_PG_PROJECT:
+        ui->page_row = (uint8_t)ui_clamp(ui->page_row + rows, 0, PJ_ROWS - 1);
+        if (ui->page_row == PJ_NAME)
+            ui->page_col = (uint8_t)ui_clamp(ui->page_col + cols, 0, PK_SONG_NAME - 1);
+        break;
     default:
-        ui->project_row = (uint8_t)clampi(ui->project_row + rows, 0, 1);
+        ui->page_row = (uint8_t)ui_clamp(ui->page_row + rows, 0, page_rows(ui->screen) - 1);
         break;
     }
 }
 
-/* The field under the cursor changes by d (fine) or big (a big step). Returns 1 if the song changed. */
-static int change(PkUi *ui, PkSong *s, int d, int big)
+static uint8_t clamp_byte(int v) { return (uint8_t)ui_clamp(v, 0, 255); }
+
+/* The envelope from K1..K4. */
+static int turn_envelope(PkInstrument *in, const int8_t *enc)
 {
+    int any = 0;
+    if (enc[PK_E_K1]) in->attack = clamp_byte(in->attack + accel(enc[PK_E_K1])), any = 1;
+    if (enc[PK_E_K2]) in->decay = clamp_byte(in->decay + accel(enc[PK_E_K2])), any = 1;
+    if (enc[PK_E_K3]) in->sustain = clamp_byte(in->sustain + accel(enc[PK_E_K3])), any = 1;
+    if (enc[PK_E_K4]) in->release = clamp_byte(in->release + accel(enc[PK_E_K4])), any = 1;
+    return any;
+}
+
+static int command_index(uint8_t cmd)
+{
+    for (int i = 0; i < PK_COMMANDS; i++)
+        if (PK_COMMAND_ORDER[i] == cmd)
+            return i;
+    return 0;
+}
+
+static const char NAME_CHARS[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
+
+/* The knobs K1..K4 on the screen they are turned on. Returns 1 if the song changed. */
+static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
+{
+    const int k1 = enc[PK_E_K1], k2 = enc[PK_E_K2], k3 = enc[PK_E_K3], k4 = enc[PK_E_K4];
+    if (!k1 && !k2 && !k3 && !k4)
+        return 0;
     switch (ui->screen) {
     case PK_SCR_SONG: {
-        uint8_t *cell = &s->rows[ui->song_row][ui->song_track];
-        *cell = turn_id(*cell, big ? d * 16 : d, ui->last_chain, PK_CHAINS);
-        ui->last_chain = *cell;
-        return 1;
-    }
-    case PK_SCR_CHAIN: {
-        PkChainStep *cs = &s->chains[ui->chain].steps[ui->chain_row];
-        if (ui->chain_col == 0) {
-            cs->phrase = turn_id(cs->phrase, big ? d * 16 : d, ui->last_phrase, PK_PHRASES);
-            ui->last_phrase = cs->phrase;
-        } else {
-            cs->transpose = (int8_t)clampi(cs->transpose + (big ? d * 12 : d), -128, 127);
-        }
+        uint8_t *cellp = &s->rows[ui->song_row][ui->song_track];
+        if (k1 || k2)
+            *cellp = turn_id(*cellp, k1 + k2 * 16, ui->last_phrase, PK_PHRASES);
+        ui->last_phrase = *cellp;
         return 1;
     }
     case PK_SCR_PHRASE: {
         PkStep *st = &s->phrases[ui->phrase].steps[ui->phrase_row];
-        if (ui->phrase_col == 0) {
-            st->note = st->note < PK_NOTES ? (uint8_t)clampi(st->note + (big ? d * 12 : d), 0, PK_NOTES - 1)
-                                           : ui->last_note;
-            ui->last_note = st->note;
-        } else if (ui->phrase_col == 1) {
-            st->instrument = turn_id(st->instrument, big ? d * 16 : d, ui->last_instrument, PK_INSTRUMENTS);
+        if (k1 && ui->phrase_col == PH_INST) {
+            st->instrument = turn_id(st->instrument, k1, ui->last_instrument, PK_INSTRUMENTS);
             ui->last_instrument = st->instrument;
-        } else {
-            st->volume = (st->flags & PK_HAS_VOLUME) ? (uint8_t)clampi(st->volume + (big ? d * 16 : d), 0, 255)
-                                                     : ui->last_volume;
+        } else if (k1) {
+            st->note = st->note < PK_NOTES ? (uint8_t)ui_clamp(st->note + k1, 0, PK_NOTES - 1) : ui->last_note;
+            ui->last_note = st->note;
+            if (st->instrument >= PK_INSTRUMENTS)
+                st->instrument = ui->last_instrument;
+        }
+        if (k2) {
+            st->volume = (st->flags & PK_HAS_VOLUME) ? clamp_byte(st->volume + accel(k2)) : ui->last_volume;
             st->flags |= PK_HAS_VOLUME;
             ui->last_volume = st->volume;
+        }
+        if (k3) {
+            const int i = ui_clamp(command_index(st->cmd) + k3, 0, PK_COMMANDS - 1);
+            st->cmd = PK_COMMAND_ORDER[i];
+            if (st->cmd)
+                ui->last_cmd = st->cmd;
+            else
+                st->cmd_value = 0;
+        }
+        if (k4) {
+            if (!st->cmd)
+                st->cmd = ui->last_cmd;
+            st->cmd_value = clamp_byte(st->cmd_value + accel(k4));
         }
         return 1;
     }
     case PK_SCR_INSTRUMENT: {
         PkInstrument *in = &s->instruments[ui->instrument];
-        uint8_t f[F_COUNT];
-        inst_fields(in->type, f);
-        const int b = big ? d * 16 : d;
-        switch (f[ui->inst_row]) {
-        case F_TYPE: {
-            const uint8_t type = (uint8_t)clampi(in->type + d, PK_NONE, PK_NOISE);
-            if (type != in->type) {
-                char name[PK_NAME];
-                for (int i = 0; i < PK_NAME; i++)
-                    name[i] = in->name[i];
-                *in = pk_instrument(type, 0);   /* each type from its defaults; the name stays */
-                for (int i = 0; i < PK_NAME; i++)
-                    in->name[i] = name[i];
+        if (ui->inst_row == IR_ENV)
+            return turn_envelope(in, enc);
+        if (!k1)
+            return 0;
+        switch (ui->inst_row) {
+        case IR_INS:
+            ui->instrument = (uint8_t)ui_clamp(ui->instrument + k1, 0, PK_INSTRUMENTS - 1);
+            ui->last_instrument = ui->instrument;
+            return 0;
+        case IR_TYPE:
+            if (ui->inst_col == 1) {
+                in->volume = clamp_byte(in->volume + accel(k1));
+            } else {
+                const uint8_t type = (uint8_t)ui_clamp(in->type + k1, PK_NONE, PK_NOISE);
+                if (type != in->type) {
+                    char name[PK_NAME];
+                    for (int i = 0; i < PK_NAME; i++)
+                        name[i] = in->name[i];
+                    *in = pk_instrument(type, 0);   /* each type from its defaults; the name stays */
+                    for (int i = 0; i < PK_NAME; i++)
+                        in->name[i] = name[i];
+                }
             }
-            break;
+            return 1;
+        case IR_SHAPE:
+            if (in->type == PK_PULSE)
+                in->shape = (uint8_t)ui_clamp(in->shape + accel(k1), 1, 255);
+            else if (in->type == PK_WAVE)
+                in->shape = (uint8_t)ui_clamp(in->shape + k1, 0, PK_WAVE_SHAPES - 1);
+            else
+                in->shape = (uint8_t)ui_clamp(in->shape + k1, 0, PK_NOISE_MODES - 1);
+            return 1;
+        case IR_FINE:
+            if (ui->inst_col == 0)
+                in->fine = (int8_t)ui_clamp(in->fine + accel(k1), -128, 127);
+            else
+                in->crush = (uint8_t)ui_clamp(in->crush + k1, 0, 15);
+            return 1;
+        case IR_SWEEP:
+            in->sweep = (int8_t)ui_clamp(in->sweep + accel(k1), -128, 127);
+            return 1;
+        default: return 0;
         }
-        case F_VOLUME: in->volume = (uint8_t)clampi(in->volume + b, 0, 255); break;
-        case F_DUTY: in->shape = (uint8_t)clampi(in->shape + b, 1, 255); break;
-        case F_SWEEP: in->sweep = (int8_t)clampi(in->sweep + b, -128, 127); break;
-        case F_SHAPE: in->shape = (uint8_t)clampi(in->shape + d, 0, PK_WAVE_SHAPES - 1); break;
-        case F_MODE: in->shape = (uint8_t)clampi(in->shape + d, 0, PK_NOISE_MODES - 1); break;
-        case F_FINE: in->fine = (int8_t)clampi(in->fine + b, -128, 127); break;
-        case F_CRUSH: in->crush = (uint8_t)clampi(in->crush + d, 0, 15); break;
-        case F_ATTACK: in->attack = (uint8_t)clampi(in->attack + b, 0, 255); break;
-        case F_DECAY: in->decay = (uint8_t)clampi(in->decay + b, 0, 255); break;
-        case F_SUSTAIN: in->sustain = (uint8_t)clampi(in->sustain + b, 0, 255); break;
-        case F_RELEASE: in->release = (uint8_t)clampi(in->release + b, 0, 255); break;
-        case F_REPEAT: in->repeat = (uint8_t)(d > 0); break;
-        default: break;
+    }
+    case PK_PG_ENV: {
+        PkInstrument *in = &s->instruments[ui->instrument];
+        if (ui->page_row == 0)
+            return turn_envelope(in, enc);
+        if (k1)
+            in->repeat = (uint8_t)(k1 > 0);
+        return k1 != 0;
+    }
+    case PK_PG_MIXER: {
+        const int t = ui->page_col;
+        if (t < PK_TRACKS) {
+            if (k1) s->mix.volume[t] = clamp_byte(s->mix.volume[t] + accel(k1));
+            if (k2) s->mix.pan[t] = clamp_byte(s->mix.pan[t] + accel(k2));
+            if (k3) s->mix.mute = (uint8_t)(k3 > 0 ? s->mix.mute | (1u << t) : s->mix.mute & ~(1u << t));
+        } else if (k1) {
+            s->mix.master = clamp_byte(s->mix.master + accel(k1));
         }
-        uint8_t g[F_COUNT];
-        ui->inst_row = (uint8_t)clampi(ui->inst_row, 0, inst_fields(in->type, g) - 1);
+        if (k4)
+            s->mix.master = clamp_byte(s->mix.master + accel(k4));
         return 1;
     }
-    default:
-        if (ui->project_row == 0)
-            s->tempo = (uint16_t)clampi(s->tempo + (big ? d * 10 : d), PK_MIN_TEMPO, PK_MAX_TEMPO);
-        else
-            s->transpose = (int8_t)clampi(s->transpose + (big ? d * 12 : d), -128, 127);
-        return 1;
+    case PK_PG_PROJECT:
+        if (!k1 && !k2)
+            return 0;
+        switch (ui->page_row) {
+        case PJ_NAME: {
+            for (int i = 0; i < ui->page_col; i++)
+                if (!s->name[i])
+                    s->name[i] = ' ';
+            const char now = s->name[ui->page_col] ? s->name[ui->page_col] : ' ';
+            int idx = 0;
+            for (int i = 0; NAME_CHARS[i]; i++)
+                if (NAME_CHARS[i] == now)
+                    idx = i;
+            idx = ui_clamp(idx + k1, 0, (int)sizeof NAME_CHARS - 2);
+            s->name[ui->page_col] = NAME_CHARS[idx];
+            for (int i = PK_SONG_NAME - 1; i >= 0 && (s->name[i] == ' ' || !s->name[i]); i--)
+                s->name[i] = 0;
+            return 1;
+        }
+        case PJ_TEMPO: s->tempo = (uint16_t)ui_clamp(s->tempo + k1 + k2 * 10, PK_MIN_TEMPO, PK_MAX_TEMPO); return 1;
+        case PJ_TRANSPOSE: s->transpose = (int8_t)ui_clamp(s->transpose + k1 + k2 * 12, -128, 127); return 1;
+        case PJ_THEME: s->theme = (uint8_t)ui_clamp(s->theme + k1, 0, PK_THEMES - 1); return 1;
+        case PJ_SLOT: ui->slot = (uint8_t)ui_clamp(ui->slot + k1, 0, PK_SLOTS - 1); return 0;
+        default: return 0;
+        }
+    case PK_PG_EDIT:
+        if (ui->page_row == ED_PHRASE && k1) {
+            ui->phrase = (uint8_t)ui_clamp(ui->phrase + k1, 0, PK_PHRASES - 1);
+            return 0;
+        }
+        if (ui->page_row == ED_TRANSPOSE && (k1 || k2)) {
+            for (int i = 0; i < PK_STEPS; i++) {
+                PkStep *st = &s->phrases[ui->phrase].steps[i];
+                if (st->note < PK_NOTES)
+                    st->note = (uint8_t)ui_clamp(st->note + k1 + k2 * 12, 0, PK_NOTES - 1);
+            }
+            return 1;
+        }
+        return 0;
+    default: return 0;
     }
 }
 
-/* REC: the field under the cursor emptied. */
+/* REC: the field under the cursor emptied (an empty note: OFF). */
 static int clear(PkUi *ui, PkSong *s)
 {
     switch (ui->screen) {
     case PK_SCR_SONG: s->rows[ui->song_row][ui->song_track] = PK_EMPTY; return 1;
-    case PK_SCR_CHAIN: {
-        PkChainStep *cs = &s->chains[ui->chain].steps[ui->chain_row];
-        if (ui->chain_col == 0)
-            cs->phrase = PK_EMPTY;
-        cs->transpose = 0;
-        return 1;
-    }
     case PK_SCR_PHRASE: {
         PkStep *st = &s->phrases[ui->phrase].steps[ui->phrase_row];
-        if (ui->phrase_col == 0)
-            st->note = PK_NOTE_EMPTY;
-        else if (ui->phrase_col == 1)
-            st->instrument = PK_EMPTY;
-        else
-            st->flags &= (uint8_t)~PK_HAS_VOLUME, st->volume = 0;
+        switch (ui->phrase_col) {
+        case PH_NOTE: st->note = st->note == PK_NOTE_EMPTY ? PK_NOTE_OFF : PK_NOTE_EMPTY; break;
+        case PH_INST: st->instrument = PK_EMPTY; break;
+        case PH_VOL: st->flags &= (uint8_t)~PK_HAS_VOLUME; st->volume = 0; break;
+        default: st->cmd = PK_CMD_NONE; st->cmd_value = 0; break;
+        }
         return 1;
     }
     default: return 0;
     }
 }
 
-/* SEL: into what is under the cursor. */
-static void enter(PkUi *ui, PkSong *s, int *edited)
+static void open_page(PkUi *ui, int page)
 {
-    if (ui->screen == PK_SCR_SONG) {
-        uint8_t *cell = &s->rows[ui->song_row][ui->song_track];
-        if (*cell >= PK_CHAINS) {
-            const int c = new_chain(s);
-            if (c < 0) {
-                say(ui, "NO FREE CHAIN");
-                return;
-            }
-            *cell = (uint8_t)c;
-            *edited = 1;
-        }
-        ui->chain = *cell;
-        ui->last_chain = *cell;
-        ui->track = ui->song_track;
-        ui->chain_row = 0;
-        ui->screen = PK_SCR_CHAIN;
-    } else if (ui->screen == PK_SCR_CHAIN) {
-        PkChainStep *cs = &s->chains[ui->chain].steps[ui->chain_row];
-        if (cs->phrase >= PK_PHRASES) {
-            const int p = new_phrase(s);
-            if (p < 0) {
-                say(ui, "NO FREE PHRASE");
-                return;
-            }
-            cs->phrase = (uint8_t)p;
-            *edited = 1;
-        }
-        ui->phrase = cs->phrase;
-        ui->last_phrase = cs->phrase;
-        ui->phrase_row = 0;
-        ui->screen = PK_SCR_PHRASE;
-    } else if (ui->screen == PK_SCR_PHRASE) {
-        const PkStep *st = &s->phrases[ui->phrase].steps[ui->phrase_row];
-        ui->instrument = st->instrument < PK_INSTRUMENTS ? st->instrument : ui->last_instrument;
-        ui->inst_row = 0;
-        ui->screen = PK_SCR_INSTRUMENT;
+    if (ui->screen == page) {
+        ui->screen = ui->tab;                    /* pressed again: back to the tab */
+        return;
     }
+    if (ui->screen < PK_TABS)
+        ui->tab = ui->screen;
+    ui->screen = (uint8_t)page;
+    ui->page_row = ui->page_col = 0;
 }
 
-static void back(PkUi *ui)
+static void go_tab(PkUi *ui, int tab)
+{
+    ui->screen = (uint8_t)tab;
+    ui->tab = (uint8_t)tab;
+}
+
+/* SEL: open what is under the cursor, or do the page row's action. */
+static void select_button(PkUi *ui, PkSong *s, PkUiOut *out)
 {
     switch (ui->screen) {
-    case PK_SCR_INSTRUMENT: ui->screen = PK_SCR_PHRASE; break;
-    case PK_SCR_PHRASE: ui->screen = PK_SCR_CHAIN; break;
-    default: ui->screen = PK_SCR_SONG; break;
+    case PK_SCR_SONG: {
+        uint8_t *cellp = &s->rows[ui->song_row][ui->song_track];
+        if (*cellp >= PK_PHRASES) {
+            const int p = new_phrase(s);
+            if (p < 0) {
+                pk_ui_say(ui, "NO FREE PHRASE");
+                return;
+            }
+            *cellp = (uint8_t)p;
+            out->edited = 1;
+        }
+        ui->phrase = *cellp;
+        ui->last_phrase = *cellp;
+        ui->track = ui->song_track;
+        ui->phrase_row = 0;
+        go_tab(ui, PK_SCR_PHRASE);
+        break;
     }
-}
-
-static void copy_row(PkUi *ui, const PkSong *s)
-{
-    ui->clip_kind = (uint8_t)(ui->screen + 1);
-    if (ui->screen == PK_SCR_SONG)
-        ui->clip_cell = s->rows[ui->song_row][ui->song_track];
-    else if (ui->screen == PK_SCR_CHAIN)
-        ui->clip_chain = s->chains[ui->chain].steps[ui->chain_row];
-    else if (ui->screen == PK_SCR_PHRASE)
-        ui->clip_step = s->phrases[ui->phrase].steps[ui->phrase_row];
-    else
-        ui->clip_kind = 0;
-    say(ui, ui->clip_kind ? "COPIED" : "NOTHING TO COPY");
-}
-
-static int paste_row(PkUi *ui, PkSong *s)
-{
-    if (ui->clip_kind != ui->screen + 1) {
-        say(ui, "NOTHING TO PASTE");
-        return 0;
+    case PK_SCR_PHRASE: {
+        const PkStep *st = &s->phrases[ui->phrase].steps[ui->phrase_row];
+        ui->instrument = st->instrument < PK_INSTRUMENTS ? st->instrument : ui->last_instrument;
+        ui->inst_row = IR_INS;
+        go_tab(ui, PK_SCR_INSTRUMENT);
+        break;
     }
-    if (ui->screen == PK_SCR_SONG)
-        s->rows[ui->song_row][ui->song_track] = ui->clip_cell;
-    else if (ui->screen == PK_SCR_CHAIN)
-        s->chains[ui->chain].steps[ui->chain_row] = ui->clip_chain;
-    else
-        s->phrases[ui->phrase].steps[ui->phrase_row] = ui->clip_step;
-    say(ui, "PASTED");
-    return 1;
+    case PK_PG_PROJECT:
+        if (ui->page_row == PJ_SAVE)
+            out->save = (uint8_t)(1 + ui->slot);
+        else if (ui->page_row == PJ_LOAD)
+            out->load = (uint8_t)(1 + ui->slot);
+        else if (ui->page_row == PJ_NEW)
+            out->clear = 1;
+        break;
+    case PK_PG_EDIT: {
+        PkPhrase *ph = &s->phrases[ui->phrase];
+        if (ui->page_row == ED_CLONE) {
+            const int p = new_phrase(s);
+            if (p < 0) {
+                pk_ui_say(ui, "NO FREE PHRASE");
+                return;
+            }
+            s->phrases[p] = *ph;
+            /* the song cell that opened it now plays the clone */
+            if (s->rows[ui->song_row][ui->song_track] == ui->phrase)
+                s->rows[ui->song_row][ui->song_track] = (uint8_t)p;
+            ui->phrase = (uint8_t)p;
+            out->edited = 1;
+            pk_ui_say(ui, "CLONED");
+        } else if (ui->page_row == ED_CLEAR) {
+            for (int i = 0; i < PK_STEPS; i++) {
+                pk_zero(&ph->steps[i], sizeof ph->steps[i]);
+                ph->steps[i].note = PK_NOTE_EMPTY;
+                ph->steps[i].instrument = PK_EMPTY;
+            }
+            out->edited = 1;
+            pk_ui_say(ui, "CLEARED");
+        } else if (ui->page_row == ED_COPY) {
+            ui->clip = *ph;
+            ui->has_clip = 1;
+            pk_ui_say(ui, "COPIED");
+        } else if (ui->page_row == ED_PASTE && ui->has_clip) {
+            *ph = ui->clip;
+            out->edited = 1;
+            pk_ui_say(ui, "PASTED");
+        }
+        break;
+    }
+    default: break;
+    }
 }
 
 PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
@@ -747,44 +1156,50 @@ PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
     pk_zero(&out, sizeof out);
     out.note = -1;
     const uint32_t p = in->pressed;
-    int edited = 0;
 
+    /* SELECT knob: the tabs (from a page, back to them) */
+    if (in->enc[PK_E_TAB]) {
+        if (ui->screen < PK_TABS)
+            go_tab(ui, ((ui->screen + in->enc[PK_E_TAB]) % PK_TABS + PK_TABS) % PK_TABS);
+        else
+            go_tab(ui, ui->tab);
+    }
     if (in->enc[PK_E_ROW] || in->enc[PK_E_COL])
         move_cursor(ui, s, in->enc[PK_E_ROW], in->enc[PK_E_COL]);
-    if (in->enc[PK_E_VALUE])
-        edited |= change(ui, s, in->enc[PK_E_VALUE], 0);
-    if (in->enc[PK_E_BIG])
-        edited |= change(ui, s, in->enc[PK_E_BIG], 1);
+    out.edited |= (uint8_t)knobs(ui, s, in->enc);
 
     if (p & (1u << PK_B_SEL))
-        enter(ui, s, &edited);
+        select_button(ui, s, &out);
     if (p & (1u << PK_B_HOME))
-        back(ui);
+        go_tab(ui, PK_SCR_SONG);
     if (p & (1u << PK_B_GLO))
-        ui->screen = ui->screen == PK_SCR_PROJECT ? PK_SCR_SONG : PK_SCR_PROJECT;
-    if (p & (1u << PK_B_REC))
-        edited |= clear(ui, s);
-    if ((p & (1u << PK_B_EDIT)) && ui->screen == PK_SCR_PHRASE && ui->phrase_col == 0) {
-        s->phrases[ui->phrase].steps[ui->phrase_row].note = PK_NOTE_OFF;
-        edited = 1;
-    }
+        open_page(ui, PK_PG_PROJECT);
+    if (p & (1u << PK_B_FX))
+        open_page(ui, PK_PG_FX);
+    if (p & (1u << PK_B_ENV))
+        open_page(ui, PK_PG_ENV);
+    if (p & (1u << PK_B_LFO))
+        open_page(ui, PK_PG_LFO);
+    if (p & (1u << PK_B_EDIT))
+        open_page(ui, PK_PG_EDIT);
     if (p & (1u << PK_B_ARP))
-        copy_row(ui, s);
+        open_page(ui, PK_PG_HELP);
     if (p & (1u << PK_B_SEQ))
-        edited |= paste_row(ui, s);
+        open_page(ui, PK_PG_MIXER);
+    if (p & (1u << PK_B_SAVE))
+        out.save = (uint8_t)(1 + ui->slot);
+    if (p & (1u << PK_B_REC))
+        out.edited |= (uint8_t)clear(ui, s);
     if (p & (1u << PK_B_OCTDN))
-        ui->octave = (int8_t)clampi(ui->octave - 1, 0, 8);
+        ui->octave = (int8_t)ui_clamp(ui->octave - 1, 0, 8);
     if (p & (1u << PK_B_OCTUP))
-        ui->octave = (int8_t)clampi(ui->octave + 1, 0, 8);
+        ui->octave = (int8_t)ui_clamp(ui->octave + 1, 0, 8);
 
     if (p & (1u << PK_B_PLAY)) {
         if (seq && pk_seq_playing(seq)) {
             out.play = PK_DO_STOP;
-        } else if (ui->screen == PK_SCR_CHAIN) {
-            out.play = PK_DO_CHAIN;
-            out.track = ui->track;
-            out.id = ui->chain;
-        } else if (ui->screen == PK_SCR_PHRASE || ui->screen == PK_SCR_INSTRUMENT) {
+        } else if (ui->screen == PK_SCR_PHRASE || ui->screen == PK_SCR_INSTRUMENT || ui->screen == PK_PG_EDIT ||
+                   ui->screen == PK_PG_ENV) {
             out.play = PK_DO_PHRASE;
             out.track = ui->track;
             out.id = ui->phrase;
@@ -795,8 +1210,8 @@ PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
     }
 
     if (in->key_down >= 0) {
-        const int note = clampi(ui->octave * 12 + 5 + in->key_down, 0, PK_NOTES - 1);
-        uint8_t inst = ui->screen == PK_SCR_INSTRUMENT ? ui->instrument : ui->last_instrument;
+        const int note = ui_clamp(ui->octave * 12 + 5 + in->key_down, 0, PK_NOTES - 1);
+        uint8_t inst = ui->screen == PK_SCR_INSTRUMENT || ui->screen == PK_PG_ENV ? ui->instrument : ui->last_instrument;
         if (ui->screen == PK_SCR_PHRASE) {
             PkStep *st = &s->phrases[ui->phrase].steps[ui->phrase_row];
             st->note = (uint8_t)note;
@@ -804,7 +1219,7 @@ PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
                 st->instrument = ui->last_instrument;
             inst = st->instrument;
             ui->phrase_row = (uint8_t)((ui->phrase_row + 1) % PK_STEPS);
-            edited = 1;
+            out.edited = 1;
         }
         ui->last_note = (uint8_t)note;
         out.note = (int16_t)note;
@@ -815,6 +1230,5 @@ PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
         out.release = 1;
         ui->sounding_key = -1;
     }
-    out.edited = (uint8_t)edited;
     return out;
 }
