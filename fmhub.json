@@ -3,5 +3,6 @@
   "author": "NoxBright",
   "kinds": ["tracker"],
   "image": "fm1/docs/screen.png",
-  "color": "#50C8FF"
+  "color": "#50C8FF",
+  "verify": "hub-2a3961f9"
 }
