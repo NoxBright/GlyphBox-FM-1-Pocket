@@ -5,6 +5,7 @@
  * never lost).
  * Part of fm1-base's unity build, after the platform (plat.h, gfx.c's RGB, lcd_blit and lcd_sync are in scope). */
 #include "torrent.inc"                   /* TORRENT[95][7], from assets/fonts/torrent_6x7.h (fm1.toml gen) */
+#include "banner.inc"                    /* BANNER, from assets/icons/glyphbox-banner.png (fm1.toml gen) */
 #include "../core/pocket.h"
 #include "../ui/pk_ui.h"
 #include "../core/pk_file.h"
@@ -137,6 +138,18 @@ void app_init(void)
     pk_song_demo(&song);
     pk_engine_init(&engine, 44100u, waves);
     pk_engine_set_delay(&engine, delay_line, PK_DELAY_FRAMES(44100));
+    /* the saved song is read in app_boot, not here: app_init runs before fm1-base's power-on checks (REC held: the
+     * update mode), so nothing that reads the flash's songs may stand between a player and that way out */
+}
+
+static uint8_t boot_skipped;                     /* HOME held at power-on: the demo, the saved songs left alone */
+
+void app_boot(void)
+{
+    if (plat_buttons() & (1u << B_HOME)) {
+        boot_skipped = 1;                        /* a way past a saved song that would not open */
+        return;
+    }
     const int last = pk_store_latest(&flash, SONGS_BASE);   /* the song saved last, else the demo */
     if (last >= 0)
         load_slot(last);
@@ -144,6 +157,46 @@ void app_init(void)
 
 /* --------------------------------------------------------------------- UI --- */
 static uint16_t line_px[PK_UI_W * PK_UI_HEADER_H];
+
+static uint16_t gb_swap16(uint16_t v) { return (uint16_t)(v >> 8 | v << 8); }   /* the panel takes big-endian RGB565 */
+
+/* The boot screen (fm1-base's APP_SPLASH, before app_init): the banner at 2x, POCKET TRACKER in Torrent at 2x
+ * below it, on GlyphBox's panel colour, everything on the 2 px grid. Drawn 16 rows at a time through line_px. */
+void app_splash(void)
+{
+    const uint16_t bg = gb_swap16(BANNER_BG);
+    const int bx = ((PK_UI_W - 2 * BANNER_W) / 2) & ~1, by = 88;
+    lcd_fill(0, 0, 240, 240, BANNER_BG);
+    for (int strip = 0; strip < 2 * BANNER_H; strip += PK_UI_HEADER_H) {
+        for (int r = 0; r < PK_UI_HEADER_H; r++) {
+            uint16_t *row = line_px + r * PK_UI_W;
+            const int sy = (strip + r) / 2;
+            for (int x = 0; x < PK_UI_W; x++)
+                row[x] = bg;
+            if (sy < BANNER_H)
+                for (int i = 0; i < BANNER_W; i++)
+                    row[bx + 2 * i] = row[bx + 2 * i + 1] = gb_swap16(BANNER[sy][i]);
+        }
+        lcd_blit(0, (uint32_t)(by + strip), PK_UI_W, PK_UI_HEADER_H, line_px);
+        lcd_sync();                              /* the strip is drawn again next: its DMA done first */
+    }
+    static const char tag[] = "POCKET TRACKER";
+    const int n = (int)sizeof tag - 1, tx = ((PK_UI_W - n * 12) / 2) & ~1;
+    const uint16_t ink = rgb565(THEMES[0][PK_C_LABEL], 1);
+    for (int r = 0; r < 14; r++) {
+        uint16_t *row = line_px + r * PK_UI_W;
+        for (int x = 0; x < PK_UI_W; x++)
+            row[x] = bg;
+        for (int c = 0; c < n; c++) {
+            const uint8_t bits = TORRENT[tag[c] - 0x20][r / 2];
+            for (int b = 0; b < 6; b++)
+                if (bits & (0x80u >> b))
+                    row[tx + c * 12 + 2 * b] = row[tx + c * 12 + 2 * b + 1] = ink;
+        }
+    }
+    lcd_blit(0, (uint32_t)(by + 2 * BANNER_H + 16), PK_UI_W, 14, line_px);
+    lcd_sync();
+}
 static uint32_t line_hash[PK_UI_LINES];
 static uint32_t held_keys, held_buttons;
 
@@ -236,6 +289,8 @@ void app_ui_init(void)
     pk_ui_init(&ui, TORRENT, waves, 1);          /* the panel takes big-endian RGB565 */
     ui.slot = (uint8_t)song_slot;
     refresh_slots();
+    if (boot_skipped)
+        pk_ui_say(&ui, "HOME HELD: THE DEMO");
     for (int i = 0; i < PK_UI_LINES; i++)
         line_hash[i] = 0xFFFFFFFFu;              /* everything is drawn the first time */
     lcd_fill(0, 0, 240, 240, RGB(14, 22, 25));

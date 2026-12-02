@@ -6,7 +6,7 @@ usb_manufacturer = "GlyphBox"
 usb_product = "GlyphBox FM-1"
 words = "words.tsv"
 ble = false                    # no Bluetooth yet (its JieLi libraries need the whole SDK)
-gen = ["tools/gen_torrent.py {gen}"]
+gen = ["tools/gen_torrent.py {gen}", "tools/gen_banner.py {gen}"]   # the font, the boot screen's banner
 # the site and firmware.json (not used until a release)
 tagline = "a tracker for the FM-1"
 repo = "https://github.com/NoxBright/Tracker"
