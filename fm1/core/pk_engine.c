@@ -13,10 +13,22 @@
 
 float pk_fx_cutoff_hz(uint8_t v) { return 20.0f * pk_exp2f(9.9657843f * (float)v / 255.0f); }   /* 20 .. 20000 */
 float pk_fx_tone_hz(uint8_t v) { return 500.0f * pk_exp2f(5.3219281f * (float)v / 255.0f); }    /* 500 .. 20000 */
-float pk_fx_delay_ms(uint8_t v)
+/* The delay's TIME: 20 ms .. 500 ms (the line's length) across the whole byte. (The desktop's goes on to 1000 ms,
+ * 20 x 50^(v/FF); the Pocket's 500 ms took its top 40 values, so its own curve spreads the 500 ms over all of them.) */
+float pk_fx_delay_ms(uint8_t v) { return 20.0f * pk_exp2f(4.6438562f * (float)v / 255.0f); }   /* 20 x 25^(v/FF) */
+
+/* SYNC's note values, in beats, slowest to fastest: the LFO's (the desktop's kTremoloBeats) */
+static const float DELAY_BEATS[12] = {4.0f, 2.0f, 1.5f, 1.0f, 0.75f, 2.0f / 3.0f, 0.5f, 1.0f / 3.0f, 0.25f,
+                                      1.0f / 6.0f, 0.125f, 0.0625f};
+
+int pk_fx_delay_note(uint8_t v) { return ((int)v * 11 * 2 + 255) / 510; }   /* the nearest of 12 */
+
+float pk_fx_delay_time_ms(const PkMix *m, uint16_t tempo)
 {
-    const float ms = 20.0f * pk_exp2f(5.6438562f * (float)v / 255.0f);                             /* 20 .. 1000 */
-    return ms < (float)PK_DELAY_MAX_MS ? ms : (float)PK_DELAY_MAX_MS;                              /* the Pocket's line */
+    if (!m->delay_sync)
+        return pk_fx_delay_ms(m->delay_time);
+    const float ms = DELAY_BEATS[pk_fx_delay_note(m->delay_time)] * 60000.0f / (float)(tempo ? tempo : 120);
+    return ms < (float)PK_DELAY_MAX_MS ? ms : (float)PK_DELAY_MAX_MS;
 }
 
 static float one_pole(float hz, uint32_t rate)
@@ -117,13 +129,16 @@ void pk_engine_set_delay(PkEngine *e, int16_t *line, uint32_t frames)
 
 /* The desktop's BusDelay: the bus into a line, read back with linear interpolation, a one-pole tone in the feedback,
  * the wet returned at RETURN's (v/FF)^2. Adds the return to mix. */
-static void delay_bus(PkDelay *d, const PkMix *m, const float *bus, int fed, float *mix, uint32_t n, uint32_t rate)
+static void delay_bus(PkDelay *d, const PkMix *m, uint16_t tempo, const float *bus, int fed, float *mix, uint32_t n,
+                      uint32_t rate)
 {
     if (!d->line)
         return;
     /* nothing in the line, its tone settled and nothing coming: the frames would be silence, so skip them */
-    if (!fed && d->quiet >= d->size && d->lowpass[0] == 0.0f && d->lowpass[1] == 0.0f)
+    if (!fed && d->quiet >= d->size && d->lowpass[0] == 0.0f && d->lowpass[1] == 0.0f) {
+        d->set = 0;                              /* (woken again: straight to its time, there is nothing to bend) */
         return;
+    }
     if (!d->set || d->f != m->delay_feedback || d->tn != m->delay_tone || d->r != m->delay_return) {
         d->f = m->delay_feedback;
         d->tn = m->delay_tone;
@@ -132,16 +147,23 @@ static void delay_bus(PkDelay *d, const PkMix *m, const float *bus, int fed, flo
         d->coef = one_pole(pk_fx_tone_hz(d->tn), rate);
         d->ret = pk_volume_gain(d->r);
     }
-    float target = pk_fx_delay_ms(m->delay_time) * (float)rate / 1000.0f;
+    float target = pk_fx_delay_time_ms(m, tempo) * (float)rate / 1000.0f;
     const float top = (float)(d->size - 2u);
     target = target < 1.0f ? 1.0f : target > top ? top : target;
     if (!d->set)
         d->time_frames = target;
     d->t = m->delay_time;
     d->set = 1;
-    const float step = (target - d->time_frames) / (float)n;   /* a new time glides over the block */
+    /* a new time glides as a tape delay's would: toward it in about 60 ms, never faster than a quarter of the
+     * playback speed (the echoes bend in pitch a little; a jump would chirp) */
+    const float follow = 1.0f / (0.06f * (float)rate), fastest = 0.25f, slowest = 1.0f / 256.0f;
     const uint32_t size = d->size;
     for (uint32_t i = 0; i < n; i++) {
+        const float gap = target - d->time_frames;
+        float step = gap * follow;
+        step = step > fastest ? fastest : step < -fastest ? -fastest : step;
+        if (step < slowest && step > -slowest)                     /* the last frame or two: steadily, and there */
+            step = gap > slowest ? slowest : gap < -slowest ? -slowest : gap;
         d->time_frames += step;
         const float del = d->time_frames;
         const uint32_t k = (uint32_t)del;
@@ -166,7 +188,6 @@ static void delay_bus(PkDelay *d, const PkMix *m, const float *bus, int fed, flo
         mix[2u * i] += wet[0] * d->ret;
         mix[2u * i + 1u] += wet[1] * d->ret;
     }
-    d->time_frames = target;
 }
 
 void pk_strip_gains(uint8_t v, uint8_t p, float *left, float *right)
@@ -327,7 +348,7 @@ void pk_engine_render(PkEngine *e, const PkSong *s, float *out, uint32_t frames)
             if (pk > e->peak[t])
                 e->peak[t] = pk;
         }
-        delay_bus(&e->delay, &s->mix, e->bus, fed, e->mix, n, e->rate);
+        delay_bus(&e->delay, &s->mix, s->tempo, e->bus, fed, e->mix, n, e->rate);
         for (uint32_t i = 0; i < 2u * n; i++)
             out[i] = e->mix[i] * master;
         out += 2u * n;

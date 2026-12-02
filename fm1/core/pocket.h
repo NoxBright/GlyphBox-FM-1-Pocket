@@ -151,6 +151,7 @@ typedef struct {
     uint8_t delay_return;       /* (v/FF)^2; C0 */
     uint8_t drive_mix[PK_TRACKS];   /* the drive's wet share, 0-100 %; FF */
     uint8_t drive_out[PK_TRACKS];   /* the drive's output, -24 .. 0 dB; C0 */
+    uint8_t delay_sync;             /* 0: delay_time in ms (20-500 across the byte); 1: a note value at the tempo */
 } PkMix;
 
 typedef struct {
@@ -373,7 +374,11 @@ void pk_engine_set_delay(PkEngine *e, int16_t *line, uint32_t frames);
 /* The FX's units, for the screens: a cutoff or tone byte in Hz, a delay time in ms. */
 float pk_fx_cutoff_hz(uint8_t v);
 float pk_fx_tone_hz(uint8_t v);
-float pk_fx_delay_ms(uint8_t v);
+float pk_fx_delay_ms(uint8_t v);          /* 20 .. 500 ms across the byte (the Pocket's: its line is 500 ms) */
+/* The delay's time now, in ms: delay_time in ms, or with delay_sync its note value (1/1 .. 1/64, as the LFO's) at the
+ * tempo, at most 500 ms; and the note value's index (0-11) for the screens. */
+float pk_fx_delay_time_ms(const PkMix *m, uint16_t tempo);
+int pk_fx_delay_note(uint8_t v);
 float pk_fx_drive_out(uint8_t v);         /* the drive's output byte as a gain */
 /* The strip's gains for volume v and pan p (the desktop's balance: centre leaves both sides at unity). */
 void pk_strip_gains(uint8_t v, uint8_t p, float *left, float *right);

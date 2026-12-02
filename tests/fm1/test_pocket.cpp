@@ -452,6 +452,66 @@ TEST_CASE("pocket: panic (and so New Song and LOAD) silences the delay's echoes 
     CHECK(after == 0.0f);
 }
 
+TEST_CASE("pocket: the delay's TIME spans 20 to 500 ms; SYNC is a note value at the tempo, at most 500 ms")
+{
+    CHECK(pk_fx_delay_ms(0x00) == doctest::Approx(20.0f));
+    CHECK(pk_fx_delay_ms(0xFF) == doctest::Approx(500.0f).epsilon(1e-3));
+    CHECK(pk_fx_delay_ms(0xC8) == doctest::Approx(250.0f).epsilon(0.02));
+    for (int v = 1; v < 256; ++v) {
+        CHECK(pk_fx_delay_ms(static_cast<std::uint8_t>(v)) > pk_fx_delay_ms(static_cast<std::uint8_t>(v - 1)));
+    }
+    CHECK(pk_fx_delay_note(0x00) == 0);
+    CHECK(pk_fx_delay_note(0xFF) == 11);
+    PkMix m{};
+    m.delay_time = 0xC8;
+    CHECK(pk_fx_delay_time_ms(&m, 120) == pk_fx_delay_ms(0xC8));
+    m.delay_sync = 1;
+    for (int n = 0; n < 12; ++n) {
+        m.delay_time = static_cast<std::uint8_t>((n * 255 + 5) / 11); // what a click of K1 sets
+        CHECK(pk_fx_delay_note(m.delay_time) == n);
+    }
+    m.delay_time = (6 * 255 + 5) / 11; // 1/8 at 120 BPM: 250 ms
+    CHECK(pk_fx_delay_time_ms(&m, 120) == doctest::Approx(250.0f));
+    m.delay_time = (3 * 255 + 5) / 11; // 1/4 at 140 BPM: 428.6 ms
+    CHECK(pk_fx_delay_time_ms(&m, 140) == doctest::Approx(60000.0f / 140.0f));
+    m.delay_time = 0; // 1/1 at 120: 2 s, longer than the line
+    CHECK(pk_fx_delay_time_ms(&m, 120) == doctest::Approx(500.0f));
+}
+
+TEST_CASE("pocket: a new delay TIME glides as tape would, never faster than a quarter of the speed, and arrives")
+{
+    const auto s = std::make_unique<PkSong>();
+    pk_song_demo(s.get());
+    for (int t = 0; t < 4; ++t) {
+        s->mix.send[t] = 0xFF;
+    }
+    s->mix.delay_feedback = 0xE0;
+    s->mix.delay_time = 0x00;
+    auto e = std::make_unique<PkEngine>();
+    std::vector<std::int16_t> line(2 * PK_DELAY_FRAMES(44100));
+    pk_engine_init(e.get(), 44100, waves().data());
+    pk_engine_set_delay(e.get(), line.data(), PK_DELAY_FRAMES(44100));
+    pk_seq_play(&e->seq, s.get(), 0);
+    std::vector<float> out(2 * 4410);
+    pk_engine_render(e.get(), s.get(), out.data(), 4410);
+    CHECK(e->delay.time_frames == doctest::Approx(44100.0f * 0.020f));
+    s->mix.delay_time = 0xFF; // 20 -> 500 ms
+    const float target = 44100.0f * pk_fx_delay_ms(0xFF) / 1000.0f;
+    float was = e->delay.time_frames, most = 0.0f;
+    int frames = 0;
+    while (e->delay.time_frames != target && frames < 4 * 44100) {
+        pk_engine_render(e.get(), s.get(), out.data(), 64);
+        most = std::max(most, (e->delay.time_frames - was) / 64.0f);
+        was = e->delay.time_frames;
+        frames += 64;
+    }
+    CHECK(e->delay.time_frames == target); // there, exactly
+    CHECK(most <= 0.25f + 1e-4f);         // a quarter of the speed at most: no chirp
+    const float held = (target - 882.0f) / 0.25f; // ~84700 frames (1.9 s) at a quarter of the speed
+    CHECK(frames > held - 64);
+    CHECK(frames < held + 44100 / 2); // then the last of it (60 ms a step of e) in under half a second
+}
+
 TEST_CASE("pocket: the modulator's routes (ENV 2 or LFO 2: pitch, cutoff, volume, pan)")
 {
     // ENV 2 held full, PITCH at +127: the note an octave up, exactly

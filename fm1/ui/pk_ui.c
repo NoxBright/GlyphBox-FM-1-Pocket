@@ -699,6 +699,11 @@ static const char *const HELP[] = {
     "EVERY TRACK SHARES. ALGO RIGHT: THE",
     "EFFECT IN DETAIL, A PICTURE OF IT,",
     "K1-K4 A STEP A CLICK. ALGO LEFT: BACK.",
+    "A TRACK IS HEARD IN THE DELAY ONLY AS",
+    "IT SENDS: SEND'S FIRST CLICK IS 80.",
+    "TIME: 20-500 MS; SEL ON IT: A NOTE",
+    "VALUE AT THE TEMPO (SYNC). A NEW TIME",
+    "GLIDES, AS A TAPE'S WOULD.",
     "",
     "# MIXER",
     "ALGO THE TRACK. K1 VOLUME, K2 PAN,",
@@ -928,6 +933,30 @@ static void row_field(const Canvas *c, const char *label, const char *value, int
         text(c, 120, c->y0, value, 2, role);
 }
 
+/* SYNC's note values (LFO 1 and 2, the delay): the desktop's TREMOLO RATE */
+static const char *const NOTE_VALUE_NAMES[12] = {"1/1", "1/2", "1/4.", "1/4", "1/8.", "1/4T", "1/8", "1/8T", "1/16",
+                                                 "1/16T", "1/32", "1/64"};
+
+/* the delay's time as shown: 250MS, or with SYNC its note value (1/8.) */
+static void delay_time_text(char *out, const PkMix *m)
+{
+    out[0] = 0;
+    if (m->delay_sync) {
+        cat(out, NOTE_VALUE_NAMES[pk_fx_delay_note(m->delay_time)]);
+        return;
+    }
+    decn(out, (unsigned)(pk_fx_delay_ms(m->delay_time) + 0.5f));
+    cat(out, "MS");
+}
+
+/* a send as heard: (v/FF)^2 in per cent */
+static void send_pct(char *out, uint8_t v)
+{
+    const float g = (float)v / 255.0f;
+    decn(out, (unsigned)(g * g * 100.0f + 0.5f));
+    cat(out, "%");
+}
+
 /* FX's rows, and the line each is on */
 enum { FX_MODE, FX_CUTOFF, FX_RESO, FX_DRIVE, FX_TONE, FX_SEND, FX_TIME, FX_FEEDBACK, FX_DTONE, FX_RETURN, FX_ROWS };
 static const uint8_t FX_LINE[FX_ROWS] = {2, 3, 4, 6, 7, 8, 10, 11, 12, 13};
@@ -955,7 +984,8 @@ static void draw_fx_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i
         return;
     }
     if (i == 15) {
-        text(c, 4, y + 4, "SELECT TRACK  K1 VALUE  ALGO > DETAIL", 1, PK_C_LABEL);
+        text(c, 4, y + 4, ui->page_row == FX_TIME ? "SEL MS / NOTE  K1 TIME  ALGO > DETAIL"
+                                                   : "SELECT TRACK  K1 VALUE  ALGO > DETAIL", 1, PK_C_LABEL);
         return;
     }
     int row = -1;
@@ -993,16 +1023,18 @@ static void draw_fx_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i
         byte_and(v, m->tone[t], hz);
         row_field(c, "TONE", v, m->drive[t] ? PK_C_VALUE : PK_C_EMPTY, sel);
         break;
-    case FX_SEND:
-        hex2(v, m->send[t]);
+    case FX_SEND: {
+        char pct[8];
+        send_pct(pct, m->send[t]);
+        byte_and(v, m->send[t], pct);
         row_field(c, "SEND", v, m->send[t] ? PK_C_VALUE : PK_C_EMPTY, sel);
         break;
+    }
     case FX_TIME: {
         char ms[8];
-        decn(ms, (unsigned)(pk_fx_delay_ms(m->delay_time) + 0.5f));
-        cat(ms, "MS");
+        delay_time_text(ms, m);
         byte_and(v, m->delay_time, ms);
-        row_field(c, "TIME", v, PK_C_VALUE, sel);
+        row_field(c, m->delay_sync ? "SYNC" : "TIME", v, PK_C_VALUE, sel);
         break;
     }
     case FX_FEEDBACK:
@@ -1146,11 +1178,11 @@ static void draw_drive_picture(const Canvas *c, const PkMix *m, int t)
 
 /* The delay's echoes over two seconds: the sound, then each echo (feedback times the last, the tone's loss
  * left out) at the return's level, as bars. */
-static void draw_delay_picture(const Canvas *c, const PkMix *m, int t)
+static void draw_delay_picture(const Canvas *c, const PkMix *m, int t, uint16_t tempo)
 {
     const int top = FXP_TOP, h = FXP_H, inner = h - 8, base = top + h - 4;
     frame_rect(c, FXP_X, top, FXP_W, h, PK_C_GRID);
-    const float ms = pk_fx_delay_ms(m->delay_time), fb = 0.95f * (float)m->delay_feedback / 255.0f;
+    const float ms = pk_fx_delay_time_ms(m, tempo), fb = 0.95f * (float)m->delay_feedback / 255.0f;
     const float ret = pk_volume_gain(m->delay_return), send = pk_volume_gain(m->send[t]);
     const float span = 2000.0f;                       /* ms across */
     fill_rect(c, FXP_X + 4, base - (inner & ~1), 4, inner & ~1, PK_C_GRID);   /* the sound itself */
@@ -1189,7 +1221,7 @@ static void draw_fx_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s
         else if (ui->fx_detail == FXD_DRIVE)
             draw_drive_picture(c, m, t);
         else
-            draw_delay_picture(c, m, t);
+            draw_delay_picture(c, m, t, s->tempo);
         return;
     }
     const int k = i - 12;                              /* lines 13-16: K1-K4 */
@@ -1225,9 +1257,8 @@ static void draw_fx_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s
         }
     } else {
         if (k == 0) {
-            decn(u, (unsigned)(pk_fx_delay_ms(m->delay_time) + 0.5f));
-            cat(u, "MS");
-            knob_line(c, 0, "TIME", m->delay_time, u, 1);
+            delay_time_text(u, m);
+            knob_line(c, 0, m->delay_sync ? "SYNC" : "TIME", m->delay_time, u, 1);
         } else if (k == 1) {
             short_pct(u, m->delay_feedback, 95.0f);
             knob_line(c, 1, "FEEDBK", m->delay_feedback, u, 1);
@@ -1248,8 +1279,6 @@ static const uint8_t LFO_TARGETS[6] = {PK_LFO_OFF, PK_LFO_PITCH, PK_LFO_VOLUME, 
                                        PK_LFO_DUTY};
 static const char *const LFO_TARGET_NAMES[6] = {"OFF", "PITCH", "VOLUME", "CUTOFF", "PAN", "DUTY"};
 static const char *const LFO_SHAPE_NAMES[PK_LFO_SHAPES] = {"SINE", "TRIANGLE", "SQUARE", "SAW", "RANDOM"};
-static const char *const LFO_NOTE_NAMES[12] = {"1/1", "1/2", "1/4.", "1/4", "1/8.", "1/4T", "1/8", "1/8T", "1/16",
-                                               "1/16T", "1/32", "1/64"};   /* the desktop's TREMOLO RATE */
 
 static int lfo_target_index(uint8_t target)
 {
@@ -1300,7 +1329,7 @@ static void draw_lfo_line(const Canvas *c, const PkUi *ui, const PkSong *s, int 
         char unit[10];
         if (in->lfo_sync) {
             unit[0] = 0;
-            cat(unit, LFO_NOTE_NAMES[((int)in->lfo_rate * 22 + 255) / 510]);
+            cat(unit, NOTE_VALUE_NAMES[((int)in->lfo_rate * 22 + 255) / 510]);
         } else {
             hz_text(unit, 0.05f * pk_exp2f(9.2288187f * (float)in->lfo_rate / 255.0f));
         }
@@ -1743,6 +1772,15 @@ static int turn_synth(PkUi *ui, PkInstrument *in, const int8_t *enc)
     }
 }
 
+/* the delay's TIME turned: in ms a byte a click (`by`); with SYNC a note value a click */
+static uint8_t turn_delay_time(const PkMix *m, int clicks, int by)
+{
+    if (!m->delay_sync)
+        return clamp_byte(m->delay_time + by);
+    const int note = ui_clamp(pk_fx_delay_note(m->delay_time) + clicks, 0, 11);
+    return (uint8_t)((note * 255 + 5) / 11);
+}
+
 static int command_index(uint8_t cmd)
 {
     for (int i = 0; i < PK_COMMANDS; i++)
@@ -1888,7 +1926,7 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
             return 1;
         }
         if (ui->fx_detail == FXD_DELAY) {
-            m->delay_time = clamp_byte(m->delay_time + k1);
+            m->delay_time = turn_delay_time(m, k1, k1);
             m->delay_feedback = clamp_byte(m->delay_feedback + k2);
             m->delay_tone = clamp_byte(m->delay_tone + k3);
             m->delay_return = clamp_byte(m->delay_return + k4);
@@ -1902,8 +1940,10 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
         case FX_RESO: m->resonance[t] = clamp_byte(m->resonance[t] + accel(k1)); break;
         case FX_DRIVE: m->drive[t] = clamp_byte(m->drive[t] + accel(k1)); break;
         case FX_TONE: m->tone[t] = clamp_byte(m->tone[t] + accel(k1)); break;
-        case FX_SEND: m->send[t] = clamp_byte(m->send[t] + accel(k1)); break;
-        case FX_TIME: m->delay_time = clamp_byte(m->delay_time + accel(k1)); break;
+        case FX_SEND:                           /* from 00 the first click up: 80 (a send under ~60 is hardly heard) */
+            m->send[t] = m->send[t] == 0 && k1 > 0 ? 0x80 : clamp_byte(m->send[t] + accel(k1));
+            break;
+        case FX_TIME: m->delay_time = turn_delay_time(m, k1, accel(k1)); break;
         case FX_FEEDBACK: m->delay_feedback = clamp_byte(m->delay_feedback + accel(k1)); break;
         case FX_DTONE: m->delay_tone = clamp_byte(m->delay_tone + accel(k1)); break;
         default: m->delay_return = clamp_byte(m->delay_return + accel(k1)); break;
@@ -2059,6 +2099,12 @@ static void select_button(PkUi *ui, PkSong *s, PkUiOut *out)
             out->load = (uint8_t)(1 + ui->slot);
         else if (ui->page_row == PJ_NEW)
             out->clear = 1;
+        break;
+    case PK_PG_FX:
+        if (ui->fx_detail == FXD_DELAY || (!ui->fx_detail && ui->page_row == FX_TIME)) {
+            s->mix.delay_sync = (uint8_t)!s->mix.delay_sync;   /* SEL: ms <-> a note value at the tempo */
+            out->edited = 1;
+        }
         break;
     case PK_PG_SYNTH:
         if (ui->page_row == SY_MOD) {               /* SEL on MOD: ENV 2 <-> LFO 2 (both kept) */

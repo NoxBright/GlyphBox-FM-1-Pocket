@@ -91,6 +91,7 @@ uint32_t pk_song_write(const PkSong *s, PkPut put, void *ctx)
     pkf_out_bytes(&o, tail, 6);
     pkf_out_bytes(&o, m->drive_mix, PK_TRACKS);
     pkf_out_bytes(&o, m->drive_out, PK_TRACKS);
+    pkf_out_byte(&o, m->delay_sync);
     if (o.n)
         put(ctx, o.buf, o.n);
     return o.total;
@@ -232,6 +233,8 @@ int pk_song_read(PkSong *s, const uint8_t *in, uint32_t n)
             m->drive_mix[t] = p[70 + t];
             m->drive_out[t] = p[78 + t];
         }
+    if (ml >= 87u)
+        m->delay_sync = p[86] ? 1 : 0;
     return 0;
 }
 

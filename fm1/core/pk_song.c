@@ -45,7 +45,7 @@ void pk_song_clear(PkSong *s)
         s->mix.drive_out[t] = 0xC0;
     }
     s->mix.master = 0xFF;
-    s->mix.delay_time = 0xA0;
+    s->mix.delay_time = 0xC8;                    /* 250 ms */
     s->mix.delay_feedback = 0x80;
     s->mix.delay_tone = 0xC0;
     s->mix.delay_return = 0xC0;

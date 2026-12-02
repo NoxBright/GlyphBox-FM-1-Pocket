@@ -111,6 +111,7 @@ std::unique_ptr<PkSong> fullSong(std::uint32_t seed)
     m.delay_feedback = r.byte();
     m.delay_tone = r.byte();
     m.delay_return = r.byte();
+    m.delay_sync = static_cast<std::uint8_t>(r.byte() & 1u);
     return s;
 }
 
@@ -294,7 +295,7 @@ TEST_CASE("pocket file: a song saved before the drive's mix and output (a 70-byt
 {
     const auto a = fullSong(13);
     const auto now = bytesOf(*a);
-    std::vector<std::uint8_t> old(now.begin(), now.end() - 16); // the first version's mix: 70 bytes
+    std::vector<std::uint8_t> old(now.begin(), now.end() - 17); // the first version's mix: 70 bytes
     old[6] = PK_FILE_MIX_FIRST;
     auto b = std::make_unique<PkSong>();
     REQUIRE(pk_song_read(b.get(), old.data(), static_cast<std::uint32_t>(old.size())) == 0);
@@ -304,7 +305,23 @@ TEST_CASE("pocket file: a song saved before the drive's mix and output (a 70-byt
         b->mix.drive_mix[t] = a->mix.drive_mix[t];
         b->mix.drive_out[t] = a->mix.drive_out[t];
     }
+    CHECK(b->mix.delay_sync == 0);
+    b->mix.delay_sync = a->mix.delay_sync;
     CHECK(same(*a, *b)); // all else as saved
+}
+
+TEST_CASE("pocket file: a song saved before the delay's SYNC (an 86-byte mix) reads with its time in ms")
+{
+    auto a = fullSong(14);
+    a->mix.delay_sync = 1;
+    const auto now = bytesOf(*a);
+    std::vector<std::uint8_t> old(now.begin(), now.end() - 1);
+    old[6] = 86;
+    auto b = std::make_unique<PkSong>();
+    REQUIRE(pk_song_read(b.get(), old.data(), static_cast<std::uint32_t>(old.size())) == 0);
+    CHECK(b->mix.delay_sync == 0);
+    b->mix.delay_sync = 1;
+    CHECK(same(*a, *b));
 }
 
 TEST_CASE("pocket file: a song saved before the EDIT page (25-byte instruments) reads with its defaults")

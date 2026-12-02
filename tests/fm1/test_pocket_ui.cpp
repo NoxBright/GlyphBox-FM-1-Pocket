@@ -390,14 +390,24 @@ TEST_CASE("pocket ui: FX sets a track's filter, drive and send (ALGO the track) 
     r.turn(PK_E_ROW, 2); // SEND
     r.turn(PK_E_TAB, 1); // SELECT, on FX: track 3
     r.turn(PK_E_K1, 1);
-    CHECK(r.song->mix.send[2] == 1);
+    CHECK(r.song->mix.send[2] == 0x80); // from 00 the first click up: 80
+    r.turn(PK_E_K1, 1);
+    CHECK(r.song->mix.send[2] == 0x81);
     CHECK(r.song->mix.send[1] == 0);
     r.turn(PK_E_ROW, 9); // the last row: RETURN
     r.turn(PK_E_K1, -1);
     CHECK(r.song->mix.delay_return == 0xBF);
     r.turn(PK_E_ROW, -3); // TIME
     r.turn(PK_E_K1, 1);
-    CHECK(r.song->mix.delay_time == 0xA1);
+    CHECK(r.song->mix.delay_time == 0xC9);
+    CHECK(r.song->mix.delay_sync == 0);
+    r.press(PK_B_SEL); // SEL on TIME: a note value at the tempo
+    CHECK(r.song->mix.delay_sync == 1);
+    r.turn(PK_E_K1, 1); // with SYNC a click is the next note value: C9 (1/16T) -> 1/32
+    CHECK(pk_fx_delay_note(r.song->mix.delay_time) == 10);
+    r.press(PK_B_SEL);
+    CHECK(r.song->mix.delay_sync == 0);
+    r.song->mix.delay_time = 0xC9;
 
     r.press(PK_B_HOME);
     r.turn(PK_E_TAB, 2); // INSTRUMENT 00, the lead
@@ -473,7 +483,7 @@ TEST_CASE("pocket ui: FX in detail: ALGO right opens the field's effect, K1-K4 a
     r.turn(PK_E_K2, 1);
     r.turn(PK_E_K3, 1);
     r.turn(PK_E_K4, -1);
-    CHECK(m.delay_time == 0xA1);
+    CHECK(m.delay_time == 0xC9);
     CHECK(m.delay_feedback == 0x81);
     CHECK(m.delay_tone == 0xC1);
     CHECK(m.delay_return == 0xBF);
