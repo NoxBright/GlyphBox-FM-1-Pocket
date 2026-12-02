@@ -145,7 +145,7 @@ typedef struct {
     uint8_t drive[PK_TRACKS];   /* 0-36 dB; 00 = no drive */
     uint8_t tone[PK_TRACKS];    /* the drive's lowpass, 500 Hz .. 20 kHz; FF */
     uint8_t send[PK_TRACKS];    /* to the delay, (v/FF)^2, after the strip; 00 */
-    uint8_t delay_time;         /* 20 .. 1000 ms, exponential, at most 500 ms on the Pocket; A0 */
+    uint8_t delay_time;         /* 20 .. 500 ms, exponential (or a note value with delay_sync); C8 = 250 ms */
     uint8_t delay_feedback;     /* 0-95 %; 80 */
     uint8_t delay_tone;         /* 500 Hz .. 20 kHz; C0 */
     uint8_t delay_return;       /* (v/FF)^2; C0 */
