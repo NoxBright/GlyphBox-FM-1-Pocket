@@ -1586,42 +1586,46 @@ static void draw_synth_line(const Canvas *c, const PkUi *ui, const PkSong *s, in
         draw_voice_filter(c, in, 4, pk_ui_line_y(7), 232, 10 * PK_UI_LINE_H);
 }
 
-/* ---- DETAIL (DTL): the engine's own settings, then ENV 2 and LFO 2 ---- */
+/* ---- DETAIL (DTL): the engine's own settings, then ENV 2 and LFO 2. A deep screen: every line a control or what
+ * one shows, no instrument line (the header says which; INS chooses it) ---- */
 
-enum { DT_INS, DT_SWEEP, DT_ENV2, DT_LFO2, DT_ROWS };
+enum { DT_SWEEP, DT_ENV2, DT_LFO2, DT_ROWS };
 
 static int dtl_row_valid(const PkInstrument *in, int row)
 {
     if (in->type == PK_NONE)
-        return row == DT_INS;
+        return 0;
     return row != DT_SWEEP || in->type == PK_PULSE;
+}
+
+/* the cursor's row as it can be on this instrument (another one's row: its first) */
+static int dtl_row(const PkUi *ui, const PkInstrument *in)
+{
+    return dtl_row_valid(in, ui->dtl_row) ? ui->dtl_row : in->type == PK_PULSE ? DT_SWEEP : DT_ENV2;
 }
 
 static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
 {
     const PkInstrument *in = &s->instruments[ui->instrument];
-    const int y = c->y0, row = ui->dtl_row;
+    const int y = c->y0, row = dtl_row(ui, in);
     char t[16];
     const int env_on = source_used(in, PK_SRC_ENV2), lfo_on = source_used(in, PK_SRC_LFO2);
+    if (in->type == PK_NONE) {
+        if (i == 0)
+            text(c, 4, y + 4, "NO ENGINE: CHOOSE ITS TYPE ON INS.", 1, PK_C_LABEL);
+        return;
+    }
     switch (i) {
     case 0:
-        hex2(t, ui->instrument);
-        field(c, 0, y, "INS", t, PK_C_VALUE, row == DT_INS);
-        copy_name(t, in->name, PK_NAME);
-        text(c, 96, y, t, 2, PK_C_NAME);
-        break;
-    case 1: text(c, 0, y, type_name(in->type), 2, PK_C_TITLE); break;
-    case 2:
         if (in->type == PK_PULSE) {
             hex2(t, (uint8_t)in->sweep);
-            field(c, 0, y, "SWEEP", t, in->sweep ? PK_C_VALUE : PK_C_EMPTY, row == DT_SWEEP);
-        } else if (in->type != PK_NONE) {
+            synth_label(c, "SWEEP", row == DT_SWEEP);
+            text(c, 72, y, t, 2, in->sweep ? PK_C_VALUE : PK_C_EMPTY);
+        } else {
             text(c, 4, y + 4, "NOTHING MORE FOR THIS ENGINE YET.", 1, PK_C_LABEL);
         }
         break;
-    case 4: {
-        if (in->type == PK_NONE)
-            break;
+    case 1: {
         synth_label(c, "ENV2", row == DT_ENV2);
         const uint8_t v[4] = {in->env2_a, in->env2_d, in->env2_s, in->env2_r};
         for (int k = 0; k < 4; k++) {
@@ -1630,33 +1634,27 @@ static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, i
         }
         break;
     }
-    case 5:
-        if (in->type == PK_NONE)
-            break;
+    case 2:
         synth_label(c, "LFO2", row == DT_LFO2);
         text(c, 72, y, LFO_SHORT[in->lfo2_shape % PK_LFO_SHAPES], 2, lfo_on ? PK_C_NAME : PK_C_EMPTY);
         hex2(t, in->lfo2_rate);
         text(c, 114, y, t, 2, lfo_on ? PK_C_VALUE : PK_C_EMPTY);
         text(c, 156, y, in->lfo2_sync ? "SY" : "FR", 2, lfo_on ? PK_C_NAME : PK_C_EMPTY);
         break;
-    case 6: {
-        static const char *const hints[DT_ROWS] = {"K1 THE INSTRUMENT", "K1 SWEEP: THE PITCH SLIDES, +/-",
-                                                   "K1-K4 A D S R", "K1 SHAPE  K2 RATE  K3 SYNC"};
-        if (in->type != PK_NONE)
-            text(c, 4, y + 4, hints[row % DT_ROWS], 1, PK_C_LABEL);
+    case 3: {
+        static const char *const hints[DT_ROWS] = {"K1 SWEEP: THE PITCH SLIDES, +/-", "K1-K4 A D S R",
+                                                   "K1 SHAPE  K2 RATE  K3 SYNC"};
+        text(c, 4, y + 4, hints[row % DT_ROWS], 1, PK_C_LABEL);
         break;
     }
-    case 15:
-        if (in->type != PK_NONE)
-            text(c, 4, y + 4, "EDIT: THE MATRIX, WHAT MOVES WHAT.", 1, PK_C_LABEL);
-        break;
+    case 15: text(c, 4, y + 4, "EDIT: THE MATRIX, WHAT MOVES WHAT.", 1, PK_C_LABEL); break;
     default: break;
     }
-    /* ENV 2 (lines 8-11) above LFO 2 (lines 12-15), each the screen's width; lit when the matrix uses them */
-    if (i >= 7 && i <= 14 && in->type != PK_NONE) {
-        const int h = 4 * PK_UI_LINE_H - 2;             /* (a 2 px gap between them) */
-        draw_env2_shape(c, in, 4, pk_ui_line_y(8), 232, h, env_on ? PK_C_ACCENT2 : PK_C_EMPTY);
-        draw_lfo_shape(c, in->lfo2_shape, 1.0f, 4, pk_ui_line_y(12) + 2, 232, h, lfo_on ? PK_C_ACCENT2 : PK_C_EMPTY);
+    /* ENV 2 (lines 5-9) above LFO 2 (lines 10-14), each the screen's width; lit when the matrix uses them */
+    if (i >= 4 && i <= 13) {
+        const int h = 5 * PK_UI_LINE_H - 2;             /* (a 2 px gap between them) */
+        draw_env2_shape(c, in, 4, pk_ui_line_y(5), 232, h, env_on ? PK_C_ACCENT2 : PK_C_EMPTY);
+        draw_lfo_shape(c, in->lfo2_shape, 1.0f, 4, pk_ui_line_y(10) + 2, 232, h, lfo_on ? PK_C_ACCENT2 : PK_C_EMPTY);
     }
 }
 
@@ -1699,9 +1697,8 @@ static void draw_matrix_line(const Canvas *c, const PkUi *ui, const PkSong *s, i
     const PkInstrument *in = &s->instruments[ui->instrument];
     const int y = c->y0, mr = ui->mx_row, mc = ui->mx_col;
     char t[24];
-    if (i == 0) {
-        inst_line(c, ui, in);
-    } else if (i == 1) {
+    i += 1;                                             /* (no instrument line: the grid from the top) */
+    if (i == 1) {
         for (int k = 0; k < PK_MX_SOURCES; k++) {
             const int x = MX_X0 + k * MX_W + (MX_W - 6 * text_len(SRC_SHORT[k])) / 2;
             text(c, x, y + 2, SRC_SHORT[k], 1, k == mc ? PK_C_TEXT : PK_C_LABEL);
@@ -1899,7 +1896,9 @@ static void move_cursor(PkUi *ui, const PkSong *s, int rows, int cols)
     }
     case PK_SCR_DETAIL: {
         const PkInstrument *in = &s->instruments[ui->instrument];
-        int row = ui->dtl_row;
+        if (in->type == PK_NONE)
+            break;
+        int row = dtl_row(ui, in);
         const int dir = rows > 0 ? 1 : -1;
         for (int n = rows < 0 ? -rows : rows; n > 0; n--) {
             int next = row + dir;
@@ -1999,13 +1998,9 @@ static int turn_detail(PkUi *ui, PkSong *s, const int8_t *enc)
 {
     const int k1 = enc[PK_E_K1], k2 = enc[PK_E_K2], k3 = enc[PK_E_K3], k4 = enc[PK_E_K4];
     PkInstrument *in = &s->instruments[ui->instrument];
-    switch (ui->dtl_row) {
-    case DT_INS:
-        if (k1) {
-            ui->instrument = (uint8_t)ui_clamp(ui->instrument + k1, 0, PK_INSTRUMENTS - 1);
-            ui->last_instrument = ui->instrument;
-        }
+    if (in->type == PK_NONE)
         return 0;
+    switch (dtl_row(ui, in)) {
     case DT_SWEEP:
         if (k1) in->sweep = (int8_t)ui_clamp(in->sweep + accel(k1), -128, 127);
         return k1 != 0;

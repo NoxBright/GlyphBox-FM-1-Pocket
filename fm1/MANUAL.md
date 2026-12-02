@@ -136,13 +136,12 @@ One instrument, with a picture of its waveform and of its envelope.
 
 ### DETAIL (the DTL tab)
 
-The instrument's engine in detail, then the two modulators the matrix adds to LFO 1. **PRESET** chooses the row,
-**K1–K4** set it. The pictures show ENV 2 (left) and LFO 2 (right), lit when the matrix uses them. **EDIT** opens the
+The instrument's engine in detail, then the two modulators the matrix adds to LFO 1. A deep screen, so every line is
+a control: the header's `INS` says which instrument, chosen on INSTRUMENT. **PRESET** chooses the row, **K1–K4** set it. The pictures show ENV 2 (left) and LFO 2 (right), lit when the matrix uses them. **EDIT** opens the
 MATRIX.
 
 | Row | K1 | K2 | K3 | K4 |
 |---|---|---|---|---|
-| INS | The instrument | | | |
 | SWEEP (pulse) | −128…127: the pitch moves value/4 semitones a second | | | |
 | ENV2 | Attack | Decay | Sustain | Release |
 | LFO2 | Shape | Rate (with SYNC: a note value a click) | SYNC | |

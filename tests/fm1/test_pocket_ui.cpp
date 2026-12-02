@@ -644,7 +644,7 @@ TEST_CASE("pocket ui: DETAIL sets the engine's own (PULSE: SWEEP), ENV 2 and LFO
     r.turn(PK_E_TAB, 3); // DETAIL, the lead (PULSE)
     REQUIRE(r.ui.screen == PK_SCR_DETAIL);
     PkInstrument& in = r.song->instruments[0];
-    r.turn(PK_E_ROW, 1); // SWEEP
+    CHECK(r.ui.dtl_row == 0); // the first row: the engine's own, a PULSE's SWEEP (no instrument line here)
     r.turn(PK_E_K1, 1);
     CHECK(in.sweep == 1);
     r.turn(PK_E_ROW, 1); // ENV 2
@@ -859,8 +859,16 @@ TEST_CASE("pocket ui: every screen matches its golden image")
         checkGolden("synth", r.screen());
         r.press(PK_B_EDIT);
         r.turn(PK_E_TAB, 1); // DETAIL
-        r.turn(PK_E_ROW, 2); // ENV 2
+        r.turn(PK_E_ROW, 1); // ENV 2
         checkGolden("detail", r.screen());
+        r.turn(PK_E_TAB, -1); // INSTRUMENT: the pad, a WAVE (nothing of its own yet)
+        r.turn(PK_E_ROW, -5);
+        r.turn(PK_E_K1, 3);
+        r.turn(PK_E_TAB, 1);
+        checkGolden("detail_wave", r.screen());
+        r.turn(PK_E_TAB, -1);
+        r.turn(PK_E_K1, -3);
+        r.turn(PK_E_TAB, 1);
         r.press(PK_B_EDIT);
         r.turn(PK_E_COL, 2); // ENV 2 > CUTOFF
         r.turn(PK_E_ROW, 1);
