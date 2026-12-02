@@ -7,8 +7,8 @@
   "tagline": "a tracker for the FM-1",
   "description": "GlyphBox, a controller-first music tracker, in a pocket edition for the M-VAVE FM-1.",
   "tags": ["sequencer"],
-  "install": "https://github.com/NoxBright/Tracker/blob/main/fm1/README.md#install",
-  "source": "https://github.com/NoxBright/Tracker",
+  "install": "https://github.com/NoxBright/GlyphBox-FM-1-Pocket/blob/main/fm1/README.md#install",
+  "source": "https://github.com/NoxBright/GlyphBox-FM-1-Pocket",
   "screenshot": "docs/screen.png",
   "hardware": {
     "models": ["FM-1"],

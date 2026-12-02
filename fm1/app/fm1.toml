@@ -9,11 +9,11 @@ ble = false                    # no Bluetooth yet (its JieLi libraries need the 
 gen = ["tools/gen_torrent.py {gen}", "tools/gen_banner.py {gen}"]   # the font, the boot screen's banner
 # the site and firmware.json (not used until a release)
 tagline = "a tracker for the FM-1"
-repo = "https://github.com/NoxBright/Tracker"
+repo = "https://github.com/NoxBright/GlyphBox-FM-1-Pocket"
 licence = "GPL-3.0-only"       # the firmware as a whole: it may carry GPL-3.0-only code; GlyphBox's own files are MIT
 credits = "GlyphBox's code is MIT. Built on fm1-base (MPL-2.0) and felucca-bsp (MPL-2.0); the firmware is GPL-3.0-only."
 author = "NoxBright"
 description = "GlyphBox, a controller-first music tracker, in a pocket edition for the M-VAVE FM-1."
 tags = ["sequencer"]
-install = "https://github.com/NoxBright/Tracker/blob/main/fm1/README.md#install"   # how to install it (no installer site yet)
+install = "https://github.com/NoxBright/GlyphBox-FM-1-Pocket/blob/main/fm1/README.md#install"   # how to install it (no installer site yet)
 screenshot = "docs/screen.png" # relative to fm1/ (the folder holding app/): the SONG screen playing, 240 x 240
