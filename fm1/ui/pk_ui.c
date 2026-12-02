@@ -203,19 +203,52 @@ static void cat(char *d, const char *s)
     *d = 0;
 }
 
-static const char *type_name(uint8_t type)
-{
-    switch (type) {
-    case PK_PULSE: return "PULSE";
-    case PK_WAVE: return "WAVE";
-    case PK_NOISE: return "NOISE";
-    default: return "NONE";
-    }
-}
-
 static const char *const SHAPE_NAMES[PK_WAVE_SHAPES] = {"SINE", "TRIANGLE", "SAW", "SQUARE", "PULSE25", "PULSE12",
                                                         "ORGAN", "HOLLOW"};
 static const char *const MODE_NAMES[PK_NOISE_MODES] = {"LONG", "SHORT", "WHITE", "PINK", "BROWN", "METAL", "CRACKLE"};
+
+/* WAVES' WAVE, one list of its three kinds: PULSE, then the WAVE shapes, then the noises */
+enum { WAVES_WAVES = 1 + PK_WAVE_SHAPES + PK_NOISE_MODES };
+
+static int wave_index(const PkInstrument *in)
+{
+    return in->type == PK_PULSE ? 0 : in->type == PK_WAVE ? 1 + in->shape % PK_WAVE_SHAPES
+                                                          : 1 + PK_WAVE_SHAPES + in->shape % PK_NOISE_MODES;
+}
+
+/* its name: PULSE, SAW, NOISE PINK */
+static void wave_name(char *out, const PkInstrument *in)
+{
+    const int k = wave_index(in);
+    out[0] = 0;
+    if (k == 0) {
+        cat(out, "PULSE");
+    } else if (k <= PK_WAVE_SHAPES) {
+        cat(out, SHAPE_NAMES[k - 1]);
+    } else {
+        cat(out, "NOISE ");
+        cat(out, MODE_NAMES[k - 1 - PK_WAVE_SHAPES]);
+    }
+}
+
+/* a new kind, the same engine: the pulse's duty kept while another kind is chosen */
+static void set_wave(PkInstrument *in, int k)
+{
+    if (k == wave_index(in))
+        return;
+    if (in->type == PK_PULSE)
+        in->engine[PK_WV_DUTY_KEPT] = in->shape;
+    if (k == 0) {
+        in->type = PK_PULSE;
+        in->shape = in->engine[PK_WV_DUTY_KEPT] ? in->engine[PK_WV_DUTY_KEPT] : 0x80;
+    } else if (k <= PK_WAVE_SHAPES) {
+        in->type = PK_WAVE;
+        in->shape = (uint8_t)(k - 1);
+    } else {
+        in->type = PK_NOISE;
+        in->shape = (uint8_t)(k - 1 - PK_WAVE_SHAPES);
+    }
+}
 
 /* ---- where the sequencer is (for the play marks) ---- */
 
@@ -489,20 +522,16 @@ static void draw_instrument_line(const Canvas *c, const PkUi *ui, const PkSong *
         text(c, 96, y, t, 2, PK_C_NAME);
         break;
     case 1:
-        field(c, 0, y, "TYPE", type_name(in->type), PK_C_NAME, row == IR_TYPE && col == 0);
+        field(c, 0, y, "TYPE", pk_engine_name(pk_engine_of(in->type)), PK_C_NAME, row == IR_TYPE && col == 0);
         if (in->type != PK_NONE) {
             hex2(t, in->volume);
             field(c, 144, y, "VOL", t, PK_C_VALUE, row == IR_TYPE && col == 1);
         }
         break;
     case 2:
-        if (in->type == PK_PULSE) {
-            hex2(t, in->shape);
-            field(c, 0, y, "DUTY", t, PK_C_VALUE, row == IR_SHAPE);
-        } else if (in->type == PK_WAVE) {
-            field(c, 0, y, "WAVE", SHAPE_NAMES[in->shape % PK_WAVE_SHAPES], PK_C_NAME, row == IR_SHAPE);
-        } else if (in->type == PK_NOISE) {
-            field(c, 0, y, "NOISE", MODE_NAMES[in->shape % PK_NOISE_MODES], PK_C_NAME, row == IR_SHAPE);
+        if (in->type != PK_NONE) {
+            wave_name(t, in);
+            field(c, 0, y, "WAVE", t, PK_C_NAME, row == IR_SHAPE);
         }
         break;
     case 3:
@@ -660,13 +689,14 @@ static const char *const HELP[] = {
     "  IT THE SAME EACH PLAY).",
     "",
     "# INSTRUMENT",
-    "PULSE, WAVE OR NOISE. K1 CHANGES THE",
-    "FIELD UNDER THE CURSOR. ON THE",
-    "ENVELOPE K1-K4 ARE ATTACK, DECAY,",
-    "SUSTAIN, RELEASE. THE KEYS PLAY IT.",
-    "PLAY LOOPS THE PHRASE YOU CAME FROM.",
-    "EDIT: WHAT EVERY ENGINE SHARES (BELOW);",
-    "THE DTL TAB: THE ENGINE'S OWN.",
+    "TYPE: THE ENGINE, WAVES (OR NONE).",
+    "WAVE: A PULSE, 8 SHAPES OR 7 NOISES.",
+    "K1 CHANGES THE FIELD UNDER THE CURSOR;",
+    "ON THE ENVELOPE K1-K4 ARE ATTACK,",
+    "DECAY, SUSTAIN, RELEASE. THE KEYS PLAY",
+    "IT. PLAY LOOPS THE PHRASE YOU CAME",
+    "FROM. EDIT: WHAT EVERY ENGINE SHARES",
+    "(BELOW); THE DTL TAB: THE ENGINE'S OWN.",
     "",
     "# INSTRUMENT EDIT",
     "EDIT ON INSTRUMENT; EDIT AGAIN: BACK.",
@@ -678,12 +708,16 @@ static const char *const HELP[] = {
     "       (NOTES SLIDE TO THE NEXT); PAN.",
     "",
     "# DETAIL",
-    "THE INSTRUMENT'S ENGINE IN DETAIL",
-    "(PULSE: SWEEP), THEN ENV 2 (A D S R)",
-    "AND LFO 2 (SHAPE, RATE, SYNC): THE",
-    "MATRIX ROUTES THEM. THEIR PICTURES",
-    "LIGHT UP WHEN THEY MOVE SOMETHING.",
-    "EDIT: THE MATRIX.",
+    "THE INSTRUMENT'S ENGINE IN DETAIL.",
+    "WAVES: OSC, K1-K4 DUTY (A PULSE'S),",
+    "SUB (A SQUARE AN OCTAVE DOWN), DETUNE",
+    "(A SECOND OSCILLATOR, UP TO A SEMITONE",
+    "OFF), FOLD (A WAVEFOLDER); SWEEP (THE",
+    "PITCH SLIDES, ANY WAVE). THEN ENV 2",
+    "(A D S R) AND LFO 2 (SHAPE, RATE,",
+    "SYNC): THE MATRIX ROUTES THEM. THEIR",
+    "PICTURES LIGHT UP WHEN THEY MOVE",
+    "SOMETHING. EDIT: THE MATRIX.",
     "",
     "# MATRIX",
     "EDIT ON DTL; EDIT AGAIN: BACK. WHAT",
@@ -691,11 +725,11 @@ static const char *const HELP[] = {
     "2, ENV 2, KEY: THE NOTE, RAND: NEW EACH",
     "NOTE), DESTINATIONS DOWN (PITCH,",
     "CUTOFF, RESO, VOLUME, PAN, THEN THE",
-    "ENGINE'S OWN: PULSE'S DUTY). ALGO AND",
-    "PRESET MOVE; K1 THE AMOUNT, +/- (THE",
-    "FIRST CLICK: 40); REC CLEARS IT. AT",
-    "+7F: PITCH 12 SEMITONES, CUTOFF 6",
-    "OCTAVES, THE REST ALL OF IT.",
+    "ENGINE'S OWN: WAVES' DUTY AND FOLD).",
+    "ALGO AND PRESET MOVE; K1 THE AMOUNT,",
+    "+/- (THE FIRST CLICK: 40); REC CLEARS",
+    "IT. AT +7F: PITCH 12 SEMITONES, CUTOFF",
+    "6 OCTAVES, THE REST ALL OF IT.",
     "",
     "# ENV",
     "THE ENVELOPE, FULL SIZE: K1-K4 ATTACK,",
@@ -705,7 +739,7 @@ static const char *const HELP[] = {
     "# LFO",
     "AN INSTRUMENT'S LFO 1. TARGET: PITCH,",
     "CUTOFF, RESO, VOLUME, PAN, OR THE",
-    "ENGINE'S OWN (PULSE: DUTY). SHAPE, RATE",
+    "ENGINE'S OWN (DUTY, FOLD). SHAPE, RATE",
     "(HZ, OR WITH SYNC A NOTE VALUE AT THE",
     "TEMPO), DEPTH (+/-). K1 THE FIELD; INS",
     "CHOOSES THE INSTRUMENT. TARGET AND",
@@ -1589,19 +1623,18 @@ static void draw_synth_line(const Canvas *c, const PkUi *ui, const PkSong *s, in
 /* ---- DETAIL (DTL): the engine's own settings, then ENV 2 and LFO 2. A deep screen: every line a control or what
  * one shows, no instrument line (the header says which; INS chooses it) ---- */
 
-enum { DT_SWEEP, DT_ENV2, DT_LFO2, DT_ROWS };
+enum { DT_OSC, DT_SWEEP, DT_ENV2, DT_LFO2, DT_ROWS };
 
 static int dtl_row_valid(const PkInstrument *in, int row)
 {
-    if (in->type == PK_NONE)
-        return 0;
-    return row != DT_SWEEP || in->type == PK_PULSE;
+    (void)row;
+    return in->type != PK_NONE;                         /* WAVES: every row (later engines: their own) */
 }
 
-/* the cursor's row as it can be on this instrument (another one's row: its first) */
+/* the cursor's row as it can be on this instrument */
 static int dtl_row(const PkUi *ui, const PkInstrument *in)
 {
-    return dtl_row_valid(in, ui->dtl_row) ? ui->dtl_row : in->type == PK_PULSE ? DT_SWEEP : DT_ENV2;
+    return dtl_row_valid(in, ui->dtl_row) ? ui->dtl_row : DT_OSC;
 }
 
 static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
@@ -1616,16 +1649,26 @@ static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, i
         return;
     }
     switch (i) {
-    case 0:
-        if (in->type == PK_PULSE) {
-            hex2(t, (uint8_t)in->sweep);
-            synth_label(c, "SWEEP", row == DT_SWEEP);
-            text(c, 72, y, t, 2, in->sweep ? PK_C_VALUE : PK_C_EMPTY);
-        } else {
-            text(c, 4, y + 4, "NOTHING MORE FOR THIS ENGINE YET.", 1, PK_C_LABEL);
+    case 0: {
+        /* OSC: DUTY (a pulse's), SUB, DETUNE (not a noise's), FOLD */
+        synth_label(c, "OSC", row == DT_OSC);
+        const uint8_t v[4] = {in->shape, in->engine[PK_WV_SUB], in->engine[PK_WV_DETUNE], in->engine[PK_WV_FOLD]};
+        const int has[4] = {in->type == PK_PULSE, 1, in->type != PK_NOISE, 1};
+        for (int k = 0; k < 4; k++) {
+            if (has[k])
+                hex2(t, v[k]);
+            else
+                t[0] = '-', t[1] = '-', t[2] = 0;
+            text(c, 72 + 42 * k, y, t, 2, has[k] && (k == 0 || v[k]) ? PK_C_VALUE : PK_C_EMPTY);
         }
         break;
-    case 1: {
+    }
+    case 1:
+        hex2(t, (uint8_t)in->sweep);
+        synth_label(c, "SWEEP", row == DT_SWEEP);
+        text(c, 72, y, t, 2, in->sweep ? PK_C_VALUE : PK_C_EMPTY);
+        break;
+    case 2: {
         synth_label(c, "ENV2", row == DT_ENV2);
         const uint8_t v[4] = {in->env2_a, in->env2_d, in->env2_s, in->env2_r};
         for (int k = 0; k < 4; k++) {
@@ -1634,15 +1677,16 @@ static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, i
         }
         break;
     }
-    case 2:
+    case 3:
         synth_label(c, "LFO2", row == DT_LFO2);
         text(c, 72, y, LFO_SHORT[in->lfo2_shape % PK_LFO_SHAPES], 2, lfo_on ? PK_C_NAME : PK_C_EMPTY);
         hex2(t, in->lfo2_rate);
         text(c, 114, y, t, 2, lfo_on ? PK_C_VALUE : PK_C_EMPTY);
         text(c, 156, y, in->lfo2_sync ? "SY" : "FR", 2, lfo_on ? PK_C_NAME : PK_C_EMPTY);
         break;
-    case 3: {
-        static const char *const hints[DT_ROWS] = {"K1 SWEEP: THE PITCH SLIDES, +/-", "K1-K4 A D S R",
+    case 4: {
+        static const char *const hints[DT_ROWS] = {"K1 DUTY  K2 SUB  K3 DETUNE  K4 FOLD",
+                                                   "K1 SWEEP: THE PITCH SLIDES, +/-", "K1-K4 A D S R",
                                                    "K1 SHAPE  K2 RATE  K3 SYNC"};
         text(c, 4, y + 4, hints[row % DT_ROWS], 1, PK_C_LABEL);
         break;
@@ -1650,11 +1694,11 @@ static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, i
     case 15: text(c, 4, y + 4, "EDIT: THE MATRIX, WHAT MOVES WHAT.", 1, PK_C_LABEL); break;
     default: break;
     }
-    /* ENV 2 (lines 5-9) above LFO 2 (lines 10-14), each the screen's width; lit when the matrix uses them */
-    if (i >= 4 && i <= 13) {
+    /* ENV 2 (lines 6-10) above LFO 2 (lines 11-15), each the screen's width; lit when the matrix uses them */
+    if (i >= 5 && i <= 14) {
         const int h = 5 * PK_UI_LINE_H - 2;             /* (a 2 px gap between them) */
-        draw_env2_shape(c, in, 4, pk_ui_line_y(5), 232, h, env_on ? PK_C_ACCENT2 : PK_C_EMPTY);
-        draw_lfo_shape(c, in->lfo2_shape, 1.0f, 4, pk_ui_line_y(10) + 2, 232, h, lfo_on ? PK_C_ACCENT2 : PK_C_EMPTY);
+        draw_env2_shape(c, in, 4, pk_ui_line_y(6), 232, h, env_on ? PK_C_ACCENT2 : PK_C_EMPTY);
+        draw_lfo_shape(c, in->lfo2_shape, 1.0f, 4, pk_ui_line_y(11) + 2, 232, h, lfo_on ? PK_C_ACCENT2 : PK_C_EMPTY);
     }
 }
 
@@ -2001,6 +2045,13 @@ static int turn_detail(PkUi *ui, PkSong *s, const int8_t *enc)
     if (in->type == PK_NONE)
         return 0;
     switch (dtl_row(ui, in)) {
+    case DT_OSC:
+        if (k1 && in->type == PK_PULSE)
+            in->shape = (uint8_t)ui_clamp(in->shape + accel(k1), 1, 255);
+        if (k2) in->engine[PK_WV_SUB] = clamp_byte(in->engine[PK_WV_SUB] + accel(k2));
+        if (k3) in->engine[PK_WV_DETUNE] = clamp_byte(in->engine[PK_WV_DETUNE] + accel(k3));
+        if (k4) in->engine[PK_WV_FOLD] = clamp_byte(in->engine[PK_WV_FOLD] + accel(k4));
+        return 1;
     case DT_SWEEP:
         if (k1) in->sweep = (int8_t)ui_clamp(in->sweep + accel(k1), -128, 127);
         return k1 != 0;
@@ -2135,8 +2186,9 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
             if (ui->inst_col == 1) {
                 in->volume = clamp_byte(in->volume + accel(k1));
             } else {
-                const uint8_t type = (uint8_t)ui_clamp(in->type + k1, PK_NONE, PK_NOISE);
-                if (type != in->type) {
+                const int eng = ui_clamp(pk_engine_of(in->type) + k1, PK_ENG_NONE, PK_ENGINES - 1);
+                if (eng != pk_engine_of(in->type)) {
+                    const uint8_t type = eng == PK_ENG_WAVES ? PK_PULSE : PK_NONE;   /* (WAVES: a pulse first) */
                     /* a new engine starts from its defaults: its own settings and the matrix's engine rows; what
                      * every engine shares (envelope, filter, LFOs, the matrix's other rows) and the name stay */
                     const PkInstrument fresh = pk_instrument(type, 0);
@@ -2150,14 +2202,7 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
                 }
             }
             return 1;
-        case IR_SHAPE:
-            if (in->type == PK_PULSE)
-                in->shape = (uint8_t)ui_clamp(in->shape + accel(k1), 1, 255);
-            else if (in->type == PK_WAVE)
-                in->shape = (uint8_t)ui_clamp(in->shape + k1, 0, PK_WAVE_SHAPES - 1);
-            else
-                in->shape = (uint8_t)ui_clamp(in->shape + k1, 0, PK_NOISE_MODES - 1);
-            return 1;
+        case IR_SHAPE: set_wave(in, ui_clamp(wave_index(in) + k1, 0, WAVES_WAVES - 1)); return 1;
         case IR_FINE:
             if (ui->inst_col == 0)
                 in->fine = (int8_t)ui_clamp(in->fine + accel(k1), -128, 127);

@@ -10,6 +10,7 @@
 #include <cstring>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -212,9 +213,15 @@ TEST_CASE("pocket: LFO 1 on a pulse's DUTY (its engine row) moves the width; oth
     wave.matrix[PK_SRC_LFO1][PK_DST_ENG1] = 0x7F;
     pk_voice_start(&pv, &wave, 45, 1.0f, 44100, waves().data(), 22050.0f);
     CHECK(pv.mx_on == 0);
-    CHECK(pk_engine_dest_name(PK_PULSE, 0) != nullptr);
-    CHECK(pk_engine_dest_name(PK_WAVE, 0) == nullptr);
-    CHECK(pk_engine_dest_name(PK_PULSE, 1) == nullptr);
+    CHECK(std::string(pk_engine_dest_name(PK_PULSE, 0)) == "DUTY");
+    CHECK(pk_engine_dest_name(PK_WAVE, 0) == nullptr); // (a pulse's only)
+    CHECK(std::string(pk_engine_dest_name(PK_WAVE, 1)) == "FOLD");
+    CHECK(std::string(pk_engine_dest_name(PK_NOISE, 1)) == "FOLD");
+    CHECK(pk_engine_dest_name(PK_NONE, 0) == nullptr);
+    CHECK(pk_engine_dest_name(PK_NONE, 1) == nullptr);
+    CHECK(pk_engine_of(PK_PULSE) == PK_ENG_WAVES);
+    CHECK(pk_engine_of(PK_NOISE) == PK_ENG_WAVES);
+    CHECK(pk_engine_of(PK_NONE) == PK_ENG_NONE);
 }
 
 TEST_CASE("pocket: the engine with FX and the delay sounds the same rendered in any block size")
@@ -579,11 +586,98 @@ TEST_CASE("pocket: the matrix (ENV 2 and LFO 2 on pitch, cutoff, volume, pan)")
     still.matrix[PK_SRC_ENV2][PK_DST_PAN] = 127;
     const std::vector<float> q = pocketNote(still, 45, 8000);
     CHECK(energy(q, 32, 16000, 0) < 1e-9); // (past the first 16 frames: PAN ramps there)
-    // nothing in the matrix, or only on what this engine has not: exactly the plain voice
+    // nothing in the matrix, or only on what this instrument has not (a noise has no DUTY): the plain voice
     PkInstrument idle = chip(PK_NOISE, 0);
     idle.matrix[PK_SRC_LFO1][PK_DST_ENG1] = 0x40;
-    idle.matrix[PK_SRC_LFO2][PK_DST_ENG2] = 0x40;
+    idle.matrix[PK_SRC_LFO2][PK_DST_ENG1] = -0x40;
     CHECK(pocketNote(idle, 45, 4000) == pocketNote(chip(PK_NOISE, 0), 45, 4000));
+}
+
+namespace {
+
+// how much of a signal's energy differs from itself `lag` frames later (left channel)
+double lagged(const std::vector<float>& a, std::size_t from, std::size_t to, std::size_t lag)
+{
+    double d = 0.0, e = 0.0;
+    for (std::size_t i = from; i < to; ++i) {
+        const double x = a[2 * i], y = a[2 * (i + lag)];
+        d += (x - y) * (x - y);
+        e += x * x;
+    }
+    return d / (e + 1e-30);
+}
+
+// the energy of the frame-to-frame change: a measure of the high harmonics
+double edges(const std::vector<float>& a, std::size_t from, std::size_t to)
+{
+    double e = 0.0;
+    for (std::size_t i = from + 1; i < to; ++i) {
+        const double dx = a[2 * i] - a[2 * (i - 1)];
+        e += dx * dx;
+    }
+    return e;
+}
+
+} // namespace
+
+TEST_CASE("pocket WAVES: SUB adds a square an octave down; DETUNE beats (not on a noise); FOLD brightens")
+{
+    // note 57 (440 Hz): a period of 100.23 frames. A sine repeats after one; with SUB only after two
+    const PkInstrument sine = chip(PK_WAVE, 0);
+    PkInstrument sub = sine;
+    sub.engine[PK_WV_SUB] = 0xFF;
+    const auto plain = pocketNote(sine, 57, 8000), low = pocketNote(sub, 57, 8000);
+    CHECK(lagged(plain, 2000, 6000, 100) < 0.01);
+    CHECK(lagged(low, 2000, 6000, 100) > 0.5);
+    CHECK(lagged(low, 2000, 6000, 200) < 0.05);
+    // nothing of WAVES' own set: exactly the voice as it was
+    PkInstrument zero = sine;
+    zero.engine[PK_WV_DUTY_KEPT] = 0x30; // (a kept duty is not a sound)
+    CHECK(pocketNote(zero, 57, 8000) == plain);
+
+    // DETUNE FF: two sines a semitone apart beat 13 times a second: the level swells and dies
+    PkInstrument det = sine;
+    det.engine[PK_WV_DETUNE] = 0xFF;
+    const auto beat = pocketNote(det, 57, 22050);
+    double lo = 1e9, hi = 0.0;
+    for (std::size_t w = 0; w + 441 <= 22050; w += 441) { // 10 ms windows
+        const double e = energy(beat, 2 * w, 2 * (w + 441));
+        lo = std::min(lo, e);
+        hi = std::max(hi, e);
+    }
+    CHECK(hi > 10.0 * lo);
+    PkInstrument noisy = chip(PK_NOISE, PK_NOISE_WHITE);
+    PkInstrument noisyDet = noisy;
+    noisyDet.engine[PK_WV_DETUNE] = 0xFF;
+    CHECK(pocketNote(noisyDet, 57, 4000) == pocketNote(noisy, 57, 4000));
+
+    // FOLD FF: the sine folded over and over, far brighter
+    PkInstrument folded = sine;
+    folded.engine[PK_WV_FOLD] = 0xFF;
+    const auto bright = pocketNote(folded, 45, 8000), dull = pocketNote(chip(PK_WAVE, 0), 45, 8000);
+    CHECK(edges(bright, 1000, 7000) > 8.0 * edges(dull, 1000, 7000));
+    // the matrix's FOLD (ENV 2 held full at +7F) is the same as FOLD FF
+    PkInstrument routed = sine;
+    routed.env2_a = 0;
+    routed.env2_s = 0xFF;
+    routed.matrix[PK_SRC_ENV2][PK_DST_ENG2] = 127;
+    double ref = 0.0;
+    CHECK(shareOff(pocketNote(routed, 45, 8000), bright, ref) < 1e-6);
+}
+
+TEST_CASE("pocket WAVES: SWEEP moves any kind's pitch, not only a pulse's")
+{
+    PkInstrument in = chip(PK_WAVE, 2); // a saw
+    in.sweep = 0x7F;                    // up ~32 semitones a second
+    const auto out = pocketNote(in, 45, 44100);
+    auto crossings = [&](std::size_t from, std::size_t to) {
+        int n = 0;
+        for (std::size_t i = from + 1; i < to; ++i) {
+            n += (out[2 * i - 2] < 0.0f) != (out[2 * i] < 0.0f);
+        }
+        return n;
+    };
+    CHECK(crossings(40000, 44100) > 4 * crossings(0, 4100));
 }
 
 TEST_CASE("pocket: the matrix's KEY (the note from C-5) and RAND (a new value each note, the same each play)")

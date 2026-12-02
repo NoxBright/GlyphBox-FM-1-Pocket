@@ -114,6 +114,31 @@ Each engine is one step. It lands as a commit of its own, with its own decision 
   what is free: about 23 KB of RAM, or the pool's 22 KB.
 - **Phase 0 is done**: every item above is built and measured. Next: WAVES.
 
+### WAVES as built (2026-12-03)
+
+- **One engine over three kinds.** PULSE, WAVE and NOISE stay the instrument's type byte (so every saved song loads
+  unchanged), but INS's TYPE now picks the engine (NONE, WAVES) and its WAVE picks one of 16: PULSE, the 8 shapes, the
+  7 noises. Changing kind keeps the engine's settings and the matrix's engine rows; a pulse's duty is kept in the
+  engine block while another kind is chosen.
+- **DTL:** OSC (K1 DUTY, a pulse's; K2 SUB, a polyBLEP square an octave down; K3 DETUNE, a second oscillator up to
+  a semitone off, the two either side of the note, not for a noise; K4 FOLD, a sine wavefolder) and SWEEP (now for
+  every kind). Engine bytes: SUB, DETUNE, FOLD, the kept duty; 8 of 12 free.
+- **Matrix rows:** DUTY (a pulse only) and FOLD.
+- **Cost** (fm1-emu, the stress song: 8 tracks a note every step at 240 BPM, 2 voices a track sounding, filters,
+  drive, full sends):
+  - WAVES with nothing set: 194.7 M audio-interrupt instructions a second (190.7 before WAVES; its extra stage is
+    skipped when unused). That song is at the edge already: the budget is about 195-200 M.
+  - Everything at full (SUB, DETUNE and FOLD FF, all 35 matrix cells): 4 tracks fit (163.8 M); 6 or 8 do not. The
+    FM-1 then misses about half its audio blocks (it stutters); the controls keep working and STOP stops it.
+  - Made cheaper on the way: the matrix's LFOs and ENV 2 now run at its 16-frame rate (nothing a frame), and FOLD
+    uses a parabolic sine (within 0.1 %) instead of the full one (FOLD alone was the costliest part: +35 % of a
+    voice, now +12 %).
+- **Memory:** RAM .data+.bss 74,936 B (+544), 23,368 free; image 132,172 B.
+- **Open:** a song that asks for more than the FM-1 has stutters. An overload guard (fm1-base's APP_OVERLOAD: shed
+  the releasing voices first when a block takes over 90 % of its time) belongs before the heavier engines (GROVE,
+  CEPH, SWARM). The audio code runs from flash: on a real FM-1 its cache misses cost more than the emulator counts
+  by default (FM1_STRICT=1 shows them); PLAT_RAM_CODE for the hot path is the fix if the device measures worse.
+
 ## Each engine's step
 
 1. A decision record: controls, ranges, defaults, its two matrix rows.

@@ -49,7 +49,7 @@ screens every click is one step.
 
 - A **song** is 64 rows (`00`–`3F`) of 8 tracks. Each cell names a **phrase** (`00`–`7F`), or is empty (`--`).
 - A **phrase** is 16 steps. A step has a note, an instrument, a volume and a command.
-- An **instrument** (`00`–`1F`) is PULSE, WAVE or NOISE (its engine), with an envelope, a filter, two LFOs, a second
+- An **instrument** (`00`–`1F`) has an engine (WAVES: a pulse, a wave shape or a noise), with an envelope, a filter, two LFOs, a second
   envelope and a modulation matrix.
 - Phrases are shared: the same phrase can sit in many cells. **EDIT → CLONE TO NEW** makes a copy to change on its
   own.
@@ -123,11 +123,9 @@ One instrument, with a picture of its waveform and of its envelope.
 
 | Field | Range |
 |---|---|
-| TYPE | NONE, PULSE, WAVE, NOISE. A new type starts its own settings from their defaults (and the matrix's engine rows from nothing); the envelope, filter, LFOs, the rest of the matrix and the name stay |
+| TYPE | The engine: NONE or WAVES (more to come). A new engine starts its own settings from their defaults (and the matrix's engine rows from nothing); the envelope, filter, LFOs, the rest of the matrix and the name stay |
 | VOL | `00`–`FF`, `(v/FF)²` |
-| DUTY (pulse) | `01`–`FF`, `80` = 50 % |
-| WAVE (wave) | SINE, TRIANGLE, SAW, SQUARE, PULSE25, PULSE12, ORGAN, HOLLOW (band-limited) |
-| NOISE (noise) | LONG, SHORT (the chip noises), WHITE, PINK, BROWN, METAL, CRACKLE |
+| WAVE (WAVES) | One list: PULSE (its width on DETAIL); SINE, TRIANGLE, SAW, SQUARE, PULSE25, PULSE12, ORGAN, HOLLOW (band-limited tables); NOISE LONG, SHORT (the chip noises), WHITE, PINK, BROWN, METAL, CRACKLE. Another wave keeps the engine's settings, and a pulse's width is kept for when you come back to it |
 | FINE | −128…127, 1/128 semitone |
 | CRU | `0` clean, `1`–`F` fewer levels (bit crush) |
 | A, D, S, R | Attack, decay and release `(v/FF)² × 10 s`; sustain `FF` = full |
@@ -137,16 +135,16 @@ One instrument, with a picture of its waveform and of its envelope.
 ### DETAIL (the DTL tab)
 
 The instrument's engine in detail, then the two modulators the matrix adds to LFO 1. A deep screen, so every line is
-a control: the header's `INS` says which instrument, chosen on INSTRUMENT. **PRESET** chooses the row, **K1–K4** set it. The pictures show ENV 2 (left) and LFO 2 (right), lit when the matrix uses them. **EDIT** opens the
+a control: the header's `INS` says which instrument, chosen on INSTRUMENT. **PRESET** chooses the row, **K1–K4** set it. The pictures show ENV 2 (above) and LFO 2 (below), lit when the matrix uses them. **EDIT** opens the
 MATRIX.
 
 | Row | K1 | K2 | K3 | K4 |
 |---|---|---|---|---|
-| SWEEP (pulse) | −128…127: the pitch moves value/4 semitones a second | | | |
+| OSC (WAVES) | DUTY: a pulse's width, `01`–`FF`, `80` = 50 % (`--` for the other waves) | SUB: a square an octave down, its level | DETUNE: a second oscillator, up to a semitone off, the two either side of the note (`--` for a noise) | FOLD: a wavefolder, `00` off |
+| SWEEP | −128…127: the pitch moves value/4 semitones a second, any wave | | | |
 | ENV2 | Attack | Decay | Sustain | Release |
 | LFO2 | Shape | Rate (with SYNC: a note value a click) | SYNC | |
 
-WAVE and NOISE have nothing more here yet; each engine gets its own settings as it grows.
 
 ### MATRIX (EDIT on DETAIL)
 
@@ -169,7 +167,7 @@ clears it. Below the grid: the cell's source and destination, its amount and wha
 | RES | All the resonance (the filter must be on) |
 | VOL | All of it: full at the source's top, a negative amount at its bottom |
 | PAN | All the way |
-| The engine's two | A PULSE's DUTY (half the width at full); WAVE and NOISE have none yet |
+| The engine's two | WAVES: DUT, a pulse's DUTY (half the width at full; a pulse only), and FOL, FOLD (all of it) |
 
 Every source's amounts on a destination add up. An empty matrix costs nothing.
 
@@ -197,7 +195,7 @@ MATRIX: the same setting seen from here.
 | Field | |
 |---|---|
 | INS | The instrument |
-| TARGET | OFF, PITCH, CUTOFF, RESO, VOLUME, PAN, or the engine's own (a PULSE's DUTY); turning it moves the amount there. `+1` after it: LFO 1 moves more destinations, set on the MATRIX |
+| TARGET | OFF, PITCH, CUTOFF, RESO, VOLUME, PAN, or the engine's own (WAVES: a pulse's DUTY, FOLD); turning it moves the amount there. `+1` after it: LFO 1 moves more destinations, set on the MATRIX |
 | SHAPE | SINE, TRIANGLE, SQUARE, SAW (falling), RANDOM (a new value each cycle) |
 | RATE | 0.05–30 Hz; with SYNC, a note value at the tempo: 1/1 … 1/64, dotted and triplet ones too |
 | DEPTH | The target's amount, `−7F`…`+7F` (as on the MATRIX; choosing a target with none sets `+40`) |

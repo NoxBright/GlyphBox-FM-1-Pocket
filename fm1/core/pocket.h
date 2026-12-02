@@ -66,10 +66,18 @@ extern const uint8_t PK_COMMAND_ORDER[PK_COMMANDS];
 const char *pk_command_code(uint8_t cmd);   /* "0A" ..; "--" for none, "??" for an unknown id */
 const char *pk_command_name(uint8_t cmd);   /* "ARPEGGIO" .. */
 
-/* Instrument types (engines): the desktop's chip instruments. */
+/* Instrument types: the desktop's chip instruments. PULSE, WAVE and NOISE are the kinds of one engine, WAVES (its
+ * WAVE control picks one): an instrument changes kind without changing engine. */
 enum { PK_NONE = 0, PK_PULSE, PK_WAVE, PK_NOISE };
-/* An engine's own settings: a block of this many bytes in each instrument. */
+/* The engines, and an instrument type's engine */
+enum { PK_ENG_NONE = 0, PK_ENG_WAVES, PK_ENGINES };
+static inline uint8_t pk_engine_of(uint8_t type) { return type >= PK_PULSE && type <= PK_NOISE ? PK_ENG_WAVES : PK_ENG_NONE; }
+const char *pk_engine_name(uint8_t engine);   /* "NONE", "WAVES" */
+/* An engine's own settings: a block of this many bytes in each instrument. WAVES': SUB (a square an octave down,
+ * its level), DETUNE (a second oscillator, up to a semitone apart: PULSE and WAVE), FOLD (a sine wavefolder), and
+ * the pulse's duty kept while another kind is chosen (00: never set). */
 enum { PK_ENGINE_BYTES = 12 };
+enum { PK_WV_SUB, PK_WV_DETUNE, PK_WV_FOLD, PK_WV_DUTY_KEPT };
 /* The modulation matrix: its sources (columns) and destinations (rows). At an amount of +7F a source at its top
  * moves PITCH 12 semitones (amount x |amount|: fine at small ones), CUTOFF 6 octaves, RESO all of it, VOLUME all of
  * it (full at the source's top; a negative amount: at its bottom), PAN all the way; ENG 1 and ENG 2 are the engine's
@@ -99,7 +107,7 @@ typedef struct {
 
 /* The desktop's chip settings and envelope (engine/include/tracker/engine/synth/chip_params.hpp), same meanings. */
 typedef struct {
-    uint8_t type;           /* PK_NONE, PK_PULSE, PK_WAVE, PK_NOISE */
+    uint8_t type;           /* PK_NONE, PK_PULSE, PK_WAVE, PK_NOISE (WAVES' three kinds) */
     uint8_t volume;         /* 00-FF, gain (v/FF)^2 */
     uint8_t shape;          /* PULSE: duty (80 = 50 %); WAVE: shape 0-7; NOISE: mode 0-6 */
     int8_t sweep;           /* PULSE: semitones per second x 4 */
@@ -273,6 +281,10 @@ typedef struct {
     PkEnvelope env;
     float gain, gain_target, gain_step, fade, fade_step;
     float lfo_pitch, duty_base;     /* the pitch offset applied now (the shaper's and the matrix's); the duty set */
+    /* WAVES: the detuned second oscillator, the sub, the folder */
+    uint32_t ph2, dph2, ph_sub;
+    float inc2, detune, sub, fold, mod_fold;
+    uint8_t wv_on;                  /* any of them on (or FOLD in the matrix): else none of their work is done */
     /* the filter (one channel: the voice is mono until its pan), the pitch envelope, the pan */
     uint8_t flt_mode;
     float flt_oct, flt_k, flt_a1, flt_a2, flt_a3, flt_ic1, flt_ic2;

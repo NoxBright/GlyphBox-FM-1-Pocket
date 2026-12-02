@@ -211,16 +211,24 @@ static void step_lfsr(PkVoice *v)
     v->noise_next = (v->lfsr & 1u) ? -1.0f : 1.0f;
 }
 
+static float clamp_inc(float inc) { return inc < 1.0e-6f ? 1.0e-6f : inc > 0.49f ? 0.49f : inc; }
+
 static void update_increment(PkVoice *v)
 {
     const float semis = v->note + v->pitch + v->sweep + v->lfo_pitch;
-    float inc = 440.0f * pk_exp2f((semis - 57.0f) / 12.0f) / (float)v->rate;
-    inc = inc < 1.0e-6f ? 1.0e-6f : inc > 0.49f ? 0.49f : inc;
+    float inc = 440.0f * pk_exp2f((semis - 57.0f - 0.5f * v->detune) / 12.0f) / (float)v->rate;
+    inc = clamp_inc(inc);
     v->inc = inc;
     v->dph = (uint32_t)(int32_t)(inc * 4294967296.0f);   /* < 2^31: inc < 0.5 */
+    float top = inc;
+    if (v->detune != 0.0f) {
+        v->inc2 = clamp_inc(inc * pk_exp2f(v->detune / 12.0f));
+        v->dph2 = (uint32_t)(int32_t)(v->inc2 * 4294967296.0f);
+        top = v->inc2;
+    }
     if (v->type == PK_WAVE && v->tables) {
         int level = PK_WAVE_LEVELS - 1;
-        while (level > 0 && (float)(1 << level) * inc >= 0.45f)
+        while (level > 0 && (float)(1 << level) * top >= 0.45f)
             level--;
         v->table = v->tables + ((uint32_t)v->shape * PK_WAVE_LEVELS + (uint32_t)level) * PK_WAVE_SIZE;
     } else if (v->type == PK_NOISE) {
@@ -276,11 +284,15 @@ static uint32_t next_rng(uint32_t x)
     return x;
 }
 
+const char *pk_engine_name(uint8_t engine) { return engine == PK_ENG_WAVES ? "WAVES" : "NONE"; }
+
 const char *pk_engine_dest_name(uint8_t type, int which)
 {
-    if (type == PK_PULSE && which == 0)
-        return "DUTY";
-    return 0;
+    if (pk_engine_of(type) != PK_ENG_WAVES)
+        return 0;
+    if (which == 0)
+        return type == PK_PULSE ? "DUTY" : 0;          /* (a pulse's: the other kinds have no duty) */
+    return "FOLD";
 }
 
 /* The voice filter, pitch envelope and pan (INS's EDIT page), and the matrix with its sources (DTL and its EDIT
@@ -317,7 +329,7 @@ static void shaper_start(PkVoice *v, const PkInstrument *in, uint8_t note, float
     v->lfo2_shape = (uint8_t)(in->lfo2_shape < PK_LFO_SHAPES ? in->lfo2_shape : 0);
     v->lfo2_dph = lfo_step(in->lfo2_rate, in->lfo2_sync, v->rate, beat_frames);
     v->lfo2_rng = 0x9E3779B9u;
-    env_adsr(&v->env2, in->env2_a, in->env2_d, in->env2_s, in->env2_r, 0, v->rate);
+    env_adsr(&v->env2, in->env2_a, in->env2_d, in->env2_s, in->env2_r, 0, v->rate / 16u);   /* (run every 16 frames) */
     const float key = ((float)note - 60.0f) / 60.0f;
     v->key = key < -1.0f ? -1.0f : key > 1.0f ? 1.0f : key;
     v->rand_state = next_rng(v->rand_state ? v->rand_state : 0x6C8E9CF5u);
@@ -341,7 +353,14 @@ void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain
     v->tables = tables;
     v->fine = (float)in->fine / 128.0f;
     v->note = (float)note + v->fine;
-    v->sweep_per_frame = in->type == PK_PULSE ? (float)in->sweep / 4.0f / (float)v->rate : 0.0f;
+    v->sweep_per_frame = (float)in->sweep / 4.0f / (float)v->rate;   /* every kind of WAVES */
+    v->sub = (float)in->engine[PK_WV_SUB] / 255.0f;
+    const float det = (float)in->engine[PK_WV_DETUNE] / 255.0f;
+    v->detune = in->type == PK_NOISE ? 0.0f : det * det;              /* up to a semitone, fine at the bottom */
+    v->fold = (float)in->engine[PK_WV_FOLD] / 255.0f;
+    v->wv_on = (uint8_t)(v->detune != 0.0f || in->engine[PK_WV_SUB] || in->engine[PK_WV_FOLD]);
+    for (int k = 0; k < PK_MX_SOURCES; k++)
+        v->wv_on |= (uint8_t)(in->matrix[k][PK_DST_ENG2] != 0);   /* (FOLD moved by the matrix) */
     v->duty = (float)(in->shape < 1 ? 1 : in->shape) / 256.0f;
     v->shape = in->type == PK_WAVE ? (uint8_t)(in->shape < PK_WAVE_SHAPES ? in->shape : PK_WAVE_SHAPES - 1)
                : in->type == PK_NOISE ? (uint8_t)(in->shape < PK_NOISE_MODES ? in->shape : PK_NOISE_MODES - 1)
@@ -403,29 +422,70 @@ void pk_voice_set_gain(PkVoice *v, float gain)
     v->gain_step = (d < 0.0f ? -d : d) / frames;
 }
 
-static float oscillator(PkVoice *v)
+/* a pulse or a WAVE table at a phase (a 32-bit fraction of a cycle) and its step */
+static float pitched(const PkVoice *v, uint32_t ph, float inc)
 {
-    float y = 0.0f;
-    const float phase = (float)(v->ph >> 8) * (1.0f / 16777216.0f);   /* 0..1, exact to 24 bits */
-    switch (v->type) {
-    case PK_PULSE: {
+    if (v->type == PK_PULSE) {
+        const float phase = (float)(ph >> 8) * (1.0f / 16777216.0f);   /* 0..1, exact to 24 bits */
         const float d = v->duty;
-        y = phase < d ? 1.0f : -1.0f;
-        y += poly_blep(phase, v->inc);
+        float y = phase < d ? 1.0f : -1.0f;
+        y += poly_blep(phase, inc);
         float fall = phase - d;
         if (fall < 0.0f)
             fall += 1.0f;
-        y -= poly_blep(fall, v->inc);
-        y -= 2.0f * d - 1.0f;                       /* every duty centred on zero */
-        break;
+        y -= poly_blep(fall, inc);
+        return y - (2.0f * d - 1.0f);               /* every duty centred on zero */
     }
+    if (!v->table)
+        return 0.0f;
+    const uint32_t i = ph >> 22;                                       /* of 1024 */
+    const float t = (float)((ph >> 6) & 0xFFFFu) * (1.0f / 65536.0f);
+    const float a = (float)v->table[i], b = (float)v->table[(i + 1u) & (PK_WAVE_SIZE - 1u)];
+    return (a + (b - a) * t) * (1.0f / PK_WAVE_ONE);
+}
+
+/* the folder's curve, sin(pi/2 x) for any x: a parabola per half wave, refined (within 0.1 %; a folder needs no
+ * more, and it runs every frame of every voice that folds) */
+static float fold_sin(float x)
+{
+    float q = 0.25f * x;                                   /* in turns */
+    q -= (float)(int32_t)(q + (q >= 0.0f ? 0.5f : -0.5f)); /* -0.5 .. 0.5 */
+    const float u = 2.0f * q, s = 4.0f * u * (1.0f - (u < 0.0f ? -u : u));   /* ~ sin(pi u) */
+    return s * (0.775f + 0.225f * (s < 0.0f ? -s : s));
+}
+
+/* WAVES after its oscillator: the detuned second one, the sub, then the folder */
+static float waves_extra(PkVoice *v, float y)
+{
+    if (v->detune != 0.0f) {
+        y = 0.6f * (y + pitched(v, v->ph2, v->inc2));
+        v->ph2 += v->dph2;
+    }
+    if (v->sub > 0.0f) {
+        const float phase = (float)(v->ph_sub >> 8) * (1.0f / 16777216.0f), dt = 0.5f * v->inc;
+        float sq = phase < 0.5f ? 1.0f : -1.0f;
+        sq += poly_blep(phase, dt);
+        float fall = phase - 0.5f;
+        if (fall < 0.0f)
+            fall += 1.0f;
+        sq -= poly_blep(fall, dt);
+        y = (y + v->sub * sq) / (1.0f + 0.5f * v->sub);
+    }
+    v->ph_sub += v->dph >> 1;
+    float f = v->fold + v->mod_fold;
+    f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
+    if (f > 0.0f)
+        y = fold_sin((1.0f + 7.0f * f) * y);               /* sin(pi/2 x g): folds back past g x |y| = 1 */
+    return y;
+}
+
+static float oscillator(PkVoice *v)
+{
+    float y = 0.0f;
+    switch (v->type) {
+    case PK_PULSE:
     case PK_WAVE:
-        if (v->table) {
-            const uint32_t i = v->ph >> 22;                                   /* of 1024 */
-            const float t = (float)((v->ph >> 6) & 0xFFFFu) * (1.0f / 65536.0f);
-            const float a = (float)v->table[i], b = (float)v->table[(i + 1u) & (PK_WAVE_SIZE - 1u)];
-            y = (a + (b - a) * t) * (1.0f / PK_WAVE_ONE);
-        }
+        y = pitched(v, v->ph, v->inc);
         break;
     case PK_NOISE:
         if (v->shape == PK_NOISE_METAL) {
@@ -478,6 +538,8 @@ static float oscillator(PkVoice *v)
         break;
     default: break;
     }
+    if (v->wv_on)
+        y = waves_extra(v, y);
     v->ph += v->dph;                                       /* wraps at one cycle: exact, no drift */
     return y;
 }
@@ -520,19 +582,20 @@ static void lfo_advance(uint32_t *ph, uint32_t dph, uint32_t *rng, float *held)
     }
 }
 
-/* The matrix: its sources a frame, its sums every 16 frames (VOLUME and PAN then ramp to theirs over the 16). */
-static void voice_modulate(PkVoice *v, int every16)
+/* The matrix, every 16 frames: its sources (LFO 1 and 2 and ENV 2 run at that rate: a step of 16 frames each time,
+ * nothing a frame) and their sums (VOLUME and PAN then ramp to theirs over the 16). */
+static void voice_modulate(PkVoice *v)
 {
     const uint8_t used = v->mx_used;
     const float env2 = (used & (1u << PK_SRC_ENV2)) ? env_next(&v->env2) : 0.0f;
-    if (every16) {
+    {
         float src[PK_MX_SOURCES];
         src[PK_SRC_LFO1] = lfo_shape_at(v->lfo_shape, v->lfo_ph, v->lfo_held);
         src[PK_SRC_LFO2] = lfo_shape_at(v->lfo2_shape, v->lfo2_ph, v->lfo2_held);
         src[PK_SRC_ENV2] = env2;
         src[PK_SRC_KEY] = v->key;
         src[PK_SRC_RAND] = v->rand;
-        float pitch = 0.0f, oct = 0.0f, reso = 0.0f, vol = 1.0f, pan = 0.0f, eng1 = 0.0f;
+        float pitch = 0.0f, oct = 0.0f, reso = 0.0f, vol = 1.0f, pan = 0.0f, eng1 = 0.0f, eng2 = 0.0f;
         for (int k = 0; k < PK_MX_SOURCES; k++) {
             if (!(used & (1u << k)))
                 continue;
@@ -547,20 +610,26 @@ static void voice_modulate(PkVoice *v, int every16)
             }
             pan += sv * a[PK_DST_PAN];
             eng1 += sv * a[PK_DST_ENG1];
+            eng2 += sv * a[PK_DST_ENG2];
         }
         v->mod_pitch = pitch;
         v->mod_oct = oct;
         v->mod_reso = reso;
-        v->mod_duty = 0.5f * eng1;                             /* PULSE's ENG 1: half the duty at full */
+        v->mod_duty = 0.5f * eng1;                             /* WAVES' ENG 1: half a pulse's duty at full */
+        v->mod_fold = eng2;                                    /* ENG 2: all of FOLD */
         v->mod_vol_to = vol;
         v->mod_vol_step = (vol - v->mod_vol) * (1.0f / 16.0f);
         v->mod_pan_to = pan;
         v->mod_pan_step = (pan - v->mod_pan) * (1.0f / 16.0f);
     }
     if (used & (1u << PK_SRC_LFO1))
-        lfo_advance(&v->lfo_ph, v->lfo_dph, &v->lfo_rng, &v->lfo_held);
+        lfo_advance(&v->lfo_ph, v->lfo_dph << 4, &v->lfo_rng, &v->lfo_held);   /* (16 frames: < 2^32 below 1 kHz) */
     if (used & (1u << PK_SRC_LFO2))
-        lfo_advance(&v->lfo2_ph, v->lfo2_dph, &v->lfo2_rng, &v->lfo2_held);
+        lfo_advance(&v->lfo2_ph, v->lfo2_dph << 4, &v->lfo2_rng, &v->lfo2_held);
+    if (v->type == PK_PULSE) {                                 /* DUTY: set here, it changes only here */
+        const float d = v->duty_base + v->mod_duty;
+        v->duty = d < 1.0f / 256.0f ? 1.0f / 256.0f : d > 255.0f / 256.0f ? 255.0f / 256.0f : d;
+    }
 }
 
 void pk_voice_render(PkVoice *v, float *out, unsigned frames)
@@ -583,12 +652,9 @@ void pk_voice_render(PkVoice *v, float *out, unsigned frames)
                 v->penv = 0.0f;
         }
         if (v->mx_on) {
-            voice_modulate(v, every16);
+            if (every16)
+                voice_modulate(v);
             pitch += v->mod_pitch;
-            if (v->mod_duty != 0.0f) {
-                const float d = v->duty_base + v->mod_duty;
-                v->duty = d < 1.0f / 256.0f ? 1.0f / 256.0f : d > 255.0f / 256.0f ? 255.0f / 256.0f : d;
-            }
             /* VOLUME and PAN: a step a frame toward the sums, exactly there on the 16th */
             v->mod_vol += v->mod_vol_step;
             v->mod_pan += v->mod_pan_step;
@@ -673,6 +739,7 @@ void pk_voice_cycle(const PkInstrument *in, const int16_t *tables, float *out, i
     }
     v.inc = 1.0f / (float)points;
     v.dph = (uint32_t)(4294967296.0f / (float)points);
+    v.detune = 0.0f;                                       /* (a cycle: the second oscillator would not repeat) */
     if (v.type == PK_WAVE && v.tables) {
         int level = PK_WAVE_LEVELS - 1;
         while (level > 0 && (float)(1 << level) * v.inc >= 0.45f)

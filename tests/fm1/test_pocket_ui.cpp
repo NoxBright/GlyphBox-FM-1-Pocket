@@ -289,9 +289,18 @@ TEST_CASE("pocket ui: on INSTRUMENT, K1 changes the field; on the envelope K1-K4
     r.turn(PK_E_COL, 1);
     r.turn(PK_E_K1, -1);
     CHECK(lead.volume == 0xBF);
-    r.turn(PK_E_ROW, 1); // DUTY
+    r.turn(PK_E_ROW, 1); // WAVE: PULSE, the shapes, the noises (DUTY is on DETAIL)
     r.turn(PK_E_K1, 1);
-    CHECK(lead.shape == 0x41);
+    CHECK(lead.type == PK_WAVE);
+    CHECK(lead.shape == 0); // SINE
+    r.turn(PK_E_K1, 20);    // (past the last: the last, CRACKLE)
+    CHECK(lead.type == PK_NOISE);
+    CHECK(lead.shape == PK_NOISE_CRACKLE);
+    r.turn(PK_E_K1, -1);
+    CHECK(lead.shape == PK_NOISE_METAL);
+    r.turn(PK_E_K1, -15);   // back to PULSE: its duty as it was
+    CHECK(lead.type == PK_PULSE);
+    CHECK(lead.shape == 0x40);
     r.turn(PK_E_ROW, 3); // FINE | CRU, then the envelope (SWEEP: on DETAIL), and no further
     CHECK(r.ui.inst_row == 4);
     r.turn(PK_E_K1, 1);
@@ -308,11 +317,14 @@ TEST_CASE("pocket ui: on INSTRUMENT, K1 changes the field; on the envelope K1-K4
     CHECK(r.ui.instrument == 2);
     r.turn(PK_E_ROW, 4);
     CHECK(r.ui.inst_row == 4); // INS, TYPE, NOISE, FINE, the envelope
-    // TYPE keeps the name
+    // TYPE is the engine: WAVES or NONE; the name stays
     r.turn(PK_E_ROW, -3);
     r.turn(PK_E_K1, -1);
-    CHECK(r.song->instruments[2].type == PK_WAVE);
+    CHECK(r.song->instruments[2].type == PK_NONE);
     CHECK(r.song->instruments[2].name[0] == 'H');
+    r.turn(PK_E_K1, 1);
+    CHECK(r.song->instruments[2].type == PK_PULSE); // WAVES, a pulse first
+    CHECK(r.song->instruments[2].shape == 0x80);
 }
 
 TEST_CASE("pocket ui: PROJECT's name, tempo, theme, save, load and new; SAVE is a quick save")
@@ -425,8 +437,8 @@ TEST_CASE("pocket ui: FX sets a track's filter, drive and send (ALGO the track) 
     CHECK(lfo1(PK_DST_CUTOFF) == 0x40);
     r.turn(PK_E_K1, 2); // (a quick turn: still a destination a click) past RESO to VOLUME
     CHECK(lfo1(PK_DST_VOLUME) == 0x40);
-    r.turn(PK_E_K1, 5); // the last a PULSE has: its DUTY
-    CHECK(lfo1(PK_DST_ENG1) == 0x40);
+    r.turn(PK_E_K1, 5); // past PAN and a pulse's DUTY to WAVES' last: FOLD
+    CHECK(lfo1(PK_DST_ENG2) == 0x40);
     CHECK(lfo1(PK_DST_VOLUME) == 0);
     r.turn(PK_E_ROW, 1);
     r.turn(PK_E_K1, 1);
@@ -439,7 +451,7 @@ TEST_CASE("pocket ui: FX sets a track's filter, drive and send (ALGO the track) 
     CHECK(lead.lfo_rate == (3 * 255 + 5) / 11); // 1/4
     r.turn(PK_E_ROW, 1); // DEPTH: the target's amount, signed
     r.turn(PK_E_K1, -1);
-    CHECK(lfo1(PK_DST_ENG1) == 0x3F);
+    CHECK(lfo1(PK_DST_ENG2) == 0x3F);
     r.turn(PK_E_ROW, -3); // TARGET back to OFF: the amount gone
     r.turn(PK_E_K1, -9);
     for (int d = 0; d < PK_MX_DESTS; ++d) {
@@ -644,7 +656,16 @@ TEST_CASE("pocket ui: DETAIL sets the engine's own (PULSE: SWEEP), ENV 2 and LFO
     r.turn(PK_E_TAB, 3); // DETAIL, the lead (PULSE)
     REQUIRE(r.ui.screen == PK_SCR_DETAIL);
     PkInstrument& in = r.song->instruments[0];
-    CHECK(r.ui.dtl_row == 0); // the first row: the engine's own, a PULSE's SWEEP (no instrument line here)
+    CHECK(r.ui.dtl_row == 0); // the first row: the engine's own, WAVES' OSC (no instrument line here)
+    r.turn(PK_E_K1, 1);       // DUTY (a pulse's), SUB, DETUNE, FOLD
+    r.turn(PK_E_K2, 1);
+    r.turn(PK_E_K3, 2);
+    r.turn(PK_E_K4, 1);
+    CHECK(in.shape == 0x41);
+    CHECK(in.engine[PK_WV_SUB] == 1);
+    CHECK(in.engine[PK_WV_DETUNE] == 4); // (two clicks at once: double)
+    CHECK(in.engine[PK_WV_FOLD] == 1);
+    r.turn(PK_E_ROW, 1); // SWEEP
     r.turn(PK_E_K1, 1);
     CHECK(in.sweep == 1);
     r.turn(PK_E_ROW, 1); // ENV 2
@@ -675,26 +696,45 @@ TEST_CASE("pocket ui: DETAIL sets the engine's own (PULSE: SWEEP), ENV 2 and LFO
     CHECK(in.matrix[PK_SRC_ENV2][PK_DST_CUTOFF] == -0x40);
     r.press(PK_B_REC); // cleared
     CHECK(in.matrix[PK_SRC_ENV2][PK_DST_CUTOFF] == 0);
-    r.turn(PK_E_ROW, 10); // down to the PULSE's last: DUTY (it has no second)
-    CHECK(r.ui.mx_row == PK_DST_ENG1);
+    r.turn(PK_E_ROW, 10); // down to WAVES' last: FOLD
+    CHECK(r.ui.mx_row == PK_DST_ENG2);
     r.turn(PK_E_COL, 10);
     CHECK(r.ui.mx_col == PK_SRC_RAND);
     r.turn(PK_E_K1, 1);
-    CHECK(in.matrix[PK_SRC_RAND][PK_DST_ENG1] == 0x40);
+    CHECK(in.matrix[PK_SRC_RAND][PK_DST_ENG2] == 0x40);
+    r.turn(PK_E_ROW, -1); // a pulse's DUTY
+    r.turn(PK_E_K1, -1);
+    CHECK(in.matrix[PK_SRC_RAND][PK_DST_ENG1] == -0x40);
+    r.turn(PK_E_ROW, 1);
     CHECK(r.key(5, true).instrument == 0);
     r.press(PK_B_EDIT); // back to DETAIL
     CHECK(r.ui.screen == PK_SCR_DETAIL);
     r.press(PK_B_EDIT); // again: the matrix, its cursor where it was
-    CHECK(r.ui.mx_row == PK_DST_ENG1);
+    CHECK(r.ui.mx_row == PK_DST_ENG2);
     r.press(PK_B_EDIT);
 
-    // a new engine: its own settings and the matrix's engine rows from nothing; what all share stays
+    // another kind of the same engine (PULSE -> TRIANGLE): WAVES' settings and the engine rows stay
     r.turn(PK_E_TAB, -1); // INSTRUMENT
     REQUIRE(r.ui.screen == PK_SCR_INSTRUMENT);
-    r.turn(PK_E_ROW, 1); // TYPE
-    r.turn(PK_E_K1, 1);  // PULSE -> WAVE
+    r.turn(PK_E_ROW, 2); // WAVE
+    r.turn(PK_E_K1, 2);
     CHECK(in.type == PK_WAVE);
+    CHECK(in.shape == 1);
+    CHECK(in.engine[PK_WV_DUTY_KEPT] == 0x41);
+    CHECK(in.engine[PK_WV_SUB] == 1);
+    CHECK(in.sweep == 1);
+    CHECK(in.matrix[PK_SRC_RAND][PK_DST_ENG2] == 0x40);
+    CHECK(in.matrix[PK_SRC_RAND][PK_DST_ENG1] == -0x40); // kept, though a triangle has no duty
+    r.turn(PK_E_K1, -2); // back to the pulse: its duty again
+    CHECK(in.type == PK_PULSE);
+    CHECK(in.shape == 0x41);
+    // a new engine (NONE): its own settings and the matrix's engine rows from nothing; what all share stays
+    r.turn(PK_E_ROW, -1); // TYPE
+    r.turn(PK_E_K1, -1);
+    CHECK(in.type == PK_NONE);
     CHECK(in.sweep == 0);
+    CHECK(in.engine[PK_WV_SUB] == 0);
+    CHECK(in.matrix[PK_SRC_RAND][PK_DST_ENG2] == 0);
     CHECK(in.matrix[PK_SRC_RAND][PK_DST_ENG1] == 0);
     CHECK(in.matrix[PK_SRC_LFO1][PK_DST_PITCH] == 0x41);
     CHECK(in.env2_a == 1);
@@ -859,7 +899,9 @@ TEST_CASE("pocket ui: every screen matches its golden image")
         checkGolden("synth", r.screen());
         r.press(PK_B_EDIT);
         r.turn(PK_E_TAB, 1); // DETAIL
-        r.turn(PK_E_ROW, 1); // ENV 2
+        r.turn(PK_E_ROW, 2); // ENV 2 (past OSC and SWEEP)
+        lead.engine[PK_WV_SUB] = 0x60;
+        lead.engine[PK_WV_FOLD] = 0x30;
         checkGolden("detail", r.screen());
         r.turn(PK_E_TAB, -1); // INSTRUMENT: the pad, a WAVE (nothing of its own yet)
         r.turn(PK_E_ROW, -5);
