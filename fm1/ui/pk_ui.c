@@ -98,12 +98,18 @@ static int text(const Canvas *c, int x, int y, const char *s, int scale, int rol
     return x;
 }
 
-/* A field under the cursor: a solid block across the line, the text in the cursor's colour. Its margin is one of
- * the font's pixels at that scale (2 px at the large size), so it sits on the font's grid. */
+/* A highlight behind text at (x, y): one font pixel (at that scale) around a character's 5 x 5 ink on every side.
+ * A cell is 6 x 7, the ink its top-left 5 x 5 after a blank row: so the blank rows above and below and the last
+ * character's blank column are the border already, and only the left needs a column more. */
+static void highlight(const Canvas *c, int x, int y, int chars, int scale, int role)
+{
+    fill_rect(c, x - scale, y, (chars * 6 + 1) * scale, 7 * scale, role);
+}
+
+/* A field under the cursor: highlighted, the text in the cursor's colour. */
 static void cursor_text(const Canvas *c, int x, int y, const char *s, int scale)
 {
-    fill_rect(c, x - scale, y - (scale == 2 ? 0 : 3), text_len(s) * 6 * scale + 2 * scale,
-              scale == 2 ? PK_UI_LINE_H : 13, PK_C_CURSOR);
+    highlight(c, x, y, text_len(s), scale, PK_C_CURSOR);
     text(c, x, y, s, scale, PK_C_CURSOR_TEXT);
 }
 
@@ -256,7 +262,7 @@ static void draw_header(const Canvas *c, const PkUi *ui, const PkSong *s, const 
     const int on_page = ui->screen >= PK_TABS;
     if (on_page) {
         const char *name = page_name(ui->screen);
-        fill_rect(c, x - 2, 2, text_len(name) * 6 + 3, 12, PK_C_ACCENT2);
+        highlight(c, x, y, text_len(name), 1, PK_C_ACCENT2);
         x = text(c, x, y, name, 1, PK_C_CURSOR_TEXT) + 8;
     }
     if (ui->message_frames) {
@@ -275,7 +281,7 @@ static void draw_header(const Canvas *c, const PkUi *ui, const PkSong *s, const 
             hex2(t + 4, ui->instrument);
         }
         if (!on_page && tab == ui->screen) {
-            fill_rect(c, x - 2, 2, text_len(t) * 6 + 3, 12, PK_C_CURSOR);
+            highlight(c, x, y, text_len(t), 1, PK_C_CURSOR);
             x = text(c, x, y, t, 1, PK_C_CURSOR_TEXT);
         } else {
             x = text(c, x, y, t, 1, on_page ? PK_C_EMPTY : PK_C_LABEL);
