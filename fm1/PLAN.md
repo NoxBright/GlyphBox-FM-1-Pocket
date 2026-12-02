@@ -5,8 +5,14 @@ Decided with the owner (2026-12-02):
 - **Pocket edition.** A deliberately small GlyphBox written in C for the FM-1. It is not a recompile of the
   desktop engine: the FM-1's compiler is JieLi's Clang 4.0.1 (2017, pi32v2), which cannot build C++20.
   Desktop GlyphBox is unchanged.
-- **GlyphBox's code is MIT; no GPL.** No code from Felucca, DUB-1, SLOOP, Skiff, x0x or fm1-dock (GPL-3.0), nor
-  from M-VAVE's FM1 Open APP sources (GPL-3.0 with a linking exception).
+- **GlyphBox's code is MIT; the FM-1 firmware is GPL-3.0-only.** (Changed by the owner, 2026-12-02: before, no GPL.)
+  GlyphBox's own files, desktop and Pocket, stay MIT. For compatibility with the other FM-1 firmwares, the FM-1 build
+  may use GPL-3.0-only code from Felucca, DUB-1, SLOOP, Skiff, x0x or fm1-dock: such a file keeps its own licence
+  and header, lives under `fm1/` only (never in the desktop app), and is listed in THIRD_PARTY.md. The firmware as
+  a whole is therefore distributed under GPL-3.0-only, with its source (fm1.toml `licence`). MPL-2.0 (fm1-base,
+  felucca-bsp) and MIT combine with it. Two limits follow: no JieLi binary libraries (`ble = true` or `wifi = true` on
+  JieLi's stacks) without a GPL section 7 permission from every holder of the GPL code, and still no code from
+  M-VAVE's FM1 Open APP sources (their own licence).
 - **On fm1-base (MPL-2.0).** The platform under the app (screen, panel, LEDs, audio, MIDI, storage, USB, the update
   path and its installer) is fm1-base on felucca-bsp, both MPL-2.0 file by file: an app on it may use any licence, so
   GlyphBox's own files stay MIT and fm1-base's stay MPL-2.0 in their own repository. Chosen over our own board layer
@@ -38,7 +44,8 @@ HARDWARE.md has the details and where each comes from.
 | GlyphBox's Torrent font | CC0 | The app's text. |
 | fm1-emu (Joakim Eriksson) | MIT | The test bench: packages run in it unchanged. |
 | AC79 SDK headers, FM1 Open's V15 image (Apache-2.0), AL-255/FM-1-RE (WTFPL) | as named | Research for HARDWARE.md only. |
-| Felucca, DUB-1, SLOOP, Skiff, x0x, fm1-dock, FM1 Open APP | GPL-3.0 | Not used. |
+| Felucca, DUB-1, SLOOP, Skiff, x0x, fm1-dock | GPL-3.0-only | May be used in the FM-1 firmware, file by file, each listed in THIRD_PARTY.md. None yet. |
+| FM1 Open APP (M-VAVE) | its own | Not used. |
 
 ## Milestones
 

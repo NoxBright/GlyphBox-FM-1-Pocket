@@ -2,7 +2,9 @@
 
 GlyphBox Pocket: a small GlyphBox in C for the FM-1, on [fm1-base](https://github.com/charlesvestal/fm1-base)
 (MPL-2.0). GlyphBox's own files here are MIT; fm1-base and its felucca-bsp stay in their own repository, under
-MPL-2.0, fetched by `setup.sh` at a pinned commit. The plan is [PLAN.md](PLAN.md); what we learned about the hardware
+MPL-2.0, fetched by `setup.sh` at a pinned commit. The firmware built here is distributed under **GPL-3.0-only** as a
+whole: for compatibility with the other FM-1 firmwares it may use GPL-3.0-only code (each such file keeps its own
+header and is listed in [THIRD_PARTY.md](../THIRD_PARTY.md)). GlyphBox itself stays MIT. The plan is [PLAN.md](PLAN.md); what we learned about the hardware
 is [HARDWARE.md](HARDWARE.md).
 
 | Path | What |

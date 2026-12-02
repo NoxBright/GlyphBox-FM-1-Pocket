@@ -10,8 +10,8 @@ gen = ["tools/gen_torrent.py {gen}"]
 # the site and firmware.json (not used until a release)
 tagline = "a tracker for the FM-1"
 repo = "https://github.com/NoxBright/Tracker"
-licence = "MIT"
-credits = "Built on fm1-base (MPL-2.0) and felucca-bsp (MPL-2.0)."
+licence = "GPL-3.0-only"       # the firmware as a whole: it may carry GPL-3.0-only code; GlyphBox's own files are MIT
+credits = "GlyphBox's code is MIT. Built on fm1-base (MPL-2.0) and felucca-bsp (MPL-2.0); the firmware is GPL-3.0-only."
 author = "NoxBright"
 description = "GlyphBox, a controller-first music tracker, in a pocket edition for the M-VAVE FM-1."
 tags = ["sequencer"]

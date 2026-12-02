@@ -37,3 +37,15 @@ Planned, each to be added when its task lands:
 ## Code adapted from other projects
 
 *(none)* GlyphBox contains no code from other music software. If any is ever adapted, it is listed here as: our file → source file, project, licence.
+
+### The FM-1 firmware (`fm1/`): GPL-3.0-only code allowed
+
+The desktop app takes no GPL code. The FM-1 firmware may, for compatibility with the other FM-1 firmwares
+(Felucca, DUB-1, SLOOP, Skiff, x0x, fm1-dock, all GPL-3.0-only): each such file keeps its own licence and header and is
+listed below, and the firmware is then distributed under GPL-3.0-only as a whole, with its source. GlyphBox's own
+files stay MIT; fm1-base and felucca-bsp stay MPL-2.0 (which combines with GPL-3.0: none of their files carries the
+"Incompatible With Secondary Licenses" notice).
+
+| Our file | Source | Project | Licence |
+|---|---|---|---|
+| *(none yet)* | | | |

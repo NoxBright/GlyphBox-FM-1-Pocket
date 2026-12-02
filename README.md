@@ -102,3 +102,7 @@ CI (`.github/workflows/ci.yml`) builds and tests Debug and Release on Windows (M
 ## Licence
 
 MIT. See [LICENSE](LICENSE). The UI font *Torrent* is CC0.
+
+The FM-1 firmware built from `fm1/` is the exception: for compatibility with the other FM-1 firmwares it may use
+GPL-3.0-only code, so that firmware is distributed under GPL-3.0-only as a whole. GlyphBox's own code in it is still
+MIT. See [fm1/README.md](fm1/README.md) and [THIRD_PARTY.md](THIRD_PARTY.md).
