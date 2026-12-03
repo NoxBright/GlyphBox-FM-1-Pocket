@@ -263,7 +263,7 @@ static inline int pk_seq_playing(const PkSeq *q) { return q->mode != PK_STOPPED;
 /* ---------------------------------------------------------------------- voices --- */
 
 /* The WAVE instrument's band-limited tables: 8 shapes x 10 octave bands x 1024 points, 16-bit (160 KiB). Built
- * once by pk_waves_build into a buffer the caller owns (the FM-1: its RAM pool). */
+ * once by pk_waves_build into a buffer the caller owns (the FM-1 reads them from its flash: app/tools/gen_waves.py). */
 enum { PK_WAVE_SIZE = 1024, PK_WAVE_LEVELS = 10 };
 #define PK_WAVES_LEN ((uint32_t)PK_WAVE_SHAPES * PK_WAVE_LEVELS * PK_WAVE_SIZE)
 #define PK_WAVE_ONE 16384.0f      /* a table's full scale (1.0) as stored */

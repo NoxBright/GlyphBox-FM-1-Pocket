@@ -5,8 +5,9 @@ id_prefix = "FM-1_64"          # (fm1-base's scheme; fm1/build.sh gives every pa
 usb_manufacturer = "GlyphBox"
 usb_product = "GlyphBox FM-1"
 words = "words.tsv"
+o2 = ["audio.c"]               # the audio, built for speed (the rest: for size)
 ble = false                    # no Bluetooth yet (its JieLi libraries need the whole SDK)
-gen = ["tools/gen_torrent.py {gen}", "tools/gen_banner.py {gen}", "tools/gen_build.py {gen}"]   # the font, the banner, the build kind
+gen = ["tools/gen_torrent.py {gen}", "tools/gen_banner.py {gen}", "tools/gen_waves.py {gen}", "tools/gen_build.py {gen}"]   # the font, the banner, the WAVE shapes, the build kind
 # the site and firmware.json (not used until a release)
 tagline = "a tracker for the FM-1"
 repo = "https://github.com/NoxBright/GlyphBox-FM-1-Pocket"

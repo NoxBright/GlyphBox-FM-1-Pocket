@@ -57,7 +57,7 @@ Each engine is one step. It lands as a commit of its own, with its own decision 
 | 3 | **TIDAL** | two-operator FM | RATIO, FINE, INDEX, FEEDBACK, MOD DECAY | INDEX, RATIO | cheap |
 | 4 | **BREAK** | phase distortion (CZ-style) | SHAPE (saw / square / pulse / reso), AMOUNT, DECAY | AMOUNT, SHAPE | cheap |
 | 5 | **GROVE** | struck resonator | EXCITER (mallet / pluck / noise), HARDNESS, DAMP, MATERIAL, POSITION | HARDNESS, DAMP | a delay line or a few resonators per voice: RAM |
-| 6 | **CEPH** | wavetable (no longer the macro synth) | TABLE, POSITION, WARP, WARP AMT | POSITION, WARP | **flash** for the tables |
+| 6 | **CEPH** | wavetable (no longer the macro synth) | TABLE, POSITION, WARP, WARP AMT | POSITION, WARP | its tables: the flash has room |
 | 7 | **SWARM** | granular | SOURCE, SIZE, DENSITY, POSITION, SPRAY, PITCH SPREAD | POSITION, DENSITY | **CPU**: a cap on grains |
 
 **Why this order:**
@@ -142,8 +142,6 @@ Each engine is one step. It lands as a commit of its own, with its own decision 
   the notes already fading out are cut in 1.5 ms, and for 10 s so is each note a new one replaces. Held notes are
   never touched. The same stress song with everything at full, blocks missed of 944: 6 tracks 466 -> 1, 8 tracks
   467 -> 86 (one at each step, when 8 such notes start in one block: past what the FM-1 can do).
-- **Open:** the audio code runs from flash: on a real FM-1 its cache misses cost more than the emulator counts by
-  default (FM1_STRICT=1 shows them); PLAT_RAM_CODE for the hot path is the fix if the device measures worse.
 
 ### SHARK as built (2026-12-03)
 
@@ -153,9 +151,30 @@ Each engine is one step. It lands as a commit of its own, with its own decision 
 - **Stereo:** with SPREAD the voice has two channels through its filter; otherwise one, as before.
 - **Cost:** between its jumps a sum of saws is a straight line, so the whole stack is one ramp with each saw's jumps put
   in (`shark_block`): nine saws cost hardly more than seven. The stress song (8 tracks a note every step at 240 BPM,
-  filters, drive, full sends) with 9 saws on every track: 166.7 M instructions a second, no audio block missed. The
-  plain loop missed one a step.
+  filters, drive, full sends) with 9 saws on every track: 166.7 M instructions a second in fm1-emu (see "Measured as an
+  FM-1 is" below: it does not fit a real one).
 - **Memory:** RAM .data+.bss 80,168 B (+5,168: the 17 voices' saws), 18,136 free; image 134,044 B.
+
+### Measured as an FM-1 is (2026-12-03)
+
+**The CPU figures above are too low.** They come from fm1-emu, which charges every instruction alike. fm1-live with
+`FM1_STRICT=1` charges what a real FM-1 was measured to take (branches, calls, flash cache misses): the demo song twice
+as much, the heavy songs up to two thirds more. In it, 8 tracks of 9 saws at 240 BPM with filters, drive and full
+sends miss half their audio blocks, guard and all. **Measure each engine's step this way from here on:** fm1-live
+`--bench`, `FM1_DUMPRAM`, and fm1-base's `fm1b_dbg.cpu_q12` (the audio's share of its time) and `late`.
+
+| Song (8 tracks at 140 BPM but the demo) | Before | Now |
+|---|---|---|
+| the demo (4 tracks) | 36.9 % | 31.5 % |
+| WAVES' wave shapes | 56.7 % | 56.5 % |
+| the same with DETUNE | 71.6 % | 70.1 % |
+| SHARK, 7 saws | 56.7 % | 52.9 % |
+| 9 saws, a note every step at 240 BPM, filters, drive, sends | 132 % | 111 % |
+
+- **The WAVE tables are in the flash** (`app/tools/gen_waves.py`, made with the firmware), not built in RAM at every
+  start: the pool has 186,708 B free (22,868 before), .data+.bss 26,328. The image is 301,400 B of a slot of 581,564.
+- **The audio is built for speed** (`app/audio.c`, -O2; the rest for size), and a silent track is passed over.
+- **Running it from RAM** (PLAT_RAM_CODE) was tried and left out: no faster.
 
 ## Each engine's step
 
@@ -188,6 +207,6 @@ Each engine is one step. It lands as a commit of its own, with its own decision 
    - One 12-byte engine block per instrument.
    - The matrix's two engine rows are cleared on a change; the five shared rows stay.
 5. **SWARM's source:** decided when we get to SWARM (it's last).
-6. **CEPH's tables are generated at boot** from small recipes, into RAM.
-   - Almost no flash.
-   - The RAM and the boot time get measured in CEPH's step.
+6. **CEPH's tables:** decided as generated at boot, on a wrong premise (that the flash was short: it is the RAM that
+   was). Tables read from the flash work (above) and there are about 280 KB of it left. **To confirm in CEPH's step:
+   keep them in the flash.**

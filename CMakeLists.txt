@@ -49,4 +49,12 @@ target_compile_definitions(fm1_pocket_tests PRIVATE
     DOCTEST_CONFIG_USE_STD_HEADERS
     POCKET_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden"
     POCKET_GOLDEN_OUT="${CMAKE_CURRENT_BINARY_DIR}/golden_out")
+# The FM-1's copy of the WAVE tables (fm1/app/tools/gen_waves.py), for the test that they are the engine's
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_FOUND)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/fm1/app/tools/gen_waves.py"
+                            "${CMAKE_CURRENT_BINARY_DIR}" COMMAND_ERROR_IS_FATAL ANY)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS fm1/app/tools/gen_waves.py)
+    target_compile_definitions(fm1_pocket_tests PRIVATE POCKET_WAVES_INC="${CMAKE_CURRENT_BINARY_DIR}/waves.inc")
+endif()
 add_test(NAME fm1_pocket COMMAND fm1_pocket_tests)

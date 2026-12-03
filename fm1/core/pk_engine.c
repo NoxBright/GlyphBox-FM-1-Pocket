@@ -313,6 +313,7 @@ void pk_engine_render(PkEngine *e, const PkSong *s, float *out, uint32_t frames)
                 e->track[i] = 0.0f;
             /* each of this track's events at its frame: the voices render up to it, then it applies */
             uint32_t at = 0;
+            int sounds = tv->voice[0].active || tv->voice[1].active;
             for (int k = 0; k < count; k++) {
                 if (e->events[k].track != t)
                     continue;
@@ -322,6 +323,16 @@ void pk_engine_render(PkEngine *e, const PkSong *s, float *out, uint32_t frames)
                     at = f;
                 }
                 apply(e, s, &e->events[k]);
+                sounds = sounds || tv->voice[0].active || tv->voice[1].active;
+            }
+            if (!sounds && s->mix.filter[t] == PK_FILTER_OFF && s->mix.drive[t] == 0) {
+                /* silence, with nothing left to ring: straight to where the block would end */
+                pk_strip_gains(s->mix.volume[t], s->mix.pan[t], &tv->gain_l, &tv->gain_r);
+                if (s->mix.mute & (1u << t))
+                    tv->gain_l = tv->gain_r = 0.0f;
+                tv->send = pk_volume_gain(s->mix.send[t]);
+                tv->f_set = tv->d_set = 0;
+                continue;
             }
             if (at < n)
                 render_voices(e, e->track + 2u * at, n - at, t);

@@ -6,14 +6,12 @@
  * Part of fm1-base's unity build, after the platform (plat.h, gfx.c's RGB, lcd_blit and lcd_sync are in scope). */
 #include "torrent.inc"                   /* TORRENT[95][7], from assets/torrent_6x7.h (fm1.toml gen) */
 #include "banner.inc"                    /* BANNER, from assets/glyphbox-banner.png (fm1.toml gen) */
+#include "waves.inc"                     /* WAVES: the WAVE shapes' tables, read from the flash (fm1.toml gen) */
 #include "../core/pocket.h"
 #include "../ui/pk_ui.h"
 #include "../core/pk_file.h"
 #include "../core/pk_queue.h"
 #include "../core/pk_song.c"
-#include "../core/pk_seq.c"
-#include "../core/pk_voice.c"
-#include "../core/pk_engine.c"
 #include "../core/pk_file.c"
 #include "../ui/pk_ui.c"
 
@@ -21,7 +19,7 @@
 static PkSong song;
 static PkEngine engine;
 static PkVoice audition;
-static int16_t waves[PK_WAVES_LEN] PLAT_POOL;   /* the WAVE instrument's tables, built at boot */
+_Static_assert(sizeof WAVES == 2u * PK_WAVES_LEN, "tools/gen_waves.py makes the engine's tables");
 static int16_t delay_line[2 * PK_DELAY_FRAMES(44100)] PLAT_POOL;   /* the delay bus (500 ms, stereo) */
 static float mix[2u * APP_BLOCK];
 static PkUi ui;
@@ -42,7 +40,7 @@ static void take_requests(void)
         case PK_REQ_NOTE:
             if (r.note >= 0 && r.note < PK_NOTES && r.instrument < PK_INSTRUMENTS)
                 pk_voice_start(&audition, &song.instruments[r.instrument], (uint8_t)r.note, pk_volume_gain(0xC0),
-                               44100u, waves, 44100.0f * 60.0f / (float)song.tempo);
+                               44100u, WAVES, 44100.0f * 60.0f / (float)song.tempo);
             break;
         case PK_REQ_RELEASE: pk_voice_release(&audition); break;
         default: break;
@@ -143,7 +141,6 @@ uint32_t gb_flash_id(void) { return gb_flash; }
 
 void app_init(void)
 {
-    pk_waves_build(waves);
 #if GB_TEST
     {
         const uint32_t f = irq_save();
@@ -155,7 +152,7 @@ void app_init(void)
         pk_song_starter(&song);                  /* a release: an empty song, four instruments to start with */
     else
         pk_song_demo(&song);                     /* a dev build: the demo */
-    pk_engine_init(&engine, 44100u, waves);
+    pk_engine_init(&engine, 44100u, WAVES);
     pk_engine_set_delay(&engine, delay_line, PK_DELAY_FRAMES(44100));
     /* the saved song is read in app_boot, not here: app_init runs before fm1-base's power-on checks (REC held: the
      * update mode), so nothing that reads the flash's songs may stand between a player and that way out */
@@ -305,7 +302,7 @@ void app_input_only(void) { input(); }
 
 void app_ui_init(void)
 {
-    pk_ui_init(&ui, TORRENT, waves, 1);          /* the panel takes big-endian RGB565 */
+    pk_ui_init(&ui, TORRENT, WAVES, 1);          /* the panel takes big-endian RGB565 */
     ui.slot = (uint8_t)song_slot;
     refresh_slots();
     if (boot_skipped)

@@ -665,6 +665,49 @@ TEST_CASE("pocket WAVES: SUB adds a square an octave down; DETUNE beats (not on 
     CHECK(shareOff(pocketNote(routed, 45, 8000), bright, ref) < 1e-6);
 }
 
+TEST_CASE("pocket: a silent track is passed over, and nothing sounds different for it")
+{
+    // a track's filter on makes it run in full; silence through it is silence still. So: the same to the last bit
+    auto play = [](bool in_full) {
+        const auto s = std::make_unique<PkSong>();
+        const auto e = std::make_unique<PkEngine>();
+        std::vector<std::int16_t> line(2 * PK_DELAY_FRAMES(44100));
+        pk_song_demo(s.get());
+        for (int t = 0; t < PK_TRACKS; ++t) {
+            s->mix.send[t] = 0xC0;
+            if (t >= 4 && in_full) {
+                s->mix.filter[t] = PK_FILTER_LOW;
+            }
+        }
+        pk_engine_init(e.get(), 44100, waves().data());
+        pk_engine_set_delay(e.get(), line.data(), PK_DELAY_FRAMES(44100));
+        std::vector<float> out, block(512);
+        for (int b = 0; b < 172 * 14; ++b) {
+            if (b == 0) {
+                pk_seq_play(&e->seq, s.get(), 0);
+            } else if (b == 172 * 2) { // faders moved meanwhile, on the playing tracks and the silent ones
+                s->mix.volume[1] = 0x40;
+                s->mix.volume[6] = 0x40;
+                s->mix.mute = 1u << 5;
+            } else if (b == 172 * 3) {
+                pk_seq_stop(&e->seq); // long enough for the delay to run out and rest
+            } else if (b == 172 * 12) {
+                s->phrases[8].steps[0].note = 60; // a silent track comes in
+                s->phrases[8].steps[0].instrument = 0;
+                s->rows[0][6] = 8;
+                s->mix.filter[6] = PK_FILTER_OFF;
+                pk_seq_play(&e->seq, s.get(), 0);
+            }
+            pk_engine_render(e.get(), s.get(), block.data(), 256);
+            out.insert(out.end(), block.begin(), block.end());
+        }
+        return out;
+    };
+    const auto skipped = play(false), full = play(true);
+    CHECK(*std::max_element(full.end() - 88200, full.end()) > 0.01f); // it plays again at the end
+    CHECK(skipped == full);
+}
+
 TEST_CASE("pocket: an overload cuts the notes fading out, and replaced ones for 10 s; held notes play on")
 {
     const auto s = std::make_unique<PkSong>();
@@ -707,6 +750,21 @@ TEST_CASE("pocket: an overload cuts the notes fading out, and replaced ones for 
         CHECK(e->lean == 0); // over
     }
 }
+
+#ifdef POCKET_WAVES_INC
+namespace {
+#include POCKET_WAVES_INC
+} // namespace
+TEST_CASE("pocket: the WAVE tables the FM-1 reads from its flash are the engine's (to the last bit)")
+{
+    REQUIRE(sizeof WAVES == 2u * PK_WAVES_LEN);
+    int most = 0;
+    for (std::size_t i = 0; i < PK_WAVES_LEN; ++i) {
+        most = std::max(most, std::abs(WAVES[i] - waves()[i]));
+    }
+    CHECK(most <= 1);
+}
+#endif
 
 TEST_CASE("pocket SHARK: 1 to 9 saws, DETUNE, MIX and SPREAD; its matrix rows; any block size")
 {

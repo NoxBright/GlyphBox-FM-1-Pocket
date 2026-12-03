@@ -5,6 +5,7 @@
 
 #include "pk_math.h"
 
+#ifndef PK_WAVES_READY              /* (the FM-1 has the tables made: fm1/app/tools/gen_waves.py) */
 /* sin(2 pi k / n) for the table builder: by quadrant, a Taylor series on [0, pi/2]. */
 static float pk_sin_turn(uint32_t k, uint32_t n)
 {
@@ -93,6 +94,7 @@ void pk_waves_build(int16_t *tables)
         }
     }
 }
+#endif
 
 /* ---- the envelope ---- */
 enum { ENV_ATTACK, ENV_DECAY, ENV_SUSTAIN, ENV_RELEASE, ENV_DONE, ENV_RISE };
