@@ -210,6 +210,8 @@ static const char *const MODE_NAMES[PK_NOISE_MODES] = {"LONG", "SHORT", "WHITE",
 /* WAVES' WAVE, one list of its three kinds: PULSE, then the WAVE shapes, then the noises */
 enum { WAVES_WAVES = 1 + PK_WAVE_SHAPES + PK_NOISE_MODES };
 
+static int ui_clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
 static int wave_index(const PkInstrument *in)
 {
     return in->type == PK_PULSE ? 0 : in->type == PK_WAVE ? 1 + in->shape % PK_WAVE_SHAPES
@@ -427,6 +429,9 @@ static void draw_phrase_line(const Canvas *c, const PkUi *ui, const PkSong *s, c
     } else if (step == 5) {
         copy_name(t, s->instruments[id].name, PK_NAME);
         text(c, 190, y + 4, t, 1, PK_C_NAME);
+    } else if (step == 6 && s->instruments[id].type == PK_DRUMS && cur->note < PK_NOTES) {   /* the drum its note plays */
+        const int note = ui_clamp(cur->note + s->transpose, 0, PK_NOTES - 1);
+        text(c, 190, y + 4, pk_drum_name(pk_drum_of(&s->instruments[id], (uint8_t)note)), 1, PK_C_VALUE);
     }
 }
 
@@ -440,7 +445,11 @@ static int inst_row_valid(const PkInstrument *in, int row)
     return in->type != PK_NONE || row == IR_INS || row == IR_TYPE;
 }
 
-static int inst_cols(int row) { return row == IR_INS ? 1 + PK_NAME : row == IR_TYPE || row == IR_FINE ? 2 : 1; }
+/* (DRUMS' KIT has its DRUM beside it) */
+static int inst_cols(const PkInstrument *in, int row)
+{
+    return row == IR_INS ? 1 + PK_NAME : row == IR_TYPE || row == IR_FINE || (row == IR_SHAPE && in->type == PK_DRUMS) ? 2 : 1;
+}
 
 /* The envelope as a solid shape in the box (x, y, w, h): attack up, decay to the sustain, held, release down. */
 static void draw_envelope(const Canvas *c, const PkInstrument *in, int x, int y, int w, int h, int selected)
@@ -482,10 +491,17 @@ static void draw_waveform(const Canvas *c, const PkUi *ui, const PkInstrument *i
     fill_rect(c, x + 2, mid, w - 4, 2, PK_C_GRID);
     if (in->type == PK_NONE || y + h <= c->y0 || y >= c->y0 + c->h)
         return;
-    float cycle[116];
     int ys[116];
     const int n = (w - 8) / 2 > 116 ? 116 : (w - 8) / 2;
-    pk_voice_cycle(in, ui->tables, cycle, n);
+    /* worked out when the instrument changes, not for every strip of the screen (a drum's takes a while) */
+    static float cycle[116];
+    static uint32_t drawn;
+    uint32_t key = 2166136261u ^ (uint32_t)n ^ (ui->tables ? 0x1000u : 0u);
+    for (uint32_t i = 0; i < sizeof *in; i++)
+        key = (key ^ ((const uint8_t *)in)[i]) * 16777619u;
+    if (key != drawn)
+        pk_voice_cycle(in, ui->tables, cycle, n);
+    drawn = key;
     /* scaled to its own peak: a narrow pulse, centred on zero, swings past 1 */
     float peak = 1e-6f;
     for (int i = 0; i < n; i++)
@@ -660,6 +676,11 @@ static const char *const HELP[] = {
     "WINDS: FLUTE, SAX, VIOLIN, CELLO,",
     "GUITAR, PIANO (SOUND: IT SETS UP THE",
     "ENVELOPE AND THE VIBRATO TOO).",
+    "DRUMS: FIVE DRUM MACHINES (KIT). A DRUM",
+    "A KEY, FROM C: KICK, RIM, SNARE, CLAP,",
+    "COWBELL, TOM, HAT, TOM, SHAKER, TOM,",
+    "OPEN HAT, CYMBAL; ALGO RIGHT: ONE DRUM",
+    "ON EVERY KEY, TUNED.",
     "THE LAST TWO ROWS HAVE FOUR VALUES,",
     "ON K1-K4:",
     "FLT    THE FILTER: MODE, CUTOFF, RESO,",
@@ -699,6 +720,8 @@ static const char *const HELP[] = {
     "WINDS: WIND, K1-K4 TONE (BRIGHT), MUTE,",
     "BODY (ITS SIZE), PLACE (WHERE IT IS",
     "BOWED OR STRUCK, OR HOW BREATHY).",
+    "DRUMS: DRUM, K1-K4 TUNE, DECAY, TONE,",
+    "SNAP (CLICK, RATTLE). 80 IS AS IT WAS.",
     "SWEEP: THE PITCH SLIDES. EDIT: THE",
     "MATRIX.",
     "",
@@ -713,7 +736,7 @@ static const char *const HELP[] = {
     "INDEX AND RATIO, BREAK'S AMOUNT AND",
     "SHAPE, GROVE'S HARD AND DAMP, CEPH'S",
     "POSITION AND WARP, WINDS' TONE AND",
-    "MUTE).",
+    "MUTE, DRUMS' DECAY AND TONE).",
     "ALGO AND PRESET MOVE; K1 THE AMOUNT,",
     "+/- (THE FIRST CLICK: 40); REC CLEARS",
     "IT. AT +7F: PITCH 12 SEMITONES, CUTOFF",
@@ -1490,6 +1513,7 @@ static const EngineUi ENGINE_UI[PK_ENGINES] = {
     {"HIT", "K1 WHAT STRIKES IT", "BODY", "K1 HARD  K2 DAMP  K3 MATERIAL  K4 PLACE", PK_GV_HITS, 4, 0, 0, 0},
     {"TABLE", "K1 THE WAVETABLE", "WT", "K1 POSITION  K2 WARP  K3 AMOUNT", PK_CP_TABLES, 3, 0, 2, PK_CW_WARPS},
     {"SOUND", "K1 THE INSTRUMENT (SETS IT ALL UP)", "WIND", "K1 TONE  K2 MUTE  K3 BODY  K4 PLACE", PK_WD_SOUNDS, 4, 0, 0, 0},
+    {"KIT", "K1 THE DRUM MACHINE  ALGO > ONE DRUM", "DRUM", "K1 TUNE  K2 DECAY  K3 TONE  K4 SNAP", PK_DRUM_KITS, 4, 0, 0, 0},
 };
 
 /* the engine's first setting as text, and turned */
@@ -1519,6 +1543,9 @@ static void engine_first(char *out, const PkInstrument *in)
     } else if (in->type == PK_WINDS) {
         out[0] = 0;
         cat(out, pk_winds_name(in->engine[PK_WD_SOUND]));
+    } else if (in->type == PK_DRUMS) {
+        out[0] = 0;
+        cat(out, pk_drum_kit_name(in->engine[PK_DM_KIT]));
     } else {
         wave_name(out, in);
     }
@@ -1571,7 +1598,15 @@ static void draw_instrument_line(const Canvas *c, const PkUi *ui, const PkSong *
     case 2:
         engine_first(t, in);
         field(c, 0, y, ENGINE_UI[pk_engine_of(in->type)].first, t, in->type == PK_SHARK || in->type == PK_TIDAL ? PK_C_VALUE : PK_C_NAME,
-              row == IR_SHAPE);
+              row == IR_SHAPE && col == 0);
+        if (in->type == PK_DRUMS) {
+            const int d = in->engine[PK_DM_DRUM];
+            const char *const name = d >= 1 && d <= PK_DRUM_SOUNDS ? pk_drum_name(d - 1) : "BY KEY";
+            if (row == IR_SHAPE && col == 1)
+                cursor_text(c, 144, y, name, 2);
+            else
+                text(c, 144, y, name, 2, PK_C_NAME);
+        }
         break;
     case 3:
         hex2(t, (uint8_t)in->fine);
@@ -1608,6 +1643,7 @@ static void draw_instrument_line(const Canvas *c, const PkUi *ui, const PkSong *
             "K1 INSTRUMENT  ALGO > ITS NAME", "K1 ENGINE  ALGO > VOLUME", "K1 WAVE", "K1 FINE TUNE  ALGO > CRUSH",
             "K1 MODE  K2 CUTOFF  K3 RESO  K4 KEY", "K1 DROP  K2 TIME  K3 GLIDE  K4 PAN"};
         hint_line(c, row == IR_INS && col ? "K1 THE LETTER  ALGO THE NEXT"
+                     : row == IR_SHAPE && col ? "K1 A DRUM A KEY, OR JUST THE ONE"
                      : row == IR_SHAPE ? ENGINE_UI[pk_engine_of(in->type)].first_hint
                                        : hints[row % IR_ROWS]);
         break;
@@ -1951,8 +1987,6 @@ void pk_ui_draw_line(const PkUi *ui, const PkSong *song, const PkSeq *seq, int l
 
 /* ------------------------------------------------------------------ input --- */
 
-static int ui_clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
-
 /* A quick turn moves further: two detents in a frame count double, three or more eight times. */
 static int accel(int d)
 {
@@ -2045,7 +2079,7 @@ static void move_cursor(PkUi *ui, const PkSong *s, int rows, int cols)
         if (row != ui->inst_row && row == IR_INS)
             ui->inst_col = 0;                    /* back to the instrument, not into its name */
         ui->inst_row = (uint8_t)row;
-        ui->inst_col = (uint8_t)ui_clamp(ui->inst_col + cols, 0, (in->type == PK_NONE && row == IR_TYPE ? 1 : inst_cols(row)) - 1);
+        ui->inst_col = (uint8_t)ui_clamp(ui->inst_col + cols, 0, (in->type == PK_NONE && row == IR_TYPE ? 1 : inst_cols(in, row)) - 1);
         break;
     }
     case PK_SCR_DETAIL: ui->dtl_row = (uint8_t)ui_clamp(ui->dtl_row + rows, 0, DT_ROWS - 1); break;
@@ -2376,6 +2410,10 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
         case IR_SHAPE:
             if (in->type == PK_SHARK) {
                 in->engine[PK_SH_SAWS] = (uint8_t)ui_clamp(pk_shark_saws(in) + 2 * k1, 1, PK_SH_MAX);
+                return 1;
+            }
+            if (in->type == PK_DRUMS && ui->inst_col == 1) {
+                in->engine[PK_DM_DRUM] = (uint8_t)ui_clamp(in->engine[PK_DM_DRUM] + k1, 0, PK_DRUM_SOUNDS);
                 return 1;
             }
             if (ENGINE_UI[pk_engine_of(in->type)].firsts) {

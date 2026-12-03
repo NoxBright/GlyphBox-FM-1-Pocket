@@ -1,7 +1,7 @@
 # GlyphBox FM-1 Pocket
 
 GlyphBox Pocket turns the M-VAVE FM-1 into an eight-track music tracker. Arrange
-reusable 16-step phrases, shape instruments on seven sound engines, and mix your
+reusable 16-step phrases, shape instruments on eight sound engines, and mix your
 tracks with filter, drive and delay.
 
 ![GlyphBox Pocket Song screen](fm1/docs/screen.png)

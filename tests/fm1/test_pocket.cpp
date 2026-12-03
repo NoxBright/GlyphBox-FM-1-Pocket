@@ -1083,6 +1083,83 @@ TEST_CASE("pocket WINDS: its sounds in tune, held or dying away; any block size;
     }
 }
 
+TEST_CASE("pocket DRUMS: every drum of every machine is heard and ends; its knobs; a drum a key; any block size")
+{
+    CHECK(std::string(pk_engine_name(pk_engine_of(PK_DRUMS))) == "DRUMS");
+    for (int kit = 0; kit < PK_DRUM_KITS; ++kit) {
+        for (int drum = 0; drum < PK_DRUM_SOUNDS; ++drum) {
+            PkInstrument in = pk_instrument(PK_DRUMS, "D");
+            in.engine[PK_DM_KIT] = static_cast<std::uint8_t>(kit);
+            in.engine[PK_DM_DRUM] = static_cast<std::uint8_t>(1 + drum);
+            INFO(std::string(pk_drum_kit_name(kit)), " ", std::string(pk_drum_name(drum)));
+            PkVoice v{};
+            pk_voice_start(&v, &in, 60, 0.7f, 44100, waves().data(), 22050.0f);
+            std::vector<float> o(2 * 110250, 0.0f);
+            pk_voice_render(&v, o.data(), 110250);
+            CHECK(!pk_voice_active(&v)); // (in two seconds and a half)
+            const float peak = *std::max_element(o.begin(), o.end());
+            CHECK(peak > 0.1f);
+            CHECK(peak < 0.6f);
+            CHECK(std::vector<float>(o.begin(), o.begin() + 16000) == pocketNote(in, 60, 8000));
+            in.engine[PK_DM_DECAY] = 0x40; // shorter, and longer
+            const auto brief = pocketNote(in, 60, 22050);
+            in.engine[PK_DM_DECAY] = 0xC0;
+            CHECK(energy(brief, 0, 44100) < energy(pocketNote(in, 60, 22050), 0, 44100));
+        }
+    }
+    PkInstrument kit = pk_instrument(PK_DRUMS, "K");
+    const int keys[12] = {PK_DR_KICK, PK_DR_RIM, PK_DR_SNARE, PK_DR_CLAP, PK_DR_COWBELL, PK_DR_TOM,
+                          PK_DR_HAT, PK_DR_TOM, PK_DR_SHAKER, PK_DR_TOM, PK_DR_OPEN, PK_DR_CYMBAL};
+    for (int note = 0; note < PK_NOTES; ++note) {
+        CHECK(pk_drum_of(&kit, static_cast<std::uint8_t>(note)) == keys[note % 12]);
+    }
+    CHECK(pocketNote(kit, 36, 4000) == pocketNote(kit, 72, 4000)); // the same in every octave
+    CHECK(pocketNote(kit, 41, 4000) != pocketNote(kit, 45, 4000)); // the low tom, the high one
+    // one drum: the key is its pitch
+    kit.engine[PK_DM_DRUM] = 1 + PK_DR_TOM;
+    CHECK(edges(pocketNote(kit, 84, 4000), 100, 3900) > 1.5 * edges(pocketNote(kit, 60, 4000), 100, 3900));
+    // CRUSH F, two levels: it ends all the same
+    kit.crush = 15;
+    PkVoice v{};
+    pk_voice_start(&v, &kit, 60, 0.7f, 44100, waves().data(), 22050.0f);
+    std::vector<float> o(2 * 110250, 0.0f);
+    pk_voice_render(&v, o.data(), 110250);
+    CHECK(!pk_voice_active(&v));
+}
+
+TEST_CASE("pocket DRUMS: a hit rings on under the next; a hat cuts the open hat; OFF and a release end it")
+{
+    auto play = [](std::vector<std::pair<int, int>> notes, auto&& set) { // (step, note); five steps at 150 BPM
+        auto s = std::make_unique<PkSong>();
+        auto e = std::make_unique<PkEngine>();
+        pk_song_clear(s.get());
+        s->tempo = 150;
+        s->instruments[0] = pk_instrument(PK_DRUMS, "K");
+        set(s->instruments[0]);
+        for (const auto& [step, note] : notes) {
+            s->phrases[0].steps[step].note = static_cast<std::uint8_t>(note);
+            s->phrases[0].steps[step].instrument = 0;
+        }
+        pk_engine_init(e.get(), 44100, waves().data());
+        pk_seq_play_phrase(&e->seq, s.get(), 0, 0);
+        std::vector<float> o(2 * 4410 * 5);
+        pk_engine_render(e.get(), s.get(), o.data(), 4410 * 5);
+        return o;
+    };
+    const auto none = [](PkInstrument&) {};
+    auto late = [](const std::vector<float>& o) { return energy(o, 2 * 4410 * 3, 2 * 4410 * 4); };
+    const double kick = late(play({{0, 48}}, none)), open = late(play({{0, 58}}, none));
+    CHECK(kick > 1.0);
+    CHECK(open > 0.0001);
+    CHECK(late(play({{0, 48}, {1, 49}}, none)) > 0.8 * kick);            // a rim shot over the kick
+    CHECK(late(play({{0, 58}, {1, 54}}, none)) < 0.01 * open);           // the hat closes
+    CHECK(late(play({{0, 58}, {1, 49}}, none)) > 0.5 * open);            // a rim shot does not close it
+    CHECK(late(play({{0, 58}, {1, 49}, {2, 54}}, none)) < 0.05 * open);  // the hat does, past the rim shot
+    CHECK(late(play({{0, 48}, {1, PK_NOTE_OFF}}, none)) < 0.001 * kick);
+    CHECK(late(play({{0, 48}, {1, 49}}, [](PkInstrument& in) { in.release = 0x10; })) < 0.01 * kick);
+    CHECK(late(play({{0, 48}, {3, 48}}, [](PkInstrument& in) { in.glide = 0x10; })) > 2.0 * kick); // struck again, not slid
+}
+
 TEST_CASE("pocket SHARK: 1 to 9 saws, DETUNE, MIX and SPREAD; its matrix rows; any block size")
 {
     const PkInstrument shark = pk_instrument(PK_SHARK, "SHARK"); // seven saws, the desktop's defaults

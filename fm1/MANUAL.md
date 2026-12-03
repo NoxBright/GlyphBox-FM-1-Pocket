@@ -49,7 +49,7 @@ screens every click is one step.
 
 - A **song** is 64 rows (`00`–`3F`) of 8 tracks. Each cell names a **phrase** (`00`–`7F`), or is empty (`--`).
 - A **phrase** is 16 steps. A step has a note, an instrument, a volume and a command.
-- An **instrument** (`00`–`1F`) has an engine (WAVES: a pulse, a wave shape or a noise; SHARK: a supersaw; TIDAL: FM; BREAK: phase distortion; GROVE: a struck body; CEPH: wavetables; WINDS: wind and string instruments), with an envelope, a filter, two LFOs, a second
+- An **instrument** (`00`–`1F`) has an engine (WAVES: a pulse, a wave shape or a noise; SHARK: a supersaw; TIDAL: FM; BREAK: phase distortion; GROVE: a struck body; CEPH: wavetables; WINDS: wind and string instruments; DRUMS: five drum machines), with an envelope, a filter, two LFOs, a second
   envelope and a modulation matrix.
 - Phrases are shared: the same phrase can sit in many cells. **EDIT → CLONE TO NEW** makes a copy to change on its
   own.
@@ -125,7 +125,7 @@ One instrument's sound, with a picture of its waveform and of its filter. Its en
 | Field | Range |
 |---|---|
 | INS | The instrument, `00`-`1F`, and its name |
-| TYPE | The engine: NONE, WAVES, SHARK, TIDAL, BREAK, GROVE, CEPH or WINDS (more to come). A new engine starts its own settings from their defaults (and the matrix's engine rows from nothing); the envelopes, filter, LFOs, the rest of the matrix and the name stay |
+| TYPE | The engine: NONE, WAVES, SHARK, TIDAL, BREAK, GROVE, CEPH, WINDS or DRUMS (more to come). A new engine starts its own settings from their defaults (and the matrix's engine rows from nothing); the envelopes, filter, LFOs, the rest of the matrix and the name stay |
 | VOL | `00`-`FF`, `(v/FF)²` |
 | WAVE (WAVES) | One list: PULSE (its width on DETAIL); SINE, TRIANGLE, SAW, SQUARE, PULSE25, PULSE12, ORGAN, HOLLOW (band-limited tables); NOISE LONG, SHORT (the chip noises), WHITE, PINK, BROWN, METAL, CRACKLE. Another wave keeps the engine's settings, and a pulse's width is kept for when you come back to it |
 | SAWS (SHARK) | 1, 3, 5, 7 or 9 saws, one of them on the note |
@@ -134,6 +134,7 @@ One instrument's sound, with a picture of its waveform and of its filter. Its en
 | HIT (GROVE) | What strikes it: MALLET, PLUCK, BRUSH (a burst of noise), or BREATH (blown for as long as the note is held) |
 | TABLE (CEPH) | The wavetable, eight waves that run into each other: RISE (a sine to a saw), PULSE (a square to a sliver), VOWEL (a e i o u), ORGAN, GLASS, TEAR (a saw restarted), FOLD or COMB |
 | SOUND (WINDS) | FLUTE, SAX, VIOLIN, CELLO, GUITAR or PIANO. One sets the engine's settings, the envelope, LFO 1 (the vibrato) and the pitch's start, all yours to change after; the volume, the filter and the name stay |
+| KIT (DRUMS) | The drum machine its sounds are modelled on: 808, 909, 606, CR78 or SDS. **ALGO right**: the drum. BY KEY, each key of an octave is another: C kick, C# rim, D snare, D# clap, E cowbell, F low tom, F# hat, G middle tom, G# shaker, A high tom, A# open hat, B cymbal. Or one drum on every key, the key its pitch (C-5 as it was). PHRASE names the drum under the cursor |
 | FINE | −128…127, 1/128 semitone |
 | CRU | `0` clean, `1`-`F` fewer levels (bit crush) |
 
@@ -163,7 +164,11 @@ with whatever moves POSITION.
 | BODY (GROVE) | HARD: a soft hit is dull, a hard one bright | DAMP: how soon it dies away, from many seconds to a tick | MATERIAL: `00` a string, `55` a bar, `AA` a bell, `FF` a drum's skin, and between | PLACE: where it is struck, `00` the edge (thin), `FF` the middle (hollow) |
 | WT (CEPH) | POSITION: where in the table, `00` its first wave, `FF` its last | WARP: how the wave is read: BND (bent to one side), RIP (rippled), SQZ (squeezed into part of the cycle: thinner and quieter), SYN (repeated within the cycle) | AMOUNT: how far, `00` not at all; less on high notes | |
 | WIND (WINDS) | TONE: how bright it is played | MUTE: muted; a string dies away sooner | BODY: the body's size, `00` small (GUITAR and PIANO: what it is made of, as GROVE's MATERIAL) | PLACE: where it is bowed or struck; FLUTE and SAX, how much breath is heard |
+| DRUM (DRUMS) | TUNE: an octave each way | DECAY: how long it rings | TONE: darker or brighter; a driven kick, how driven | SNAP: the click, how far the pitch falls, a snare's rattle. `80` is each as it was |
 | SWEEP | −128…127: the pitch moves value/4 semitones a second, any wave | | | |
+
+A drum rings out when its key is let go or the next note comes, so a release of `00` does not cut it short; set a release
+to gate it. An `OFF`, or PLAY to stop, ends it, and a hat cuts the open hat on its track.
 
 ### MATRIX (EDIT on INSTRUMENT or DETAIL)
 
@@ -186,7 +191,7 @@ clears it. Below the grid: the cell's source and destination, its amount and wha
 | RES | All the resonance (the filter must be on) |
 | VOL | All of it: full at the source's top, a negative amount at its bottom |
 | PAN | All the way |
-| The engine's two | WAVES: DUT, a pulse's DUTY (half the width at full; a pulse only), and FOL, FOLD (all of it). SHARK: DET, DETUNE, and SPR, SPREAD (all of each). TIDAL: IND, INDEX (all of it), and RAT, RATIO (an octave). BREAK: AMO, AMOUNT (all of it), and SHA, SHAPE (through all seven, a new one coming in as the wave starts again, so without a click). GROVE: HAR, HARD (as it is struck), and DAM, DAMP (all of each). CEPH: POS, POSITION, and WAR, the warp's AMOUNT (all of each). WINDS: TON, TONE, and MUT, MUTE (all of each) |
+| The engine's two | WAVES: DUT, a pulse's DUTY (half the width at full; a pulse only), and FOL, FOLD (all of it). SHARK: DET, DETUNE, and SPR, SPREAD (all of each). TIDAL: IND, INDEX (all of it), and RAT, RATIO (an octave). BREAK: AMO, AMOUNT (all of it), and SHA, SHAPE (through all seven, a new one coming in as the wave starts again, so without a click). GROVE: HAR, HARD (as it is struck), and DAM, DAMP (all of each). CEPH: POS, POSITION, and WAR, the warp's AMOUNT (all of each). WINDS: TON, TONE, and MUT, MUTE (all of each). DRUMS: DEC, DECAY, and TON, TONE (all of each, as it is hit) |
 
 Every source's amounts on a destination add up. An empty matrix costs nothing.
 
@@ -211,7 +216,7 @@ play the instrument.
 |---|---|
 | INS | K1: another instrument |
 | LFO1, LFO2 | K1 the shape: SN sine, TR triangle, SQ square, SW saw (falling), RN random (a new value each cycle). K2 the rate: 0.05-30 Hz, or with SYNC a note value at the tempo, 1/1 … 1/64, dotted and triplet ones too. K3: FREE or SYNC |
-| TO | What it moves (K1): OFF, PITCH, CUTOFF, RESO, VOLUME, PAN, or the engine's own (WAVES: a pulse's DUTY, FOLD; SHARK: DETUNE, SPREAD; TIDAL: INDEX, RATIO; BREAK: AMOUNT, SHAPE; GROVE: HARD, DAMP; CEPH: POSITION, WARP; WINDS: TONE, MUTE); and how much (K2), `−7F`…`+7F`. A new target starts at `+40` |
+| TO | What it moves (K1): OFF, PITCH, CUTOFF, RESO, VOLUME, PAN, or the engine's own (WAVES: a pulse's DUTY, FOLD; SHARK: DETUNE, SPREAD; TIDAL: INDEX, RATIO; BREAK: AMOUNT, SHAPE; GROVE: HARD, DAMP; CEPH: POSITION, WARP; WINDS: TONE, MUTE; DRUMS: DECAY, TONE); and how much (K2), `−7F`…`+7F`. A new target starts at `+40` |
 
 TO, here and on ENV, is the source's column of the MATRIX, seen from here. `+1` after it: it moves more, set there.
 

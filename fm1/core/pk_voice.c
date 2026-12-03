@@ -7,8 +7,10 @@
 
 #if defined(_MSC_VER) && !defined(__clang__)
 #define PK_INLINE __forceinline
+#define PK_NOINLINE __declspec(noinline)
 #else
 #define PK_INLINE inline __attribute__((always_inline))
+#define PK_NOINLINE __attribute__((noinline))
 #endif
 
 #ifndef PK_WAVES_READY              /* (the FM-1 has the tables made: fm1/app/tools/gen_waves.py) */
@@ -336,6 +338,10 @@ static void update_increment(PkVoice *v)
         ceph_tune(v);
         return;
     }
+    if (v->type == PK_DRUMS) {
+        v->dr_pitch = pk_exp2f((semis - 60.0f + v->dr_tune) / 12.0f);
+        return;
+    }
     float top = inc;
     if (v->detune != 0.0f) {
         v->inc2 = clamp_inc(inc * pk_exp2f(v->detune / 12.0f));
@@ -402,13 +408,13 @@ static uint32_t next_rng(uint32_t x)
 
 const char *pk_engine_name(uint8_t engine)
 {
-    static const char *const names[PK_ENGINES] = {"NONE", "WAVES", "SHARK", "TIDAL", "BREAK", "GROVE", "CEPH", "WINDS"};
+    static const char *const names[PK_ENGINES] = {"NONE", "WAVES", "SHARK", "TIDAL", "BREAK", "GROVE", "CEPH", "WINDS", "DRUMS"};
     return names[engine < PK_ENGINES ? engine : 0];
 }
 
 uint8_t pk_engine_type(uint8_t engine)
 {
-    static const uint8_t types[PK_ENGINES] = {PK_NONE, PK_PULSE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE, PK_CEPH, PK_WINDS};
+    static const uint8_t types[PK_ENGINES] = {PK_NONE, PK_PULSE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE, PK_CEPH, PK_WINDS, PK_DRUMS};
     return types[engine < PK_ENGINES ? engine : 0];
 }
 
@@ -426,6 +432,8 @@ const char *pk_engine_dest_name(uint8_t type, int which)
         return which ? "WARP" : "POSITION";
     if (type == PK_WINDS)
         return which ? "MUTE" : "TONE";
+    if (type == PK_DRUMS)
+        return which ? "TONE" : "DECAY";
     if (pk_engine_of(type) != PK_ENG_WAVES)
         return 0;
     if (which == 0)
@@ -558,6 +566,19 @@ static void grove_start(PkVoice *v, const PkInstrument *in)
     v->sh_ph[1] = turns(v->gv_hit == PK_GV_BOW ? 0.04f + 0.3f * spot : 0.5f - 0.32f * v->gv_hard);
 }
 
+static void drum_start(PkVoice *v, const PkInstrument *in, uint8_t note)
+{
+    static const signed char toms[12] = {0, 0, 0, 0, 0, -5, 0, 0, 0, 5, 0, 0};
+    const int keyed = in->engine[PK_DM_DRUM] == 0 || in->engine[PK_DM_DRUM] > PK_DRUM_SOUNDS;
+    v->dr_drum = (uint8_t)pk_drum_of(in, note);
+    v->dr_kit = (uint8_t)(in->engine[PK_DM_KIT] < PK_DRUM_KITS ? in->engine[PK_DM_KIT] : 0);
+    v->note = v->fine + (keyed ? 60.0f + (v->dr_drum == PK_DR_TOM ? (float)toms[note % 12u] : 0.0f) : (float)note);
+    v->dr_tune = ((float)in->engine[PK_DM_TUNE] - 128.0f) * (12.0f / 127.0f);
+    for (int k = 0; k < 3; k++)
+        v->dr_key[k] = in->engine[PK_DM_DECAY + k];
+    v->dr_fresh = v->dr_live = 1;
+}
+
 static void ceph_start(PkVoice *v, const PkInstrument *in)
 {
     const uint32_t t = in->engine[PK_CP_TABLE] & (PK_CP_TABLES - 1u);
@@ -617,6 +638,8 @@ void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain
         grove_start(v, in);
     } else if (in->type == PK_CEPH) {
         ceph_start(v, in);
+    } else if (in->type == PK_DRUMS) {
+        drum_start(v, in, note);
     } else {
         v->sub = (float)in->engine[PK_WV_SUB] / 255.0f;
         const float det = (float)in->engine[PK_WV_DETUNE] / 255.0f;
@@ -664,7 +687,7 @@ void pk_voice_restart(PkVoice *v, const PkInstrument *in, uint8_t note, float ga
 int pk_voice_silent(const PkVoice *v)
 {
     return !v->active || (v->env.stage == ENV_SUSTAIN && v->env.level <= 0.0f) ||
-           (v->type == PK_GROVE && !v->gv_fresh && !v->gv_live);
+           (v->type == PK_GROVE && !v->gv_fresh && !v->gv_live) || (v->type == PK_DRUMS && !v->dr_live);
 }
 
 /* ... and its filter has rung out too: the voice can stop. (A crush to two levels is never 0, GROVE's neither.) */
@@ -678,6 +701,14 @@ static int voice_over(const PkVoice *v)
 int pk_voice_position(const PkVoice *v)
 {
     return v->type == PK_CEPH && !pk_voice_silent(v) ? (int)(v->cp_pos * (255.0f / (float)(PK_CP_FRAMES - 1)) + 0.5f) : -1;
+}
+
+void pk_voice_let_go(PkVoice *v)
+{
+    if (v->active && v->type == PK_DRUMS && v->env.release_frames <= 0.0f && v->env.stage != ENV_RELEASE)
+        v->env.stage = ENV_RELEASE;                        /* (with no release: as loud as it is, until it has died away) */
+    else
+        pk_voice_release(v);
 }
 
 void pk_voice_release(PkVoice *v)
@@ -714,7 +745,7 @@ void pk_voice_set_pitch(PkVoice *v, float semitones)
 
 void pk_voice_set_note(PkVoice *v, uint8_t note)
 {
-    if (v->active) {
+    if (v->active && v->type != PK_DRUMS) {                /* (a drum has no other note) */
         v->note = (float)note + v->fine;
         update_increment(v);
     }
@@ -1017,7 +1048,7 @@ static void grove_damp(PkVoice *v)
 }
 
 /* GROVE struck: the tones set going (MALLET, PLUCK), or a noise let into them (BRUSH a burst, BREATH while it is held) */
-static void grove_strike(PkVoice *v)
+static PK_NOINLINE void grove_strike(PkVoice *v)
 {
     const float h = unit(v->gv_hard + v->mod_eng1), soft = 1.6f * (1.0f - h) * (1.0f - h) + 0.03f;
     /* the tones the note itself has (the pitch may only be starting high) */
@@ -1048,7 +1079,7 @@ static void grove_strike(PkVoice *v)
 
 /* WINDS held (BOW, REED, AIR), its next 16 frames: the note's wave, as bright as it is played, and through the body. A
  * bow's and a reed's are two saws apart (SHARK's way of making them, nearly free between their jumps) */
-static void held_block(PkVoice *v)
+static PK_NOINLINE void held_block(PkVoice *v)
 {
     float *const out = v->sh_out[0];
     const float h = unit(v->gv_hard + v->mod_eng1);
@@ -1159,6 +1190,245 @@ static void grove_block(PkVoice *v)
         v->gv_x[k] = x;
         v->gv_y[k] = y;
     }
+}
+
+/* DRUMS: each machine's drums, from how its circuits make them. Two tones (Hz, level, seconds to die away: 60 dB), their
+ * pitch starting `bend` times higher and falling in `fall` ms; then noise or six squares' metal (levels, seconds) through a
+ * filter (Hz; + high-pass, - band-pass); a click, how far it is driven, and its level. `wave`: 0 sines, 1 triangles, 2 the
+ * two tones are squares, through the filter (a cowbell). */
+typedef struct {
+    float f1, f2, a1, a2, t1, t2, bend, fall, noise, metal, tn, filter, click, drive, gain;
+    uint8_t wave, clap;
+} Drum;
+static const Drum DRUMS[PK_DRUM_KITS][PK_DRUM_SOUNDS] = {
+    {   /* 808: bridged-T resonators, long and round; six squares for its metal */
+        {52, 0, 1.0f, 0, 0.95f, 0, 1.3f, 6, 0, 0, 0.01f, 1000, 0.25f, 0.15f, 1.04f, 0, 0},
+        {180, 332, 0.6f, 0.4f, 0.17f, 0.11f, 0.25f, 4, 0.55f, 0, 0.24f, 1900, 0.1f, 0, 0.67f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 1.9f, 0, 0.26f, -1000, 0, 0, 1.50f, 0, 1},
+        {456, 1667, 0.5f, 0.8f, 0.035f, 0.03f, 0, 1, 0, 0, 0.01f, 1000, 0.2f, 0.4f, 0.80f, 0, 0},
+        {540, 800, 0.5f, 0.5f, 0.3f, 0, 0, 1, 0, 0, 0.32f, -2640, 0, 0, 1.76f, 2, 0},
+        {118, 0, 1.0f, 0, 0.5f, 0, 0.35f, 22, 0.03f, 0, 0.12f, -700, 0.08f, 0, 0.98f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 0, 2.2f, 0.06f, 8200, 0, 0, 1.47f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 0, 2.2f, 0.5f, 8000, 0, 0, 1.08f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 1.0f, 0, 0.045f, 5200, 0, 0, 0.52f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 0, 1.6f, 1.5f, 5200, 0, 0, 0.91f, 0, 0},
+    },
+    {   /* 909: harder: the kick falls from high up into a driven tone, a click on it; its hats were samples, brighter */
+        {50, 0, 1.0f, 0, 0.5f, 0, 4.2f, 13, 0.25f, 0, 0.012f, -3000, 0.5f, 0.6f, 1.00f, 0, 0},
+        {186, 330, 0.65f, 0.4f, 0.14f, 0.1f, 0.7f, 9, 0.7f, 0, 0.22f, 1500, 0.2f, 0.25f, 0.96f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 1.8f, 0, 0.3f, -1250, 0, 0.2f, 1.00f, 0, 1},
+        {500, 1120, 0.8f, 0.6f, 0.03f, 0.025f, 0.2f, 2, 0, 0, 0.01f, 1000, 0.3f, 0.8f, 0.80f, 0, 0},
+        {562, 845, 0.5f, 0.5f, 0.2f, 0, 0, 1, 0, 0, 0.2f, -2900, 0, 0.2f, 1.43f, 2, 0},
+        {124, 0, 1.0f, 0, 0.42f, 0, 0.9f, 20, 0.07f, 0, 0.1f, -1400, 0.2f, 0.25f, 0.96f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 0.5f, 1.6f, 0.085f, 8600, 0, 0.1f, 0.88f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 0.5f, 1.6f, 0.55f, 8300, 0, 0.1f, 0.68f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 1.2f, 0, 0.07f, -7400, 0, 0, 0.61f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 0.55f, 1.1f, 1.7f, 5600, 0, 0, 0.59f, 0, 0},
+    },
+    {   /* 606: small, dry and thin */
+        {60, 0, 1.0f, 0, 0.28f, 0, 1.0f, 5, 0, 0, 0.01f, 1000, 0.35f, 0.1f, 1.09f, 0, 0},
+        {224, 0, 0.6f, 0, 0.1f, 0, 0.3f, 4, 0.65f, 0, 0.15f, 3000, 0.1f, 0, 0.81f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 1.7f, 0, 0.13f, -1500, 0, 0, 1.20f, 0, 1},
+        {880, 2100, 0.6f, 0.6f, 0.022f, 0.018f, 0, 1, 0, 0, 0.01f, 1000, 0.2f, 0.2f, 0.80f, 0, 0},
+        {587, 870, 0.5f, 0.5f, 0.14f, 0, 0, 1, 0, 0, 0.14f, -3200, 0, 0, 2.14f, 2, 0},
+        {150, 0, 1.0f, 0, 0.24f, 0, 0.4f, 12, 0.02f, 0, 0.06f, -1200, 0.15f, 0, 0.98f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 0, 2.6f, 0.045f, 9200, 0, 0, 0.97f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 0, 2.6f, 0.28f, 9000, 0, 0, 0.82f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 1.0f, 0, 0.03f, 7000, 0, 0, 0.60f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 0, 2.0f, 0.8f, 7000, 0, 0, 0.94f, 0, 0},
+    },
+    {   /* CR-78: soft and short, a rhythm box: woody tones, a whisper of a snare, pinging metal */
+        {66, 0, 1.0f, 0, 0.2f, 0, 0.35f, 4, 0, 0, 0.01f, 1000, 0.1f, 0, 1.11f, 0, 0},
+        {262, 0, 0.5f, 0, 0.07f, 0, 0, 1, 0.8f, 0, 0.11f, -3600, 0, 0, 1.00f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 1.2f, 0, 0.09f, -2200, 0, 0, 1.56f, 0, 1},
+        {2150, 0, 1.0f, 0, 0.02f, 0, 0, 1, 0, 0, 0.01f, 1000, 0.1f, 0, 0.77f, 0, 0},
+        {800, 1185, 0.6f, 0.4f, 0.22f, 0, 0, 1, 0, 0, 0.22f, -2200, 0, 0, 1.30f, 2, 0},
+        {238, 0, 1.0f, 0, 0.15f, 0, 0.15f, 8, 0, 0, 0.01f, 1000, 0.05f, 0, 1.00f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 0.3f, 1.8f, 0.04f, -6800, 0, 0, 1.00f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 0.2f, 1.9f, 0.2f, -6400, 0, 0, 0.72f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 1.1f, 0, 0.04f, -6000, 0, 0, 0.78f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 0.2f, 1.8f, 0.7f, -5200, 0, 0, 0.80f, 0, 0},
+    },
+    {   /* SDS-V: pads: triangles that fall a long way, and noise */
+        {56, 0, 1.0f, 0, 0.42f, 0, 2.6f, 34, 0.3f, 0, 0.03f, -2400, 0.4f, 0.3f, 1.00f, 1, 0},
+        {190, 0, 0.9f, 0, 0.26f, 0, 1.1f, 42, 0.8f, 0, 0.28f, -2600, 0.3f, 0.3f, 0.96f, 1, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 1.7f, 0, 0.2f, -1700, 0, 0.3f, 0.93f, 0, 1},
+        {760, 0, 1.0f, 0, 0.05f, 0, 1.0f, 10, 0.2f, 0, 0.02f, -3000, 0.2f, 0.3f, 0.80f, 1, 0},
+        {620, 930, 0.6f, 0.5f, 0.28f, 0.2f, 0, 1, 0, 0, 0.01f, 1000, 0.1f, 0.2f, 0.60f, 1, 0},
+        {112, 0, 1.0f, 0, 0.75f, 0, 1.5f, 80, 0.22f, 0, 0.1f, -1500, 0.3f, 0.2f, 0.96f, 1, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 1.3f, 0.4f, 0.07f, 7200, 0, 0, 0.44f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 1.2f, 0.4f, 0.4f, 7000, 0, 0, 0.38f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 1.2f, 0, 0.06f, -5200, 0, 0, 0.68f, 0, 0},
+        {0, 0, 0, 0, 0.01f, 0, 0, 1, 1.1f, 0.5f, 1.3f, 4600, 0, 0, 0.42f, 0, 0},
+    },
+};
+/* each machine's six squares, Hz */
+static const float DRUM_METAL[PK_DRUM_KITS][6] = {{205.3f, 304.4f, 369.6f, 522.7f, 540.0f, 800.0f},
+                                                  {263.0f, 400.0f, 421.0f, 474.0f, 587.0f, 845.0f},
+                                                  {245.0f, 306.0f, 365.0f, 415.0f, 437.0f, 619.0f},
+                                                  {317.0f, 465.0f, 689.0f, 1040.0f, 1398.0f, 1811.0f},
+                                                  {238.0f, 347.0f, 512.0f, 641.0f, 783.0f, 1021.0f}};
+
+const char *pk_drum_kit_name(int kit)
+{
+    static const char *const names[PK_DRUM_KITS] = {"808", "909", "606", "CR78", "SDS"};
+    return names[(unsigned)kit % PK_DRUM_KITS];
+}
+
+const char *pk_drum_name(int drum)
+{
+    static const char *const names[PK_DRUM_SOUNDS] = {"KICK", "SNARE", "CLAP", "RIM", "COWBELL", "TOM", "HAT", "OPENHAT", "SHAKER", "CYMBAL"};
+    return names[(unsigned)drum % PK_DRUM_SOUNDS];
+}
+
+int pk_drum_of(const PkInstrument *in, uint8_t note)
+{
+    static const uint8_t keys[12] = {PK_DR_KICK, PK_DR_RIM, PK_DR_SNARE, PK_DR_CLAP, PK_DR_COWBELL, PK_DR_TOM,
+                                     PK_DR_HAT,  PK_DR_TOM, PK_DR_SHAKER, PK_DR_TOM, PK_DR_OPEN, PK_DR_CYMBAL};
+    const int d = in->engine[PK_DM_DRUM];
+    return d >= 1 && d <= PK_DRUM_SOUNDS ? d - 1 : keys[note % 12u];
+}
+
+/* what a step a frame leaves of it after `seconds` (60 dB down) */
+static float drum_decay(const PkVoice *v, float seconds)
+{
+    return pk_expf(-6.9f / ((seconds > 0.004f ? seconds : 0.004f) * (float)v->rate));
+}
+
+/* the drum as it is hit: its machine's, with the knobs (and the matrix) */
+static PK_NOINLINE void drum_strike(PkVoice *v)
+{
+    const Drum *const d = &DRUMS[v->dr_kit][v->dr_drum];
+    const float longer = pk_exp2f(5.0f * (unit((float)v->dr_key[0] / 255.0f + v->mod_eng1) - 0.502f));
+    const float tone = unit((float)v->dr_key[1] / 255.0f + v->mod_eng2) - 0.502f, snap = (float)v->dr_key[2] / 128.0f;
+    const float step = 1.0f / (float)v->rate;
+    v->dr_fresh = 0;
+    v->dr = d;
+    v->dr_f1 = d->f1 * step;
+    v->dr_f2 = d->f2 * step;
+    v->dr_a1 = d->wave == 2 ? 0.0f : d->a1;                /* (squares die away with the filter's) */
+    v->dr_a2 = d->a2;
+    v->dr_m1 = drum_decay(v, d->t1 * longer);
+    v->dr_m2 = drum_decay(v, d->t2 * longer);
+    v->dr_bend = d->bend * snap;
+    v->dr_bend_mul = pk_expf(-16.0f * 1000.0f / (d->fall * (float)v->rate));
+    v->dr_click = d->click * snap;
+    v->dr_noise = d->noise * (d->a1 > 0.0f ? snap : 1.0f);
+    v->dr_metal = d->metal;
+    v->dr_env = d->noise > 0.0f || d->metal > 0.0f || d->wave == 2 ? 1.0f : 0.0f;
+    v->dr_mul = drum_decay(v, d->clap ? 0.03f : d->tn * longer);
+    v->dr_drive = unit(d->drive + (d->drive > 0.0f ? 1.2f * tone : 0.0f));
+    v->dr_gain = d->gain;
+    const float hz = (d->filter < 0.0f ? -d->filter : d->filter) * pk_exp2f(3.0f * tone), top = 0.42f * (float)v->rate;
+    const float g = pk_tanf(PK_PI * (hz < top ? hz : top) * step);
+    v->dr_k = d->filter < 0.0f ? 0.8f : 1.2f;
+    v->dr_g1 = 1.0f / (1.0f + g * (g + v->dr_k));
+    v->dr_g2 = g * v->dr_g1;
+    v->dr_g3 = g * v->dr_g2;
+    for (int k = 0; k < 6; k++)
+        v->sh_ph[k] = (uint32_t)(k * 0x2A3B4C5Du);
+}
+
+/* DRUMS' next 16 frames */
+static PK_NOINLINE void drum_block(PkVoice *v)
+{
+    float *const out = v->sh_out[0];
+    if (v->dr_fresh)
+        drum_strike(v);
+    for (int i = 0; i < 16; i++)
+        out[i] = 0.0f;
+    if (!v->dr_live)
+        return;
+    const Drum *const d = (const Drum *)v->dr;
+    const float b0 = v->dr_pitch * (1.0f + v->dr_bend);
+    v->dr_bend *= v->dr_bend_mul;
+    const float b1 = v->dr_pitch * (1.0f + v->dr_bend), most = 0.45f;
+    float a1 = v->dr_a1, a2 = v->dr_a2, env = v->dr_env;
+    if (d->wave < 2 && a1 > 1.0e-4f) {
+        float s = b0 * v->dr_f1, r = b0 * v->dr_f2;
+        const float ds = (b1 - b0) * v->dr_f1 * (1.0f / 16.0f), dr = (b1 - b0) * v->dr_f2 * (1.0f / 16.0f);
+        const int two = a2 > 1.0e-4f;
+        for (int i = 0; i < 16; i++) {
+            float y = sin_phase(v->ph);
+            if (d->wave)                                   /* nearer a triangle: its third overtone, upside down */
+                y -= 0.11f * sin_phase(3u * v->ph);
+            y *= a1;
+            a1 *= v->dr_m1;
+            v->ph += (uint32_t)((s < most ? s : most) * 4294967296.0f);
+            s += ds;
+            if (two) {
+                y += a2 * sin_phase(v->ph2);
+                a2 *= v->dr_m2;
+                v->ph2 += (uint32_t)((r < most ? r : most) * 4294967296.0f);
+                r += dr;
+            }
+            out[i] = y;
+        }
+        v->dr_a1 = a1;
+        v->dr_a2 = a2;
+    }
+    if (v->dr_click > 1.0e-3f)
+        for (int i = 0; i < 16; i++) {
+            out[i] += v->dr_click;
+            v->dr_click *= 0.94f;
+        }
+    if (env > 1.0e-4f) {
+        uint32_t step[6];
+        const int squares = d->wave == 2 ? 2 : d->metal > 0.0f ? 6 : 0;
+        for (int k = 0; k < squares; k++) {
+            const float f = (squares == 2 ? (k ? d->f2 : d->f1) : DRUM_METAL[v->dr_kit][k]) * v->dr_pitch / (float)v->rate;
+            step[k] = (uint32_t)((f < most ? f : most) * 4294967296.0f);
+        }
+        const float metal = squares == 2 ? d->a1 : v->dr_metal * (1.0f / 3.0f), noise = v->dr_noise * (1.0f / 2147483648.0f);
+        const int high = d->filter >= 0.0f;
+        for (int i = 0; i < 16; i++) {
+            float x = 0.0f;
+            if (squares) {
+                uint32_t up = 0;
+                for (int k = 0; k < squares; k++) {
+                    v->sh_ph[k] += step[k];
+                    up += v->sh_ph[k] >> 31;
+                }
+                x = metal * ((float)up - 0.5f * (float)squares);
+            }
+            if (noise > 0.0f) {
+                v->white = v->white * 1664525u + 1013904223u;
+                x += (float)(int32_t)v->white * noise;
+            }
+            x *= env;
+            env *= v->dr_mul;
+            const float v3 = x - v->dr_ic2, v1 = v->dr_g1 * v->dr_ic1 + v->dr_g2 * v3;
+            const float v2 = v->dr_ic2 + v->dr_g2 * v->dr_ic1 + v->dr_g3 * v3;
+            v->dr_ic1 = 2.0f * v1 - v->dr_ic1;
+            v->dr_ic2 = 2.0f * v2 - v->dr_ic2;
+            out[i] += high ? x - v->dr_k * v1 - v2 : v->dr_k * v1;
+        }
+        /* CLAP: three quick bursts, 10 ms apart, then the one that rings */
+        if (d->clap) {
+            const uint32_t was = v->dr_frames / (v->rate / 100u), now = (v->dr_frames + 16u) / (v->rate / 100u);
+            if (now != was && now <= 3u) {
+                env = 1.0f;
+                if (now == 3u)
+                    v->dr_mul = drum_decay(v, d->tn * pk_exp2f(5.0f * ((float)v->dr_key[0] / 255.0f - 0.502f)));
+            }
+        }
+        v->dr_env = env;
+    }
+    const float g = v->dr_gain, drive = 1.0f + 2.0f * v->dr_drive;
+    float loud = 0.0f;
+    for (int i = 0; i < 16; i++) {
+        float y = out[i];
+        if (v->dr_drive > 0.0f) {                          /* a soft clip, flat from 1.5 */
+            y *= drive;
+            y = y > 1.5f ? 1.5f : y < -1.5f ? -1.5f : y;
+            y -= y * y * y * 0.148f;
+        }
+        out[i] = y * g;
+        loud = y * y > loud ? y * y : loud;
+    }
+    v->dr_frames += 16u;
+    if (v->dr_frames > v->rate / 20u && v->dr_env < 1.0e-3f && v->dr_a1 < 1.0e-3f && loud < 1.0e-6f)
+        v->dr_live = 0;                                    /* (died away) */
 }
 
 #define BREAK_RING 0.18f                                  /* a RESO rings at most at this share of the rate */
@@ -1392,6 +1662,9 @@ static void voice_modulate(PkVoice *v)
             v->mod_eng1 = eng1;
             v->mod_eng2 = eng2;
             ceph_tune(v);
+        } else if (v->type == PK_DRUMS) {                      /* DRUMS': all of DECAY, all of TONE, as it is hit */
+            v->mod_eng1 = eng1;
+            v->mod_eng2 = eng2;
         } else if (v->type == PK_GROVE) {                      /* GROVE's: all of HARD (as it is struck), all of DAMP */
             v->mod_eng1 = eng1;
             v->mod_eng2 = eng2;
@@ -1411,6 +1684,17 @@ static void voice_modulate(PkVoice *v)
     }
 }
 
+/* the engines that work 16 frames at a time. Out of line: the others' notes then run in less of the flash's cache */
+static PK_NOINLINE void engine_block(PkVoice *v)
+{
+    switch (v->type) {
+    case PK_SHARK: shark_block(v); break;
+    case PK_GROVE: grove_block(v); break;
+    case PK_CEPH: ceph_block(v); break;
+    default: drum_block(v); break;
+    }
+}
+
 void pk_voice_render(PkVoice *v, float *out, unsigned frames)
 {
     if (v->pop[0] != 0.0f || v->pop[1] != 0.0f)
@@ -1427,6 +1711,7 @@ void pk_voice_render(PkVoice *v, float *out, unsigned frames)
     if (!v->active)
         return;
     float last_l = 0.0f, last_r = 0.0f;
+    const int blocks = v->type == PK_SHARK || v->type == PK_GROVE || v->type == PK_CEPH || v->type == PK_DRUMS;
     for (unsigned i = 0; i < frames; i++) {
         /* every 16th frame of the note, whatever the blocks: the same sound in any block size */
         const int every16 = (v->tick16++ & 15u) == 0;
@@ -1468,19 +1753,11 @@ void pk_voice_render(PkVoice *v, float *out, unsigned frames)
             update_increment(v);
         float yr = 0.0f;
         float y;
-        if (v->type == PK_SHARK) {
+        if (blocks) {
             if (every16)
-                shark_block(v);
+                engine_block(v);
             y = v->sh_out[0][(v->tick16 - 1u) & 15u];
-            yr = v->sh_out[1][(v->tick16 - 1u) & 15u];
-        } else if (v->type == PK_GROVE) {
-            if (every16)
-                grove_block(v);
-            y = v->sh_out[0][(v->tick16 - 1u) & 15u];
-        } else if (v->type == PK_CEPH) {
-            if (every16)
-                ceph_block(v);
-            y = v->sh_out[0][(v->tick16 - 1u) & 15u];
+            yr = v->sh_out[1][(v->tick16 - 1u) & 15u];     /* (heard only in stereo) */
         } else {
             y = oscillator(v);
         }
@@ -1571,6 +1848,22 @@ void pk_voice_cycle(const PkInstrument *in, const int16_t *tables, float *out, i
                 y += (2.0f * p - 1.0f) * (v.sh_l[k] + v.sh_r[k]);
             }
             out[i] = crushed(&v, y);
+        }
+        return;
+    }
+    if (v.type == PK_DRUMS) {                              /* a hit's first fifth of a second: the farthest of every 2 ms */
+        float block[2 * 8];
+        pk_voice_start(&v, &flat, 60, 1.0f, 44100u, tables, 24000.0f);
+        for (int i = 0; i < points; i++) {
+            out[i] = 0.0f;
+            for (int at = 0; at < 8820 / points; at += 8) {
+                for (int k = 0; k < 16; k++)
+                    block[k] = 0.0f;
+                pk_voice_render(&v, block, 8);
+                for (int k = 0; k < 16; k += 2)
+                    if (block[k] * block[k] > out[i] * out[i])
+                        out[i] = block[k];
+            }
         }
         return;
     }

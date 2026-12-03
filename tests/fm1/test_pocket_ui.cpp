@@ -966,7 +966,7 @@ TEST_CASE("pocket ui: WINDS' SOUND sets the instrument up; another engine after 
     }
     PkInstrument& in = r.song->instruments[8];
     r.turn(PK_E_ROW, 1);
-    r.turn(PK_E_K1, 20); // the last engine
+    r.turn(PK_E_K1, PK_ENG_WINDS);
     CHECK(in.type == PK_WINDS);
     CHECK(in.engine[PK_WD_SOUND] == PK_WD_FLUTE);
     CHECK(in.attack != 0);
@@ -986,6 +986,30 @@ TEST_CASE("pocket ui: WINDS' SOUND sets the instrument up; another engine after 
     CHECK(in.attack == 0x30);
     r.turn(PK_E_K1, -1);
     CHECK(in.attack == 0x30);
+}
+
+TEST_CASE("pocket ui: DRUMS' kit and its one drum on INSTRUMENT, the knobs on DETAIL")
+{
+    Rig r;
+    r.turn(PK_E_TAB, 2);
+    PkInstrument& in = r.song->instruments[0];
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, 20); // the last engine
+    CHECK(in.type == PK_DRUMS);
+    CHECK(in.engine[PK_DM_TUNE] == 0x80);
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, 1);
+    CHECK(in.engine[PK_DM_KIT] == PK_DK_909);
+    r.turn(PK_E_COL, 1); // ALGO right: the drum
+    r.turn(PK_E_K1, 2);
+    CHECK(in.engine[PK_DM_DRUM] == 1 + PK_DR_SNARE);
+    r.turn(PK_E_K1, -5);
+    CHECK(in.engine[PK_DM_DRUM] == 0);
+    r.turn(PK_E_TAB, 1);
+    r.turn(PK_E_K1, 1);
+    r.turn(PK_E_K4, -1);
+    CHECK(in.engine[PK_DM_TUNE] == 0x81);
+    CHECK(in.engine[PK_DM_SNAP] == 0x7F);
 }
 
 TEST_CASE("pocket ui: PLAY plays the song row or the phrase on screen, or stops")
@@ -1206,7 +1230,10 @@ TEST_CASE("pocket ui: every screen matches its golden image")
         checkGolden("instrument_winds", r.screen());
         r.turn(PK_E_TAB, 1);
         checkGolden("detail_winds", r.screen());
+        r.song->instruments[3] = pk_instrument(PK_DRUMS, "DRUMS");
+        checkGolden("detail_drums", r.screen());
         r.turn(PK_E_TAB, -1);
+        checkGolden("instrument_drums", r.screen());
         r.turn(PK_E_ROW, -2);
         r.turn(PK_E_TAB, 1);
         r.turn(PK_E_TAB, -1);

@@ -258,7 +258,7 @@ void pk_engine_key(PkEngine *e, const PkSong *s, int track, uint8_t instrument, 
                      (float)e->rate * 60.0f / (float)(s->tempo ? s->tempo : 120));
 }
 
-void pk_engine_key_release(PkEngine *e) { pk_voice_release(&e->keys); }
+void pk_engine_key_release(PkEngine *e) { pk_voice_let_go(&e->keys); }
 
 int pk_engine_position(const PkEngine *e, uint8_t instrument)
 {
@@ -279,18 +279,24 @@ static void apply(PkEngine *e, const PkSong *s, const PkEvent *ev)
     PkVoice *main = &tv->voice[tv->main];
     switch (ev->action) {
     case PK_ACT_ON:
-        if (ev->legato && main->active && !pk_voice_releasing(main) && !pk_voice_silent(main)) {
+        if (ev->legato && main->active && !pk_voice_releasing(main) && !pk_voice_silent(main) && main->type != PK_DRUMS) {
             pk_voice_set_note(main, ev->note);     /* 0G: the same voice, the new note */
             if (ev->has_volume)
                 tv->column_gain = pk_volume_gain(ev->volume);
             break;
+        }
+        if (ev->instrument < PK_INSTRUMENTS && s->instruments[ev->instrument].type == PK_DRUMS) {
+            const int drum = pk_drum_of(&s->instruments[ev->instrument], ev->note);
+            for (int k = 0; k < 2 && (drum == PK_DR_HAT || drum == PK_DR_OPEN); k++)   /* a hat cuts the open one */
+                if (tv->voice[k].type == PK_DRUMS && tv->voice[k].dr_drum == PK_DR_OPEN)
+                    pk_voice_cut(&tv->voice[k]);
         }
         if (main->active) {                      /* the old note becomes the tail and fades: no click */
             tv->main ^= 1u;
             if (e->lean)
                 pk_voice_cut(main);
             else
-                pk_voice_release(main);
+                pk_voice_let_go(main);               /* (a drum rings on) */
             main = &tv->voice[tv->main];
         }
         if (ev->instrument >= PK_INSTRUMENTS) {

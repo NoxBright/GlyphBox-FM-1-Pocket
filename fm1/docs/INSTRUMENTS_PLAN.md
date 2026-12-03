@@ -226,6 +226,15 @@ sends miss half their audio blocks, guard and all. **Measure each engine's step 
 - **In tune** within a cent, notes 36-96.
 - **Load** (as an FM-1 is, 8 tracks at 140 BPM, with the vibrato): VIOLIN 72 %, SAX 73 %.
 
+### DRUMS as built (2026-12-03)
+
+- **Five drum machines** (KIT, on INS), not in the first plan: 808, 909, 606, CR-78 and SDS-V, ten drums each, from what
+  their circuits do (`DRUMS` in `pk_voice.c`): two tones whose pitch falls, noise or six squares' metal through a filter, a
+  click, a drive. No samples.
+- **A drum a key,** or one on every key, tuned (ALGO right). TUNE, DECAY, TONE and SNAP on DTL; its matrix rows DECAY and TONE.
+- **A hit rings on** when its key is let go or another note comes; a hat cuts the open hat on its track; an OFF ends it.
+- **Load** (as an FM-1 is, 8 tracks at 140 BPM): the lightest engine, 41.2 %. Adding it cost the others about 2 points (WAVES 58.7 to 60.8 %).
+
 ## Each engine's step
 
 1. A decision record: controls, ranges, defaults, its two matrix rows.

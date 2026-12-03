@@ -68,9 +68,9 @@ const char *pk_command_name(uint8_t cmd);   /* "ARPEGGIO" .. */
 
 /* Instrument types: the desktop's chip instruments. PULSE, WAVE and NOISE are the kinds of one engine, WAVES (its
  * WAVE control picks one): an instrument changes kind without changing engine. */
-enum { PK_NONE = 0, PK_PULSE, PK_WAVE, PK_NOISE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE, PK_CEPH, PK_WINDS, PK_TYPES };
+enum { PK_NONE = 0, PK_PULSE, PK_WAVE, PK_NOISE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE, PK_CEPH, PK_WINDS, PK_DRUMS, PK_TYPES };
 /* The engines, and an instrument type's engine */
-enum { PK_ENG_NONE = 0, PK_ENG_WAVES, PK_ENG_SHARK, PK_ENG_TIDAL, PK_ENG_BREAK, PK_ENG_GROVE, PK_ENG_CEPH, PK_ENG_WINDS, PK_ENGINES };
+enum { PK_ENG_NONE = 0, PK_ENG_WAVES, PK_ENG_SHARK, PK_ENG_TIDAL, PK_ENG_BREAK, PK_ENG_GROVE, PK_ENG_CEPH, PK_ENG_WINDS, PK_ENG_DRUMS, PK_ENGINES };
 static inline uint8_t pk_engine_of(uint8_t type)
 {
     /* (past WAVES' three kinds, an engine a type, in the same order) */
@@ -78,7 +78,7 @@ static inline uint8_t pk_engine_of(uint8_t type)
            : type >= PK_SHARK && type < PK_TYPES ? (uint8_t)(type - PK_SHARK + PK_ENG_SHARK) : PK_ENG_NONE;
 }
 uint8_t pk_engine_type(uint8_t engine);       /* the type an engine starts as (WAVES: a pulse) */
-const char *pk_engine_name(uint8_t engine);   /* "NONE", "WAVES", "SHARK", "TIDAL", "BREAK", "GROVE", "CEPH", "WINDS" */
+const char *pk_engine_name(uint8_t engine);   /* "NONE", "WAVES", "SHARK", "TIDAL", "BREAK", "GROVE", "CEPH", "WINDS", "DRUMS" */
 /* An engine's own settings: a block of this many bytes in each instrument. WAVES': SUB (a square an octave down,
  * its level), DETUNE (a second oscillator, up to a semitone apart: PULSE and WAVE), FOLD (a sine wavefolder), and
  * the pulse's duty kept while another kind is chosen (00: never set). */
@@ -113,6 +113,16 @@ enum { PK_GROVE_TONES = 8 };
 enum { PK_WD_SOUND, PK_WD_TONE, PK_WD_MUTE, PK_WD_BODY, PK_WD_PLACE };
 enum { PK_WD_FLUTE, PK_WD_SAX, PK_WD_VIOLIN, PK_WD_CELLO, PK_WD_GUITAR, PK_WD_PIANO, PK_WD_SOUNDS };
 enum { PK_GV_BOW = PK_GV_HITS, PK_GV_REED, PK_GV_AIR };
+/* DRUMS': KIT (a drum machine's circuits), TUNE (80 as it was, an octave each way), DECAY, TONE and SNAP (80 as it was),
+ * and DRUM: 0 a drum a key (pk_drum_of: from C, KICK, RIM, SNARE, CLAP, COWBELL, the low TOM, the closed HAT, the middle
+ * TOM, the SHAKER, the high TOM, the OPEN HAT, the CYMBAL), else that drum (PK_DR_* + 1), the key its pitch (C-5 as it was).
+ * A drum rings out when its key is let go or another note comes (a hat cuts the open hat); an OFF stops it. */
+enum { PK_DM_KIT, PK_DM_TUNE, PK_DM_DECAY, PK_DM_TONE, PK_DM_SNAP, PK_DM_DRUM };
+enum { PK_DK_808, PK_DK_909, PK_DK_606, PK_DK_CR78, PK_DK_SDS, PK_DRUM_KITS };
+enum { PK_DR_KICK, PK_DR_SNARE, PK_DR_CLAP, PK_DR_RIM, PK_DR_COWBELL, PK_DR_TOM, PK_DR_HAT, PK_DR_OPEN, PK_DR_SHAKER,
+       PK_DR_CYMBAL, PK_DRUM_SOUNDS };
+const char *pk_drum_kit_name(int kit);
+const char *pk_drum_name(int drum);
 /* BREAK's, phase distortion: one sine, read unevenly into a SHAPE (PK_BR_*), by AMOUNT (00 the sine; the RESOs, how many
  * cycles ring in each). DECAY (00 it stays) takes the amount down to FLOOR of itself. */
 enum { PK_BK_SHAPE, PK_BK_AMOUNT, PK_BK_DECAY, PK_BK_FLOOR };
@@ -186,6 +196,7 @@ const char *pk_winds_name(int sound);
 void pk_winds_sound(PkInstrument *in, int sound);
 void pk_winds_shared(PkInstrument *in, int entering);
 uint8_t pk_winds_hit(const PkInstrument *in);
+int pk_drum_of(const PkInstrument *in, uint8_t note);   /* the drum a note plays (PK_DR_*) */
 uint8_t pk_shark_saws(const PkInstrument *in);   /* 1, 3, 5, 7 or 9 (a byte that is none of them: 7) */
 float pk_tidal_ratio(const PkInstrument *in);    /* 0.25 .. 14 (FINE apart) */
 enum { PK_LFO_SHAPES = 5 };
@@ -337,32 +348,6 @@ typedef struct {
     /* WAVES: the detuned second oscillator, the sub, the folder */
     uint32_t ph2, dph2, ph_sub;
     float inc2, detune, sub, fold, mod_fold;
-    /* SHARK: each saw's phase and step and its level in each channel; DETUNE, SPREAD and MIX as set (0..1) */
-    uint8_t saws, stereo;           /* stereo: the two channels differ, so the filter runs on each */
-    uint32_t sh_ph[PK_SH_MAX], sh_dph[PK_SH_MAX];
-    float sh_out[2][16];            /* its (and GROVE's, CEPH's) next 16 frames, left and right (right: only in stereo) */
-    float sh_l[PK_SH_MAX], sh_r[PK_SH_MAX], sh_detune, sh_spread, sh_mix, mod_eng1, mod_eng2;
-    /* TIDAL (its modulator's phase: ph2): the ratio, the index as set (0..1), as it is to be and as it is (in turns:
-     * it glides there), its envelope, the feedback and the modulator's last two values */
-    /* CEPH: its table, the brightness read now (where in a frame, its size's bits); POSITION and WARP's bend as set, as they are
-     * to be and as they are (they glide there); its offset, taken out (SYNC's) */
-    const int16_t *cp_table;
-    float cp_position, cp_amount, cp_pos_to, cp_pos, cp_bend_to, cp_bend, cp_dc;
-    uint16_t cp_at;
-    uint8_t cp_bits, cp_warp, cp_fresh;
-    /* GROVE: each tone's pitch to the note's, its part of a strike, its state (a decaying circle) and what turns and shrinks
-     * it a frame, the noise let into it; a bit per tone still ringing. The noise's level and its step */
-    float gv_ratio[PK_GROVE_TONES], gv_part[PK_GROVE_TONES], gv_x[PK_GROVE_TONES], gv_y[PK_GROVE_TONES];
-    float gv_turn[PK_GROVE_TONES], gv_keep[PK_GROVE_TONES], gv_in[PK_GROVE_TONES];
-    float gv_hard, gv_damp, gv_loss, gv_noise, gv_noise_mul, gv_damped;
-    float gv_set1, gv_set2, gv_bright;   /* ... its brightness, and the matrix's sums it was worked out for */
-    float gv_rise, gv_lp, gv_breath;   /* held (BOW ..): how far LFO 1 has come in, the wave's lowpass, its noise */
-    uint8_t gv_hit, gv_live, gv_high, gv_fresh;   /* (high: a bit per tone past the top of hearing now) */
-    /* BREAK (its amount's envelope: td_env): as set; then the cycle's own, worked out as it starts: the phase bends twice
-     * (a slope up to y1, then from x2 another up to y2), or a RESO's rings and window; its average, taken out */
-    uint32_t bk_at;
-    float bk_amount, bk_floor, bk_m1, bk_y1, bk_x2, bk_m2, bk_y2, bk_rings, bk_w0, bk_w1, bk_w2, bk_mean, bk_dc;
-    uint8_t bk_shape;
     float td_ratio, td_index, td_to, td_now, td_env, td_env_mul, td_fb, td_fb_now, td_m[2];
     float dc;                       /* the folded wave's average, taken out of it */
     uint8_t folds;                  /* FOLD set, or moved by the matrix */
@@ -382,6 +367,40 @@ typedef struct {
     float mx[PK_MX_SOURCES][PK_MX_DESTS];
     float mod_pitch, mod_oct, mod_reso, mod_duty, mod_vol, mod_vol_to, mod_vol_step, mod_pan, mod_pan_to,
         mod_pan_step;
+    /* ---- the engines' own, last: what every note uses is nearest (a shorter instruction reaches it) ---- */
+    /* SHARK: each saw's phase and step and its level in each channel; DETUNE, SPREAD and MIX as set (0..1) */
+    uint8_t saws, stereo;           /* stereo: the two channels differ, so the filter runs on each */
+    uint32_t sh_ph[PK_SH_MAX], sh_dph[PK_SH_MAX];
+    float sh_out[2][16];            /* its (and GROVE's, CEPH's) next 16 frames, left and right (right: only in stereo) */
+    float sh_l[PK_SH_MAX], sh_r[PK_SH_MAX], sh_detune, sh_spread, sh_mix, mod_eng1, mod_eng2;
+    /* TIDAL (its modulator's phase: ph2): the ratio, the index as set (0..1), as it is to be and as it is (in turns:
+     * it glides there), its envelope, the feedback and the modulator's last two values */
+    /* CEPH: its table, the brightness read now (where in a frame, its size's bits); POSITION and WARP's bend as set, as they are
+     * to be and as they are (they glide there); its offset, taken out (SYNC's) */
+    const int16_t *cp_table;
+    float cp_position, cp_amount, cp_pos_to, cp_pos, cp_bend_to, cp_bend, cp_dc;
+    uint16_t cp_at;
+    uint8_t cp_bits, cp_warp, cp_fresh;
+    /* DRUMS: the drum; its tones' steps (Hz / rate), levels and decays, the pitch's fall at its start, the click; its noise or
+     * metal (the phases: sh_ph) through a filter, and how that dies; CLAP's bursts left */
+    const void *dr;
+    float dr_f1, dr_f2, dr_a1, dr_a2, dr_m1, dr_m2, dr_bend, dr_bend_mul, dr_click, dr_pitch, dr_tune;
+    float dr_noise, dr_metal, dr_env, dr_mul, dr_g1, dr_g2, dr_g3, dr_k, dr_ic1, dr_ic2, dr_gain, dr_drive;
+    uint32_t dr_frames;
+    uint8_t dr_drum, dr_kit, dr_fresh, dr_live, dr_key[3];
+    /* GROVE: each tone's pitch to the note's, its part of a strike, its state (a decaying circle) and what turns and shrinks
+     * it a frame, the noise let into it; a bit per tone still ringing. The noise's level and its step */
+    float gv_ratio[PK_GROVE_TONES], gv_part[PK_GROVE_TONES], gv_x[PK_GROVE_TONES], gv_y[PK_GROVE_TONES];
+    float gv_turn[PK_GROVE_TONES], gv_keep[PK_GROVE_TONES], gv_in[PK_GROVE_TONES];
+    float gv_hard, gv_damp, gv_loss, gv_noise, gv_noise_mul, gv_damped;
+    float gv_set1, gv_set2, gv_bright;   /* ... its brightness, and the matrix's sums it was worked out for */
+    float gv_rise, gv_lp, gv_breath;   /* held (BOW ..): how far LFO 1 has come in, the wave's lowpass, its noise */
+    uint8_t gv_hit, gv_live, gv_high, gv_fresh;   /* (high: a bit per tone past the top of hearing now) */
+    /* BREAK (its amount's envelope: td_env): as set; then the cycle's own, worked out as it starts: the phase bends twice
+     * (a slope up to y1, then from x2 another up to y2), or a RESO's rings and window; its average, taken out */
+    uint32_t bk_at;
+    float bk_amount, bk_floor, bk_m1, bk_y1, bk_x2, bk_m2, bk_y2, bk_rings, bk_w0, bk_w1, bk_w2, bk_mean, bk_dc;
+    uint8_t bk_shape;
 } PkVoice;
 
 /* `beat_frames`: a beat at the tempo, for an LFO synced to it (rate * 60 / tempo). */
@@ -393,6 +412,7 @@ void pk_voice_restart(PkVoice *v, const PkInstrument *in, uint8_t note, float ga
 int pk_voice_silent(const PkVoice *v);  /* held, but died away: nothing more will be heard of it */
 int pk_voice_position(const PkVoice *v);   /* CEPH: where in its wavetable it is now (with what moves it), 0-255; else -1 */
 void pk_voice_release(PkVoice *v);      /* the envelope's release, or the 5 ms de-click */
+void pk_voice_let_go(PkVoice *v);       /* ... a drum rings out (with a release set, it is released) */
 void pk_voice_cut(PkVoice *v);          /* out in 1.5 ms, whatever its release */
 void pk_voice_set_pitch(PkVoice *v, float semitones);   /* an offset on the note (commands) */
 void pk_voice_set_note(PkVoice *v, uint8_t note);       /* a new note on the same voice (0G) */
