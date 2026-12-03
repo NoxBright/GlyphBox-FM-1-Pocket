@@ -876,33 +876,40 @@ static void draw_edit_line(const Canvas *c, const PkUi *ui, const PkSong *s, int
     }
 }
 
+/* small text centred on x */
+static void text_centred(const Canvas *c, int x, int y, const char *s, int role)
+{
+    text(c, x - (6 * text_len(s) - 1) / 2, y, s, 1, role);
+}
+
+/* a track a column, 14 px wide: its number (a dot of room around it in the cursor's box), its fader, its values */
 static void draw_mixer_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
 {
-    const int top = pk_ui_line_y(2), height = 10 * PK_UI_LINE_H, y = c->y0;
+    const int first = pk_ui_line_y(1), top = first + 20, height = pk_ui_line_y(12) - top, y = c->y0;
     char t[8];
     for (int k = 0; k <= PK_TRACKS; k++) {
         const int x = 4 + k * 26, master = k == PK_TRACKS, sel = ui->page_col == k;
         const uint8_t vol = master ? s->mix.master : s->mix.volume[k];
         const int muted = !master && (s->mix.mute >> k & 1u);
-        if (i == 0) {
+        if (i <= 1) {                                          /* (the number's box reaches into the second line) */
             t[0] = master ? 'M' : (char)('1' + k);
             t[1] = 0;
             if (sel)
-                cursor_text(c, x + 6, y, t, 2);
-            else
-                text(c, x + 6, y, t, 2, muted ? PK_C_WARN : PK_C_LABEL);
-        } else if (i >= 1 && i <= 10) {
+                fill_rect(c, x, first, 14, 18, PK_C_CURSOR);
+            text(c, x + 2, first + 2, t, 2, sel ? PK_C_CURSOR_TEXT : muted ? PK_C_WARN : PK_C_LABEL);
+        }
+        if (i >= 1 && i <= 10) {
             /* the fader: its level filled, the meter beside it */
-            frame_rect(c, x + 2, top, 12, height, sel ? PK_C_CURSOR : PK_C_GRID);
+            frame_rect(c, x, top, 14, height, sel ? PK_C_CURSOR : PK_C_GRID);
             const int h = ((int)vol * (height - 8) / 255) & ~1;
-            fill_rect(c, x + 6, top + height - 4 - h, 4, h, muted ? PK_C_EMPTY : PK_C_ACCENT);
+            fill_rect(c, x + 4, top + height - 4 - h, 6, h, muted ? PK_C_EMPTY : PK_C_ACCENT);
             if (!master) {
                 const int m = ((int)ui->meter[k] * (height - 8) / 255) & ~1;
                 fill_rect(c, x + 16, top + height - 4 - m, 4, m, ui->meter[k] > 230 ? PK_C_WARN : PK_C_PLAY);
             }
         } else if (i == 11) {
             hex2(t, vol);
-            text(c, x + 3, y + 4, t, 1, PK_C_VALUE);
+            text_centred(c, x + 7, y + 4, t, PK_C_VALUE);
         } else if (i == 12 && !master) {
             const uint8_t p = s->mix.pan[k];
             if (p == 0x80) {
@@ -912,9 +919,9 @@ static void draw_mixer_line(const Canvas *c, const PkUi *ui, const PkSong *s, in
                 t[0] = p < 0x80 ? 'L' : 'R';
                 hex2(t + 1, (unsigned)(p < 0x80 ? 0x80 - p : p - 0x80));
             }
-            text(c, x + 2, y + 4, t, 1, p == 0x80 ? PK_C_EMPTY : PK_C_VALUE);
+            text_centred(c, x + 7, y + 4, t, p == 0x80 ? PK_C_EMPTY : PK_C_VALUE);
         } else if (i == 13 && !master) {
-            text(c, x + 5, y + 4, muted ? "MUTE" : "", 1, PK_C_WARN);
+            text_centred(c, x + 7, y + 4, muted ? "MUTE" : "", PK_C_WARN);
         } else if (i == 15 && k == 0) {
             text(c, 4, y + 4, "K1 VOLUME K2 PAN K3 MUTE K4 MASTER", 1, PK_C_LABEL);
         }
