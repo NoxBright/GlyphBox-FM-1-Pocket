@@ -104,10 +104,11 @@ Each engine is one step. It lands as a commit of its own, with its own decision 
   the engine block and the engine rows.
 - **CPU** (fm1-emu, cpu0 in the audio interrupt, 7 s of a stress song: 8 tracks a note every step at 240 BPM, each
   instrument's filter on, METAL noise on the noise tracks, drive and full sends): before Phase 0 79.7 %; after it,
-  matrix empty 76.1 %, every one of the 35 cells set on all 8 instruments 56.6 %. The full matrix costing *less* is
-  not explained yet (the emulator counts instructions, and soft float's cost depends on the values); it is not
-  more. Over 12 s the same song before Phase 0 read 85.6 %: this song is far past a real one, and the headroom left
-  for the engines is what each engine's step measures.
+  matrix empty 76.1 %, every one of the 35 cells set on all 8 instruments 56.6 %. That last number is **wrong as a cost**: the
+  full-matrix run was overloaded and skipped audio blocks, so it did less work, not the same work for less (found
+  while measuring WAVES). Measured on a PC, all 35 cells cost about 65 % more than none at the time, and less since
+  WAVES (its sources now run at the 16-frame rate). A CPU figure counts only if every audio interrupt was served
+  (about 1,135 in these 7 s runs).
 - **Memory** (fm1-base's build report): RAM .data+.bss 69,448 → 74,392 B of 98,304 (+4,944: the song's 32
   instruments +1,248, the 16 voices' matrix state the rest), **23,912 B free**; the pool unchanged, 321,196 of
   344,064 (22,868 free); the image 126,828 → 131,100 B. CEPH's tables (generated at boot, into RAM) must fit in
@@ -134,10 +135,12 @@ Each engine is one step. It lands as a commit of its own, with its own decision 
     uses a parabolic sine (within 0.1 %) instead of the full one (FOLD alone was the costliest part: +35 % of a
     voice, now +12 %).
 - **Memory:** RAM .data+.bss 74,936 B (+544), 23,368 free; image 132,172 B.
-- **Open:** a song that asks for more than the FM-1 has stutters. An overload guard (fm1-base's APP_OVERLOAD: shed
-  the releasing voices first when a block takes over 90 % of its time) belongs before the heavier engines (GROVE,
-  CEPH, SWARM). The audio code runs from flash: on a real FM-1 its cache misses cost more than the emulator counts
-  by default (FM1_STRICT=1 shows them); PLAT_RAM_CODE for the hot path is the fix if the device measures worse.
+- **The overload guard** (`pk_engine_overload`, fm1-base's APP_OVERLOAD): when a block takes over 90 % of its time,
+  the notes already fading out are cut in 1.5 ms, and for 10 s so is each note a new one replaces. Held notes are
+  never touched. The same stress song with everything at full, blocks missed of 944: 6 tracks 466 -> 1, 8 tracks
+  467 -> 86 (one at each step, when 8 such notes start in one block: past what the FM-1 can do).
+- **Open:** the audio code runs from flash: on a real FM-1 its cache misses cost more than the emulator counts by
+  default (FM1_STRICT=1 shows them); PLAT_RAM_CODE for the hot path is the fix if the device measures worse.
 
 ## Each engine's step
 

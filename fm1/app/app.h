@@ -39,6 +39,8 @@ void app_init(void);
 #define APP_BOOT                         /* app_boot: the saved song, after the platform's power-on checks */
 void app_boot(void);
 void app_render(int32_t *lr, uint32_t n, uint32_t master_q12);   /* audio interrupt: n stereo frames, 24-bit */
+#define APP_OVERLOAD                     /* app_overload: a block took over 90 % of its time (the audio interrupt) */
+void app_overload(void);
 void app_panic(void);
 void app_ui_init(void);
 void app_frame(void);

@@ -72,6 +72,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     }
 }
 
+void app_overload(void) { pk_engine_overload(&engine); }
+
 void app_panic(void)
 {
     pk_seq_stop(&engine.seq);

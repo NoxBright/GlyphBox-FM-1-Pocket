@@ -665,6 +665,49 @@ TEST_CASE("pocket WAVES: SUB adds a square an octave down; DETUNE beats (not on 
     CHECK(shareOff(pocketNote(routed, 45, 8000), bright, ref) < 1e-6);
 }
 
+TEST_CASE("pocket: an overload cuts the notes fading out, and replaced ones for 10 s; held notes play on")
+{
+    const auto s = std::make_unique<PkSong>();
+    pk_song_clear(s.get());
+    s->instruments[0] = pk_instrument(PK_WAVE, "PAD");
+    s->instruments[0].release = 0xFF; // 10 s
+    s->phrases[0].steps[0].note = 48; // a new note every 8 steps: the one before rings on
+    s->phrases[0].steps[0].instrument = 0;
+    s->phrases[0].steps[8].note = 55;
+    s->rows[0][0] = 0;
+    s->phrases[1].steps[0].note = 60; // another track's: held
+    s->phrases[1].steps[0].instrument = 0;
+    s->rows[0][1] = 1;
+    s->tempo = 120;
+    const auto e = std::make_unique<PkEngine>();
+    pk_engine_init(e.get(), 44100, waves().data());
+    pk_seq_play(&e->seq, s.get(), 0);
+    std::vector<float> out(2 * 44100);
+    const std::uint32_t half = 8 * 5513; // 8 steps
+    pk_engine_render(e.get(), s.get(), out.data(), 44100);
+    pk_engine_render(e.get(), s.get(), out.data(), half - 44100 + 1000);
+    auto sounding = [&](int t) { return e->tracks[t].voice[0].active + e->tracks[t].voice[1].active; };
+    REQUIRE(sounding(0) == 2); // the second note, and the first fading
+    REQUIRE(sounding(1) == 1);
+    pk_engine_overload(e.get());
+    CHECK(e->lean == 441000);
+    pk_engine_render(e.get(), s.get(), out.data(), 300); // 5 ms and a little
+    CHECK(sounding(0) == 1); // the fading one gone
+    CHECK(e->tracks[0].voice[e->tracks[0].main].fade_step == 0.0f);
+    CHECK(e->tracks[1].voice[e->tracks[1].main].fade_step == 0.0f); // the held ones untouched
+    // within the 10 s a note a new one replaces is cut too; otherwise it rings on
+    for (const bool lean : {true, false}) {
+        pk_engine_init(e.get(), 44100, waves().data());
+        pk_seq_play(&e->seq, s.get(), 0);
+        pk_engine_render(e.get(), s.get(), out.data(), half - 1000);
+        e->lean = lean ? 2000 : 0;
+        pk_engine_render(e.get(), s.get(), out.data(), 1400); // past the second note, and 5 ms
+        CHECK(sounding(0) == (lean ? 1 : 2));
+        pk_engine_render(e.get(), s.get(), out.data(), 1000);
+        CHECK(e->lean == 0); // over
+    }
+}
+
 TEST_CASE("pocket WAVES: SWEEP moves any kind's pitch, not only a pulse's")
 {
     PkInstrument in = chip(PK_WAVE, 2); // a saw

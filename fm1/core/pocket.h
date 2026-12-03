@@ -306,6 +306,7 @@ typedef struct {
 void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain, uint32_t rate,
                     const int16_t *tables, float beat_frames);
 void pk_voice_release(PkVoice *v);      /* the envelope's release, or the 5 ms de-click */
+void pk_voice_cut(PkVoice *v);          /* out in 1.5 ms, whatever its release */
 void pk_voice_set_pitch(PkVoice *v, float semitones);   /* an offset on the note (commands) */
 void pk_voice_set_note(PkVoice *v, uint8_t note);       /* a new note on the same voice (0G) */
 void pk_voice_set_gain(PkVoice *v, float gain);         /* glides there in 5 ms */
@@ -376,9 +377,13 @@ typedef struct {
     PkDelay delay;
     PkEvent events[PK_ENGINE_EVENTS];
     uint8_t peak[PK_TRACKS];  /* each track's peak since the mixer last looked, 0-255 */
+    uint32_t lean;            /* frames left of the 10 s after an overload: a replaced note is cut, not released */
 } PkEngine;
 
 void pk_engine_init(PkEngine *e, uint32_t rate, const int16_t *tables);
+/* A block took nearly all its time (the app's overload hook, in the audio interrupt): the notes already fading out
+ * are cut in 1.5 ms, and for 10 s so is each note a new one replaces. Held notes are left alone. */
+void pk_engine_overload(PkEngine *e);
 /* Renders `frames` stereo frames of the song as floats (full scale 1.0), adding nothing: out is overwritten. */
 void pk_engine_render(PkEngine *e, const PkSong *s, float *out, uint32_t frames);
 void pk_engine_panic(PkEngine *e);       /* silence at once, the delay's echoes too (the line is not cleared: it is

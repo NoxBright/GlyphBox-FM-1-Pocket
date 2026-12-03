@@ -284,6 +284,9 @@ use it at 1×; the screens' own text uses it at 2×, and every line, frame and p
 
 ## 8. Limits
 
+- A song can ask for more sound than the FM-1 can make (many tracks with long releases, SUB, DETUNE, FOLD and a full
+  MATRIX). It then shortens the notes that are fading out, for 10 seconds at a time, rather than stutter; notes
+  still held are left alone. If releases sound clipped, use fewer of those or shorter releases.
 - 8 tracks, 64 song rows, 128 phrases of 16 steps, 32 instruments, 4 song slots.
 - Pulse, wave and noise instruments.
 - Each song cell holds a phrase.

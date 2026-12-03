@@ -230,6 +230,15 @@ void pk_engine_panic(PkEngine *e)
     d->lowpass[0] = d->lowpass[1] = 0.0f;
 }
 
+void pk_engine_overload(PkEngine *e)
+{
+    e->lean = 10u * e->rate;
+    for (int t = 0; t < PK_TRACKS; t++)
+        for (int k = 0; k < 2; k++)
+            if (pk_voice_releasing(&e->tracks[t].voice[k]))
+                pk_voice_cut(&e->tracks[t].voice[k]);
+}
+
 static float level_gain(uint8_t level) { return level == 0xFF ? 1.0f : (float)level / 255.0f; }
 
 static void apply(PkEngine *e, const PkSong *s, const PkEvent *ev)
@@ -246,7 +255,10 @@ static void apply(PkEngine *e, const PkSong *s, const PkEvent *ev)
         }
         if (main->active) {                      /* the old note becomes the tail and fades: no click */
             tv->main ^= 1u;
-            pk_voice_release(main);
+            if (e->lean)
+                pk_voice_cut(main);
+            else
+                pk_voice_release(main);
             main = &tv->voice[tv->main];
         }
         main->active = 0;
@@ -348,6 +360,7 @@ void pk_engine_render(PkEngine *e, const PkSong *s, float *out, uint32_t frames)
             if (pk > e->peak[t])
                 e->peak[t] = pk;
         }
+        e->lean = e->lean > n ? e->lean - n : 0;
         delay_bus(&e->delay, &s->mix, s->tempo, e->bus, fed, e->mix, n, e->rate);
         for (uint32_t i = 0; i < 2u * n; i++)
             out[i] = e->mix[i] * master;

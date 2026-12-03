@@ -398,6 +398,13 @@ void pk_voice_release(PkVoice *v)
     }
 }
 
+void pk_voice_cut(PkVoice *v)
+{
+    const float step = 1.0f / maxf(1.0f, 0.0015f * (float)v->rate);
+    if (v->active && v->fade_step < step)
+        v->fade_step = step;
+}
+
 void pk_voice_set_pitch(PkVoice *v, float semitones)
 {
     if (v->active && semitones != v->pitch) {
