@@ -233,7 +233,7 @@ TEST_CASE("pocket ui: SEL opens a song cell's phrase (an empty cell gets a new o
     CHECK(r.song->rows[3][5] == PK_EMPTY);
 }
 
-TEST_CASE("pocket ui: on PHRASE the cursor is a step: ALGO the note, K1-K4 instrument, volume, command, value")
+TEST_CASE("pocket ui: on PHRASE K1 is the field under the cursor, K2 the volume, K3 the command, K4 its value")
 {
     Rig r;
     r.turn(PK_E_COL, 5);
@@ -248,10 +248,12 @@ TEST_CASE("pocket ui: on PHRASE the cursor is a step: ALGO the note, K1-K4 instr
     CHECK(r.ui.phrase_row == 1);
     CHECK(r.key(7, false).release == 1);
     r.turn(PK_E_ROW, -1);
-    r.turn(PK_E_COL, 3); // ALGO: the note, a semitone a click
+    r.turn(PK_E_K1, 3); // the note under the cursor, a semitone a click
     CHECK(ph.steps[0].note == 51);
     CHECK(r.ui.phrase_row == 0);
-    r.turn(PK_E_K1, 1); // K1: the instrument
+    r.turn(PK_E_COL, 1); // ALGO: to the instrument
+    r.turn(PK_E_K1, 1);
+    CHECK(ph.steps[0].note == 51);
     CHECK(ph.steps[0].instrument == 3);
     r.turn(PK_E_K2, 1); // K2: the volume; an empty one takes C0 first
     CHECK((ph.steps[0].flags & PK_HAS_VOLUME) != 0);
@@ -280,7 +282,28 @@ TEST_CASE("pocket ui: on PHRASE the cursor is a step: ALGO the note, K1-K4 instr
     r.turn(PK_E_K3, -20);
     CHECK(ph.steps[0].cmd == PK_CMD_NONE);
     CHECK(ph.steps[0].cmd_value == 0);
-    // REC clears the note; on an empty note it writes OFF
+    // K1 on the last three columns: the same as K2, K3 and K4
+    r.turn(PK_E_COL, 1);
+    r.turn(PK_E_K1, 1); // (empty: the volume used last)
+    r.turn(PK_E_K1, 1);
+    CHECK((ph.steps[0].flags & PK_HAS_VOLUME) != 0);
+    CHECK(ph.steps[0].volume == 1);
+    r.turn(PK_E_COL, 1);
+    r.turn(PK_E_K1, 1);
+    CHECK(ph.steps[0].cmd == PK_CMD_ARPEGGIO);
+    r.turn(PK_E_COL, 9); // (the last column, and no further)
+    r.turn(PK_E_K1, 1);
+    CHECK(ph.steps[0].cmd_value == 1);
+    CHECK(ph.steps[0].volume == 1);
+    CHECK(ph.steps[0].note == 51);
+    // REC clears the field under the cursor; on an empty note it writes OFF
+    r.press(PK_B_REC);
+    CHECK(ph.steps[0].cmd == PK_CMD_NONE);
+    r.turn(PK_E_COL, -2);
+    r.press(PK_B_REC);
+    CHECK((ph.steps[0].flags & PK_HAS_VOLUME) == 0);
+    CHECK(ph.steps[0].note == 51);
+    r.turn(PK_E_COL, -2);
     r.press(PK_B_REC);
     CHECK(ph.steps[0].note == PK_NOTE_EMPTY);
     r.press(PK_B_REC);
@@ -971,7 +994,8 @@ TEST_CASE("pocket ui: every screen matches its golden image")
     {
         Rig r;
         r.press(PK_B_SEL);
-        r.turn(PK_E_ROW, 4); // the cursor: step 4, the whole of it
+        r.turn(PK_E_ROW, 4);
+        r.turn(PK_E_COL, 3);
         PkUiOut o{};
         o.play = PK_DO_PHRASE;
         r.play(o, 4725 * 6 + 10);

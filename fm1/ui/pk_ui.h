@@ -14,8 +14,8 @@
  *   PRESET knob  the cursor up / down        ALGO knob  the cursor between columns
  *   K1..K4       depend on the screen:
  *                  SONG        K1 the cell's phrase, K2 by 16
- *                  PHRASE      the cursor is a whole step: ALGO the note, K1 the instrument, K2 the volume,
- *                              K3 the command, K4 its value (K1, K2 below 00: empty)
+ *                  PHRASE      K1 the field under the cursor, K2 the volume, K3 the command, K4 its value (the
+ *                              instrument and the volume below 00: empty)
  *                  INSTRUMENT  K1 the field under the cursor (ALGO right on INS: its name's letters); on the
  *                              filter's and the pitch's rows K1-K4 their four values
  *                  pages       K1 the field under the cursor (MIXER: K1 volume, K2 pan, K3 mute, K4 master)
@@ -95,7 +95,7 @@ typedef struct {
     uint8_t tab;                    /* the tab a page goes back to */
     uint8_t track;                  /* the track the phrase screen belongs to */
     uint8_t song_row, song_track, song_top;
-    uint8_t phrase, phrase_row;
+    uint8_t phrase, phrase_row, phrase_col;
     uint8_t instrument, inst_row, inst_col;
     uint8_t dtl_row;                /* DETAIL's cursor */
     uint8_t mx_row, mx_col;         /* the MATRIX's: a destination, a source */
