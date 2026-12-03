@@ -94,48 +94,6 @@ PkInstrument pk_instrument(uint8_t type, const char *name)
     return in;
 }
 
-/* (PIANO's MATERIAL is a hair off a string's: its tones a little sharp, as a piano's are) */
-static const struct {
-    char name[7];
-    uint8_t engine[5];                           /* HIT, HARD, DAMP, MATERIAL, PLACE */
-    uint8_t attack, release, lfo_rate;
-    int8_t vibrato, tremolo, key_damp, pitch;    /* LFO 1 > PITCH and VOLUME, KEY > DAMP, the pitch's start */
-} GROVE_PRESETS[PK_GROVE_PRESETS] = {
-    {"PRESET", {PK_GV_MALLET, 0x60, 0x60, 0x55, 0x60}, 0, 0, 0, 0, 0, 0, 0},
-    {"GUITAR", {PK_GV_PLUCK, 0xA0, 0x28, 0x00, 0x48}, 0, 0x28, 0, 0, 0, 0x28, 0},
-    {"PIANO", {PK_GV_MALLET, 0xB0, 0x18, 0x01, 0x28}, 0, 0x24, 0, 0, 0, 0x38, 0},
-    {"VIOLIN", {PK_GV_BOW, 0x98, 0x10, 0x20, 0x30}, 0x15, 0x24, 0xBB, 0x10, 0, 0, 0},
-    {"CELLO", {PK_GV_BOW, 0x80, 0x18, 0xB0, 0x38}, 0x1C, 0x2A, 0xB5, 0x10, 0, 0, 0},
-    {"FLUTE", {PK_GV_AIR, 0x58, 0x00, 0x40, 0x50}, 0x18, 0x18, 0xB7, 0x09, 0x20, 0, 0},
-    {"SAX", {PK_GV_REED, 0x98, 0x10, 0x80, 0x30}, 0x12, 0x18, 0xB5, 0x0D, 0, 0, -1},
-};
-
-const char *pk_grove_preset_name(int preset) { return GROVE_PRESETS[preset > 0 && preset < PK_GROVE_PRESETS ? preset : 0].name; }
-
-void pk_grove_preset(PkInstrument *in, int preset)
-{
-    if (in->type != PK_GROVE || preset < 0 || preset >= PK_GROVE_PRESETS)
-        return;
-    in->engine[PK_GB_PRESET] = (uint8_t)preset;
-    if (!preset)
-        return;                                  /* (none: what is set stays) */
-    for (int k = 0; k < 5; k++)
-        in->engine[k] = GROVE_PRESETS[preset].engine[k];
-    in->attack = GROVE_PRESETS[preset].attack;
-    in->decay = in->repeat = 0;
-    in->sustain = 0xFF;
-    in->release = GROVE_PRESETS[preset].release;
-    in->lfo_shape = in->lfo_sync = 0;
-    in->lfo_rate = GROVE_PRESETS[preset].lfo_rate;
-    for (int d = 0; d < PK_MX_DESTS; d++)
-        in->matrix[PK_SRC_LFO1][d] = 0;
-    in->matrix[PK_SRC_LFO1][PK_DST_PITCH] = GROVE_PRESETS[preset].vibrato;
-    in->matrix[PK_SRC_LFO1][PK_DST_VOLUME] = GROVE_PRESETS[preset].tremolo;
-    in->matrix[PK_SRC_KEY][PK_DST_ENG2] = GROVE_PRESETS[preset].key_damp;
-    in->pitch_amt = GROVE_PRESETS[preset].pitch;
-    in->pitch_time = 0x20;
-}
-
 void pk_instrument_fill(PkInstrument *in)
 {
     if (in->type == PK_NONE || in->flt_cutoff || in->pitch_time || in->lfo2_rate || in->env2_d || in->env2_r)

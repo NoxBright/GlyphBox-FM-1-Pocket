@@ -923,20 +923,7 @@ TEST_CASE("pocket ui: GROVE's hit on INSTRUMENT, the body on DETAIL")
     CHECK(in.type == PK_GROVE);
     r.turn(PK_E_ROW, 1);
     r.turn(PK_E_K1, 50);
-    CHECK(in.engine[PK_GB_HIT] == PK_GV_AIR);
-    r.turn(PK_E_K1, -3);
     CHECK(in.engine[PK_GB_HIT] == PK_GV_BREATH);
-    r.turn(PK_E_COL, 1); // ALGO right: its presets
-    r.turn(PK_E_K1, 3);
-    CHECK(in.engine[PK_GB_PRESET] == 3); // VIOLIN
-    CHECK(in.engine[PK_GB_HIT] == PK_GV_BOW);
-    CHECK(in.attack != 0);
-    r.turn(PK_E_COL, -1);
-    r.turn(PK_E_K1, -4); // struck another way: no preset
-    CHECK(in.engine[PK_GB_HIT] == PK_GV_MALLET);
-    CHECK(in.engine[PK_GB_PRESET] == 0);
-    in.engine[PK_GB_HARD] = in.engine[PK_GB_DAMP] = in.engine[PK_GB_PLACE] = 0x60;
-    in.engine[PK_GB_MATERIAL] = 0x55;
     r.turn(PK_E_TAB, 1);
     r.turn(PK_E_K1, 1);
     r.turn(PK_E_K2, -1);
@@ -1171,11 +1158,6 @@ TEST_CASE("pocket ui: every screen matches its golden image")
         checkGolden("instrument_grove", r.screen());
         r.turn(PK_E_TAB, 1);
         checkGolden("detail_grove", r.screen());
-        pk_grove_preset(&r.song->instruments[3], 4);
-        checkGolden("detail_grove_cello", r.screen());
-        r.turn(PK_E_TAB, -1);
-        checkGolden("instrument_grove_cello", r.screen());
-        r.turn(PK_E_TAB, 1);
         r.song->instruments[3] = pk_instrument(PK_CEPH, "CEPH");
         r.song->instruments[3].engine[PK_CP_TABLE] = 2;
         r.song->instruments[3].engine[PK_CP_WARP] = PK_CW_SYNC;

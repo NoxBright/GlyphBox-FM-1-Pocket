@@ -103,11 +103,8 @@ void pk_ceph_tables(const int16_t *tables);   /* PK_CEPH_LEN of them, kept by th
 /* GROVE's, a struck body: what strikes it (PK_GV_*), how HARD (a soft one leaves out the high tones), DAMP (3 s .. 16 ms),
  * MATERIAL (its tones': a string's, 55 a bar's, AA a bell's, FF a drum's, and between) and PLACE (where: 00 the edge, all
  * its tones; FF the middle, every other one) */
-enum { PK_GB_HIT, PK_GB_HARD, PK_GB_DAMP, PK_GB_MATERIAL, PK_GB_PLACE, PK_GB_PRESET };
-/* BOW, REED and AIR are held: the note's own wave, as a bow, a reed or a player's breath makes it, through a body's
- * resonances. Then HARD is how bright it is played, DAMP a mute, MATERIAL the body's size (00 small), PLACE where it is
- * bowed, or how much breath is heard; LFO 1 comes in over the note's first half second. */
-enum { PK_GV_MALLET, PK_GV_PLUCK, PK_GV_BRUSH, PK_GV_BREATH, PK_GV_BOW, PK_GV_REED, PK_GV_AIR, PK_GV_HITS };
+enum { PK_GB_HIT, PK_GB_HARD, PK_GB_DAMP, PK_GB_MATERIAL, PK_GB_PLACE };
+enum { PK_GV_MALLET, PK_GV_PLUCK, PK_GV_BRUSH, PK_GV_BREATH, PK_GV_HITS };
 enum { PK_GROVE_TONES = 8 };
 /* BREAK's, phase distortion: one sine, read unevenly into a SHAPE (PK_BR_*), by AMOUNT (00 the sine; the RESOs, how many
  * cycles ring in each). DECAY (00 it stays) takes the amount down to FLOOR of itself. */
@@ -175,11 +172,6 @@ typedef struct {
     /* DTL's EDIT page, the matrix: how much each source moves each destination, -127..127 (0: not at all) */
     int8_t matrix[PK_MX_SOURCES][PK_MX_DESTS];
 } PkInstrument;
-/* GROVE's presets: GUITAR, PIANO, VIOLIN, CELLO, FLUTE, SAX (0: none). One sets the engine's settings, the envelope, LFO 1
- * (the vibrato) and the pitch's start; the volume, the filter and the name stay. */
-enum { PK_GROVE_PRESETS = 7 };
-const char *pk_grove_preset_name(int preset);
-void pk_grove_preset(PkInstrument *in, int preset);
 uint8_t pk_shark_saws(const PkInstrument *in);   /* 1, 3, 5, 7 or 9 (a byte that is none of them: 7) */
 float pk_tidal_ratio(const PkInstrument *in);    /* 0.25 .. 14 (FINE apart) */
 enum { PK_LFO_SHAPES = 5 };
@@ -349,8 +341,6 @@ typedef struct {
     float gv_ratio[PK_GROVE_TONES], gv_part[PK_GROVE_TONES], gv_x[PK_GROVE_TONES], gv_y[PK_GROVE_TONES];
     float gv_turn[PK_GROVE_TONES], gv_keep[PK_GROVE_TONES], gv_in[PK_GROVE_TONES];
     float gv_hard, gv_damp, gv_loss, gv_noise, gv_noise_mul, gv_damped;
-    float gv_set1, gv_set2, gv_bright;   /* ... its brightness, and the matrix's sums it was worked out for */
-    float gv_rise, gv_lp, gv_breath;   /* held (BOW ..): how far LFO 1 has come in, the wave's lowpass, its noise */
     uint8_t gv_hit, gv_live, gv_high, gv_fresh;   /* (high: a bit per tone past the top of hearing now) */
     /* BREAK (its amount's envelope: td_env): as set; then the cycle's own, worked out as it starts: the phase bends twice
      * (a slope up to y1, then from x2 another up to y2), or a RESO's rings and window; its average, taken out */
