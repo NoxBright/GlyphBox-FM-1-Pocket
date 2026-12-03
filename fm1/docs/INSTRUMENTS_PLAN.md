@@ -205,6 +205,14 @@ sends miss half their audio blocks, guard and all. **Measure each engine's step 
   A tone that has died away costs nothing.
 - **Memory:** its tones take 230 B a voice; no delay line (the plan's worry) is needed.
 
+### GROVE's presets (2026-12-03)
+
+- **Three more HITs, held:** BOW, REED and AIR play the note's own wave (two saws apart, or nearly a sine) through four
+  resonances of a body, with the breath's or the bow's noise. LFO 1 comes in over the first half second.
+- **Six PRESETs** (ALGO right on HIT): GUITAR, PIANO, VIOLIN, CELLO, FLUTE, SAX. One sets the engine's settings, the
+  envelope, LFO 1 and the pitch's start. All in tune within a cent, notes 36-96.
+- **Load** (as an FM-1 is, 8 tracks at 140 BPM, with the vibrato): VIOLIN 72.3 %, SAX 73.1 %.
+
 ### CEPH as built (2026-12-03)
 
 - **Eight tables of eight waves**, GlyphBox's own (`app/tools/gen_ceph.py`): TABLE on INS; POSITION, WARP (BEND, RIP,

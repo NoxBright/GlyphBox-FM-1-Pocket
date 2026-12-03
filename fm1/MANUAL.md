@@ -131,7 +131,8 @@ One instrument's sound, with a picture of its waveform and of its filter. Its en
 | SAWS (SHARK) | 1, 3, 5, 7 or 9 saws, one of them on the note |
 | RATIO (TIDAL) | The second sine's pitch to the note's: 0.25, 0.5, 1, 1.41, 1.5, 2, 3, 3.5, 4 … 9, 11, 14. Whole numbers are in tune; 1.41 and 3.5 are bells |
 | SHAPE (BREAK) | What the sine bends into: SAW, SQUARE, PULSE, HALF (one side steep), or RESO 1-3 (it rings, as a resonant filter does, under a falling, a triangular or a held window) |
-| HIT (GROVE) | What strikes it: MALLET, PLUCK, BRUSH (a burst of noise), or BREATH (blown for as long as the note is held) |
+| HIT (GROVE) | What strikes it: MALLET, PLUCK, BRUSH (a burst of noise), or BREATH (blown for as long as the note is held). BOW, REED and AIR are played for as long as the note is held: a bowed string, a reed, a flute. **ALGO right**: its PRESET |
+| PRESET (GROVE) | GUITAR, PIANO, VIOLIN, CELLO, FLUTE or SAX. One sets the engine's settings, the envelope, LFO 1 (the vibrato) and the pitch's start, all yours to change after; the volume, the filter and the name stay |
 | TABLE (CEPH) | The wavetable, eight waves that run into each other: RISE (a sine to a saw), PULSE (a square to a sliver), VOWEL (a e i o u), ORGAN, GLASS, TEAR (a saw restarted), FOLD or COMB |
 | FINE | −128…127, 1/128 semitone |
 | CRU | `0` clean, `1`-`F` fewer levels (bit crush) |
@@ -160,6 +161,7 @@ with whatever moves POSITION.
 | FM (TIDAL) | INDEX: how much the second sine bends the first, so how bright | FEEDBACK: the second sine into itself, rougher | DECAY: how fast the index dies away, 20 ms-4 s; `00` it stays | FINE: the second sine up to a semitone off, + or −, so it beats |
 | PD (BREAK) | AMOUNT: how far it bends, `00` the sine; on a RESO, how high it rings | DECAY: how fast the amount falls, 20 ms-4 s; `00` it stays | FLOOR: how much of the amount is left, `FF` all of it | |
 | BODY (GROVE) | HARD: a soft hit is dull, a hard one bright | DAMP: how soon it dies away, from many seconds to a tick | MATERIAL: `00` a string, `55` a bar, `AA` a bell, `FF` a drum's skin, and between | PLACE: where it is struck, `00` the edge (thin), `FF` the middle (hollow) |
+| BODY (GROVE: BOW, REED, AIR) | HARD: how bright it is played | DAMP: a mute | MATERIAL: the body's size, `00` small | PLACE: where it is bowed; for REED and AIR, how much breath is heard |
 | WT (CEPH) | POSITION: where in the table, `00` its first wave, `FF` its last | WARP: how the wave is read: BND (bent to one side), RIP (rippled), SQZ (squeezed into part of the cycle: thinner and quieter), SYN (repeated within the cycle) | AMOUNT: how far, `00` not at all; less on high notes | |
 | SWEEP | −128…127: the pitch moves value/4 semitones a second, any wave | | | |
 
