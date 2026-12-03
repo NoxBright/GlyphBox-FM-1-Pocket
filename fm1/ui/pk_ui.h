@@ -2,8 +2,8 @@
 /* GlyphBox Pocket: the screens, 240 x 240, for the M-VAVE FM-1 (fm1/PLAN.md). Portable C11 like fm1/core: the FM-1
  * app draws them line by line; the desktop draws them whole for golden images (tests/fm1).
  *
- * Four tabs, SONG -> PHRASE -> INSTRUMENT -> DETAIL, and pages: FX, ENV, LFO, EDIT, PROJECT, HELP, MIXER, and
- * INSTRUMENT's EDIT and DETAIL's MATRIX. A header line
+ * Four tabs, SONG -> PHRASE -> INSTRUMENT -> DETAIL, and pages: FX, ENV, LFO, EDIT, PROJECT, HELP, MIXER and
+ * the MATRIX. A header line
  * (16 px, Torrent 1x: the tabs, the tempo), then 16 lines (14 px, Torrent 2x: 20 characters). GlyphBox's colours,
  * themes and conventions: --- and -- for empty, OFF, hex ids, the playing step green with a play mark, the cursor a
  * solid block.
@@ -16,27 +16,23 @@
  *                  SONG        K1 the cell's phrase, K2 by 16
  *                  PHRASE      the cursor is a whole step: ALGO the note, K1 the instrument, K2 the volume,
  *                              K3 the command, K4 its value (K1, K2 below 00: empty)
- *                  INSTRUMENT  K1 the field under the cursor; on the envelope: K1 attack, K2 decay, K3 sustain,
- *                              K4 release
+ *                  INSTRUMENT  K1 the field under the cursor (ALGO right on INS: its name's letters); on the
+ *                              filter's and the pitch's rows K1-K4 their four values
  *                  pages       K1 the field under the cursor (MIXER: K1 volume, K2 pan, K3 mute, K4 master)
  *   FX page      a track's filter (mode, cutoff, resonance), drive (amount, tone) and delay send; below them the
  *                delay every send goes to (time, feedback, tone, return). Here SELECT chooses the track, PRESET
  *                the field, K1 changes it; ALGO right opens the field's effect in detail (a picture of it, K1-K4
  *                its four settings, a click a step), ALGO left goes back
- *   LFO page     an instrument's LFO 1: target and depth (its column of the matrix: pitch, cutoff, resonance,
- *                volume, pan, the engine's own), shape, rate (free, or a note value with SYNC)
- *   DETAIL       the instrument's engine in detail (PULSE: SWEEP), then ENV 2 (A D S R) and LFO 2 (shape, rate,
- *                sync); PRESET the row, K1-K4 its values
+ *   ENV page     the volume's envelope (ENV 1) and ENV 2; LFO page: LFO 1 and LFO 2. Under ENV 2 and each LFO, TO:
+ *                what it moves and how much (its column of the matrix)
+ *   DETAIL       the instrument's engine in detail (WAVES: OSC and SWEEP); PRESET the row, K1-K4 its values
  *   SEL          open what is under the cursor: a song cell's phrase (an empty cell gets a new one), a phrase
  *                step's instrument; on PROJECT and EDIT, do the row's action
  *   HOME         SONG                          GLO   PROJECT (name, tempo, theme, save, load)
  *   FX ENV LFO EDIT  their pages               SEQ  MIXER   (pressed again: back to the tab)
- *   EDIT on INSTRUMENT   its EDIT page (PK_PG_SYNTH; EDIT again: back), what every engine shares: rows FLT
- *                (filter mode, cutoff, resonance, key tracking), PITCH (the pitch envelope's amount and time,
- *                glide, pan); PRESET the row, K1-K4 its four values
- *   EDIT on DETAIL       the MATRIX (PK_PG_MATRIX; EDIT again: back): sources across (LFO 1, LFO 2, ENV 2, KEY,
- *                RAND), destinations down (PITCH, CUTOFF, RESO, VOLUME, PAN, the engine's two); ALGO and PRESET
- *                the cell, K1 its amount (-7F..7F; from none the first click is 40), REC clears it
+ *   EDIT on INSTRUMENT or DETAIL   the MATRIX (PK_PG_MATRIX; EDIT again: back): sources across (LFO 1, LFO 2,
+ *                ENV 2, KEY, RAND), destinations down (PITCH, CUTOFF, RESO, VOLUME, PAN, the engine's two); ALGO and
+ *                PRESET the cell, K1 its amount (-7F..7F; from none the first click is 40), REC clears it
  *   ARP          HELP, at the part about the screen it is pressed on (again: back to that screen, as it was)
  *   SAVE         quick save to the song's slot PLAY  play this song row / phrase, or stop
  *   REC          clear the field (an empty note: OFF)
@@ -61,8 +57,7 @@ enum { PK_E_TAB, PK_E_COL, PK_E_ROW, PK_E_K1, PK_E_K2, PK_E_K3, PK_E_K4, PK_E_CO
 
 /* The tabs, then the pages. */
 enum { PK_SCR_SONG, PK_SCR_PHRASE, PK_SCR_INSTRUMENT, PK_SCR_DETAIL, PK_TABS,
-       PK_PG_FX = PK_TABS, PK_PG_ENV, PK_PG_LFO, PK_PG_EDIT, PK_PG_PROJECT, PK_PG_HELP, PK_PG_MIXER, PK_PG_SYNTH,
-       PK_PG_MATRIX };
+       PK_PG_FX = PK_TABS, PK_PG_ENV, PK_PG_LFO, PK_PG_EDIT, PK_PG_PROJECT, PK_PG_HELP, PK_PG_MIXER, PK_PG_MATRIX };
 
 /* GlyphBox's colour roles (ui/src/palette.cpp) and its five themes. */
 enum { PK_C_PANEL, PK_C_GRID, PK_C_EMPTY, PK_C_LABEL, PK_C_TEXT, PK_C_VALUE, PK_C_NAME, PK_C_TITLE, PK_C_CURSOR,

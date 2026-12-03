@@ -282,7 +282,6 @@ static const char *page_name(int screen)
     case PK_PG_PROJECT: return "PROJECT";
     case PK_PG_HELP: return "HELP";
     case PK_PG_MIXER: return "MIXER";
-    case PK_PG_SYNTH: return "EDIT";
     case PK_PG_MATRIX: return "MATRIX";
     default: return "";
     }
@@ -431,10 +430,10 @@ static void draw_phrase_line(const Canvas *c, const PkUi *ui, const PkSong *s, c
     }
 }
 
-/* ---- INSTRUMENT: fields, then the waveform and the envelope ---- */
+/* ---- INSTRUMENT: what every engine shares but its envelopes and LFOs (the ENV and LFO pages) ---- */
 
-/* the cursor's rows: INS; TYPE | VOL; SHAPE; FINE | CRUSH; the envelope (SWEEP: on DTL) */
-enum { IR_INS, IR_TYPE, IR_SHAPE, IR_FINE, IR_ENV, IR_ROWS };
+/* the cursor's rows: INS | the name's letters; TYPE | VOL; WAVE; FINE | CRUSH; the filter; pitch, glide and pan */
+enum { IR_INS, IR_TYPE, IR_SHAPE, IR_FINE, IR_FLT, IR_PITCH, IR_ROWS };
 
 static int inst_row_valid(const PkInstrument *in, int row)
 {
@@ -443,7 +442,7 @@ static int inst_row_valid(const PkInstrument *in, int row)
     return 1;
 }
 
-static int inst_cols(int row) { return row == IR_TYPE || row == IR_FINE ? 2 : 1; }
+static int inst_cols(int row) { return row == IR_INS ? 1 + PK_NAME : row == IR_TYPE || row == IR_FINE ? 2 : 1; }
 
 /* The envelope as a solid shape in the box (x, y, w, h): attack up, decay to the sustain, held, release down. */
 static void draw_envelope(const Canvas *c, const PkInstrument *in, int x, int y, int w, int h, int selected)
@@ -508,98 +507,7 @@ static void field(const Canvas *c, int x, int y, const char *label, const char *
         text(c, vx, y, value, 2, role);
 }
 
-static void draw_instrument_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
-{
-    const PkInstrument *in = &s->instruments[ui->instrument];
-    const int y = c->y0;
-    char t[16];
-    const int row = ui->inst_row, col = ui->inst_col;
-    switch (i) {
-    case 0:
-        hex2(t, ui->instrument);
-        field(c, 0, y, "INS", t, PK_C_VALUE, row == IR_INS);
-        copy_name(t, in->name, PK_NAME);
-        text(c, 96, y, t, 2, PK_C_NAME);
-        break;
-    case 1:
-        field(c, 0, y, "TYPE", pk_engine_name(pk_engine_of(in->type)), PK_C_NAME, row == IR_TYPE && col == 0);
-        if (in->type != PK_NONE) {
-            hex2(t, in->volume);
-            field(c, 144, y, "VOL", t, PK_C_VALUE, row == IR_TYPE && col == 1);
-        }
-        break;
-    case 2:
-        if (in->type != PK_NONE) {
-            wave_name(t, in);
-            field(c, 0, y, "WAVE", t, PK_C_NAME, row == IR_SHAPE);
-        }
-        break;
-    case 3:
-        if (in->type != PK_NONE) {
-            hex2(t, (uint8_t)in->fine);
-            field(c, 0, y, "FINE", t, in->fine ? PK_C_VALUE : PK_C_EMPTY, row == IR_FINE && col == 0);
-            t[0] = "0123456789ABCDEF"[in->crush & 15u];
-            t[1] = 0;
-            field(c, 144, y, "CRU", t, in->crush ? PK_C_VALUE : PK_C_EMPTY, row == IR_FINE && col == 1);
-        }
-        break;
-    case 4:
-        if (in->type != PK_NONE)
-            text(c, 4, y + 4, "EDIT: FILTER, PITCH.  DTL TAB: MORE.", 1, PK_C_LABEL);
-        break;
-    case 15: {
-        /* the envelope's numbers, K1..K4 */
-        static const char *const labels[4] = {"A", "D", "S", "R"};
-        const uint8_t v[4] = {in->attack, in->decay, in->sustain, in->release};
-        if (in->type == PK_NONE)
-            break;
-        int x = 4;
-        for (int k = 0; k < 4; k++) {
-            x = text(c, x, y, labels[k], 2, row == IR_ENV ? PK_C_TEXT : PK_C_LABEL);
-            hex2(t, v[k]);
-            x = text(c, x + 4, y, t, 2, PK_C_VALUE) + 12;
-        }
-        break;
-    }
-    default: break;
-    }
-    /* the pictures span lines 6-10 and 11-15 (their parts that fall on this line) */
-    if (i >= 5 && i <= 9)
-        draw_waveform(c, ui, in, 4, pk_ui_line_y(6), 232, 5 * PK_UI_LINE_H);
-    if (i >= 10 && i <= 14)
-        draw_envelope(c, in, 4, pk_ui_line_y(11), 232, 5 * PK_UI_LINE_H, row == IR_ENV);
-}
-
 /* ---- the pages ---- */
-
-static void draw_env_page_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
-{
-    const PkInstrument *in = &s->instruments[ui->instrument];
-    const int y = c->y0;
-    char t[16];
-    if (i == 0) {
-        text(c, 0, y, "INS", 2, PK_C_LABEL);
-        hex2(t, ui->instrument);
-        text(c, 48, y, t, 2, PK_C_VALUE);
-        copy_name(t, in->name, PK_NAME);
-        text(c, 84, y, t, 2, PK_C_NAME);
-    } else if (i >= 1 && i <= 11) {
-        draw_envelope(c, in, 4, pk_ui_line_y(2), 232, 11 * PK_UI_LINE_H, ui->page_row == 0);
-    } else if (i == 13) {
-        static const char *const labels[4] = {"A", "D", "S", "R"};
-        const uint8_t v[4] = {in->attack, in->decay, in->sustain, in->release};
-        int x = 4;
-        for (int k = 0; k < 4; k++) {
-            x = text(c, x, y, labels[k], 2, ui->page_row == 0 ? PK_C_TEXT : PK_C_LABEL);
-            hex2(t, v[k]);
-            x = text(c, x + 4, y, t, 2, PK_C_VALUE) + 12;
-        }
-    } else if (i == 14) {
-        field(c, 0, y, "REPEAT", in->repeat ? "ON" : "OFF", in->repeat ? PK_C_NAME : PK_C_EMPTY, ui->page_row == 1);
-    } else if (i == 15) {
-        text(c, 4, y + 4, "K1-K4: ATTACK DECAY SUSTAIN RELEASE", 1, PK_C_LABEL);
-    }
-}
 
 static void draw_text_page_line(const Canvas *c, const char *const *lines, int n, int top, int i)
 {
@@ -691,23 +599,21 @@ static const char *const HELP[] = {
     "  IT THE SAME EACH PLAY).",
     "",
     "# INSTRUMENT",
-    "TYPE: THE ENGINE, WAVES (OR NONE).",
-    "WAVE: A PULSE, 8 SHAPES OR 7 NOISES.",
-    "K1 CHANGES THE FIELD UNDER THE CURSOR;",
-    "ON THE ENVELOPE K1-K4 ARE ATTACK,",
-    "DECAY, SUSTAIN, RELEASE. THE KEYS PLAY",
-    "IT. PLAY LOOPS THE PHRASE YOU CAME",
-    "FROM. EDIT: WHAT EVERY ENGINE SHARES",
-    "(BELOW); THE DTL TAB: THE ENGINE'S OWN.",
-    "",
-    "# INSTRUMENT EDIT",
-    "EDIT ON INSTRUMENT; EDIT AGAIN: BACK.",
-    "PRESET THE ROW, K1-K4 ITS FOUR VALUES.",
+    "K1 CHANGES THE FIELD UNDER THE CURSOR.",
+    "INS: THE INSTRUMENT; ALGO RIGHT: ITS",
+    "NAME, A LETTER AT A TIME. TYPE: THE",
+    "ENGINE, WAVES (OR NONE). WAVE: A PULSE,",
+    "8 SHAPES OR 7 NOISES. THE LAST TWO ROWS",
+    "HAVE FOUR VALUES EACH, ON K1-K4:",
     "FLT    THE FILTER: MODE, CUTOFF, RESO,",
     "       KEY (HIGHER NOTES BRIGHTER).",
     "PITCH  A DROP OR RISE AT THE START",
     "       (SEMITONES), ITS TIME; GLIDE",
     "       (NOTES SLIDE TO THE NEXT); PAN.",
+    "THE KEYS PLAY IT. PLAY LOOPS THE PHRASE",
+    "YOU CAME FROM. ITS ENVELOPES: ENV; ITS",
+    "LFOS: LFO; ITS ENGINE: THE DTL TAB;",
+    "EDIT: THE MATRIX.",
     "",
     "# DETAIL",
     "THE INSTRUMENT'S ENGINE IN DETAIL.",
@@ -715,17 +621,14 @@ static const char *const HELP[] = {
     "SUB (A SQUARE AN OCTAVE DOWN), DETUNE",
     "(A SECOND OSCILLATOR, UP TO A SEMITONE",
     "OFF), FOLD (A WAVEFOLDER); SWEEP (THE",
-    "PITCH SLIDES, ANY WAVE). THEN ENV 2",
-    "(A D S R) AND LFO 2 (SHAPE, RATE,",
-    "SYNC): THE MATRIX ROUTES THEM. THEIR",
-    "PICTURES LIGHT UP WHEN THEY MOVE",
-    "SOMETHING. EDIT: THE MATRIX.",
+    "PITCH SLIDES, ANY WAVE). EDIT: THE",
+    "MATRIX.",
     "",
     "# MATRIX",
-    "EDIT ON DTL; EDIT AGAIN: BACK. WHAT",
-    "MOVES WHAT: SOURCES ACROSS (LFO 1, LFO",
-    "2, ENV 2, KEY: THE NOTE, RAND: NEW EACH",
-    "NOTE), DESTINATIONS DOWN (PITCH,",
+    "EDIT ON INS OR DTL; EDIT AGAIN: BACK.",
+    "WHAT MOVES WHAT: SOURCES ACROSS (LFO 1,",
+    "LFO 2, ENV 2, KEY: THE NOTE, RAND: NEW",
+    "EACH NOTE), DESTINATIONS DOWN (PITCH,",
     "CUTOFF, RESO, VOLUME, PAN, THEN THE",
     "ENGINE'S OWN: WAVES' DUTY AND FOLD).",
     "ALGO AND PRESET MOVE; K1 THE AMOUNT,",
@@ -734,19 +637,21 @@ static const char *const HELP[] = {
     "6 OCTAVES, THE REST ALL OF IT.",
     "",
     "# ENV",
-    "THE ENVELOPE, FULL SIZE: K1-K4 ATTACK,",
+    "ENV 1 IS THE VOLUME'S: K1-K4 ATTACK,",
     "DECAY, SUSTAIN, RELEASE. REPEAT CYCLES",
     "ATTACK AND DECAY WHILE A NOTE IS HELD.",
+    "ENV 2 MOVES WHAT YOU CHOOSE: TO, K1",
+    "WHAT, K2 HOW MUCH. INS: K1 ANOTHER",
+    "INSTRUMENT.",
     "",
     "# LFO",
-    "AN INSTRUMENT'S LFO 1. TARGET: PITCH,",
-    "CUTOFF, RESO, VOLUME, PAN, OR THE",
-    "ENGINE'S OWN (DUTY, FOLD). SHAPE, RATE",
-    "(HZ, OR WITH SYNC A NOTE VALUE AT THE",
-    "TEMPO), DEPTH (+/-). K1 THE FIELD; INS",
-    "CHOOSES THE INSTRUMENT. TARGET AND",
-    "DEPTH ARE LFO 1'S COLUMN OF THE MATRIX:",
-    "+1 AFTER THE TARGET, MORE ROUTES THERE.",
+    "AN INSTRUMENT'S TWO LFOS: K1 THE SHAPE,",
+    "K2 THE RATE (HZ, OR WITH SYNC A NOTE",
+    "VALUE AT THE TEMPO), K3 SYNC. TO: K1",
+    "WHAT IT MOVES, K2 HOW MUCH, +/-. TO IS",
+    "ITS COLUMN OF THE MATRIX: +1 AFTER IT,",
+    "MORE ROUTES THERE. INS: K1 ANOTHER",
+    "INSTRUMENT.",
     "",
     "# FX",
     "SELECT THE TRACK, PRESET THE FIELD,",
@@ -781,8 +686,8 @@ static const char *const HELP[] = {
     "",
     "# BUTTONS",
     "FX ENV LFO EDIT  THEIR PAGES; AGAIN:",
-    "                 BACK. EDIT ON INS: ITS",
-    "                 EDIT; ON DTL: MATRIX",
+    "                 BACK. EDIT ON INS OR",
+    "                 DTL: THE MATRIX",
     "GLO PROJECT   SEQ MIXER   ARP HELP",
     "SAVE QUICK SAVE   PLAY PLAY / STOP",
     "HOME SONG   REC CLEAR",
@@ -794,7 +699,7 @@ static int help_section(int screen)
 {
     static const char *const heads[] = {"# SONG",    "# PHRASE", "# INSTRUMENT", "# DETAIL", "# FX",
                                         "# ENV",     "# LFO",    "# EDIT",       "# PROJECT", "",
-                                        "# MIXER",   "# INSTRUMENT EDIT", "# MATRIX"};   /* (from HELP: none) */
+                                        "# MIXER",   "# MATRIX"};   /* (from HELP: none) */
     const int k = screen - PK_SCR_SONG;
     if (k < 0 || k >= (int)(sizeof heads / sizeof heads[0]) || !heads[k][0])
         return 0;
@@ -1331,7 +1236,7 @@ static void draw_fx_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s
     }
 }
 
-/* ---- the matrix's destinations, and LFO 1's TARGET and DEPTH (its column of the matrix) ---- */
+/* ---- the matrix's destinations, and a source's target and depth (its column of the matrix) ---- */
 
 static const char *const DEST_NAMES[PK_DST_ENG1] = {"PITCH", "CUTOFF", "RESO", "VOLUME", "PAN"};
 
@@ -1347,12 +1252,12 @@ static const char *dest_name(const PkInstrument *in, int d)
     return n ? n : "--";
 }
 
-/* LFO 1's target: the first destination its column moves (-1: none), and how many more it moves */
-static int lfo1_target(const PkInstrument *in, int *more)
+/* a source's target: the first destination its column moves (-1: none), and how many more it moves */
+static int source_target(const PkInstrument *in, int src, int *more)
 {
     int first = -1, n = 0;
     for (int d = 0; d < PK_MX_DESTS; d++)
-        if (in->matrix[PK_SRC_LFO1][d] && dest_here(in, d)) {
+        if (in->matrix[src][d] && dest_here(in, d)) {
             if (first < 0)
                 first = d;
             n++;
@@ -1371,12 +1276,6 @@ static int source_used(const PkInstrument *in, int src)
     return 0;
 }
 
-static void signed_hex(char *out, int v);
-
-/* LFO's rows */
-enum { LF_INS, LF_TARGET, LF_SHAPE, LF_RATE, LF_DEPTH, LF_SYNC, LF_ROWS };
-static const char *const LFO_SHAPE_NAMES[PK_LFO_SHAPES] = {"SINE", "TRIANGLE", "SQUARE", "SAW", "RANDOM"};
-
 /* The LFO's value at p turns (-1..1), as the voice makes it; RANDOM holds a made-up value a cycle. */
 static float lfo_picture(int shape, float p)
 {
@@ -1393,88 +1292,8 @@ static float lfo_picture(int shape, float p)
     }
 }
 
-static void draw_lfo_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
-{
-    const PkInstrument *in = &s->instruments[ui->instrument];
-    const int y = c->y0, row = ui->page_row;
-    char v[20];
-    switch (i) {
-    case 0:
-        hex2(v, ui->instrument);
-        field(c, 0, y, "INS", v, PK_C_VALUE, row == LF_INS);
-        copy_name(v, in->name, PK_NAME);
-        text(c, 96, y, v, 2, PK_C_NAME);
-        break;
-    case 2: {
-        int more = 0;
-        const int t = lfo1_target(in, &more);
-        v[0] = 0;
-        cat(v, t < 0 ? "OFF" : dest_name(in, t));
-        if (more) {
-            char n[4] = {' ', '+', (char)('0' + more), 0};
-            cat(v, n);
-        }
-        row_field(c, "TARGET", v, t >= 0 ? PK_C_NAME : PK_C_EMPTY, row == LF_TARGET);
-        break;
-    }
-    case 3:
-        row_field(c, "SHAPE", LFO_SHAPE_NAMES[in->lfo_shape % PK_LFO_SHAPES], PK_C_NAME, row == LF_SHAPE);
-        break;
-    case 4: {
-        char unit[10];
-        if (in->lfo_sync) {
-            unit[0] = 0;
-            cat(unit, NOTE_VALUE_NAMES[((int)in->lfo_rate * 22 + 255) / 510]);
-        } else {
-            hz_text(unit, 0.05f * pk_exp2f(9.2288187f * (float)in->lfo_rate / 255.0f));
-        }
-        byte_and(v, in->lfo_rate, unit);
-        row_field(c, "RATE", v, PK_C_VALUE, row == LF_RATE);
-        break;
-    }
-    case 5: {
-        const int t = lfo1_target(in, 0);
-        if (t < 0) {
-            v[0] = '-', v[1] = '-', v[2] = 0;
-        } else {
-            signed_hex(v, in->matrix[PK_SRC_LFO1][t]);
-        }
-        row_field(c, "DEPTH", v, t >= 0 ? PK_C_VALUE : PK_C_EMPTY, row == LF_DEPTH);
-        break;
-    }
-    case 6:
-        row_field(c, "SYNC", in->lfo_sync ? "TEMPO" : "OFF", in->lfo_sync ? PK_C_NAME : PK_C_EMPTY, row == LF_SYNC);
-        break;
-    case 14:
-        text(c, 4, y + 4, "MORE ROUTES: DTL, THEN EDIT: THE MATRIX", 1, PK_C_LABEL);
-        break;
-    case 15:
-        text(c, 4, y + 4, "K1 THE VALUE. KEYS PLAY THE INSTRUMENT.", 1, PK_C_LABEL);
-        break;
-    default: break;
-    }
-    /* the LFO's shape over two cycles (RANDOM: six held steps), at its depth, on lines 8-13 */
-    if (i >= 7 && i <= 12) {
-        const int top = pk_ui_line_y(8), h = 6 * PK_UI_LINE_H, x0 = 4, w = 232, mid = top + h / 2;
-        frame_rect(c, x0, top, w, h, PK_C_GRID);
-        fill_rect(c, x0 + 2, mid & ~1, w - 4, 2, PK_C_GRID);
-        const int t = lfo1_target(in, 0);
-        if (t < 0)
-            return;
-        const int depth = in->matrix[PK_SRC_LFO1][t];
-        const float amp = (float)(h / 2 - 6) * (float)(depth < 0 ? -depth : depth) / 127.0f;
-        const float cycles = in->lfo_shape == 4 ? 6.0f : 2.0f;
-        int ys[116];
-        const int n = (w - 8) / 2;
-        for (int k = 0; k < n; k++)
-            ys[k] = (mid & ~1) - (int)(lfo_picture(in->lfo_shape, cycles * (float)k / (float)n) * amp);
-        draw_curve(c, x0 + 4, ys, n, top + 4, top + h - 4, PK_C_ACCENT2);
-    }
-}
+/* ---- the instrument's screens: INSTRUMENT, ENV, LFO, DETAIL, the MATRIX ---- */
 
-/* ---- INSTRUMENT's EDIT page: what every engine shares (the filter, the pitch envelope, glide, pan) ---- */
-
-enum { SY_FLT, SY_PITCH, SY_ROWS };
 static const char *const LFO_SHORT[PK_LFO_SHAPES] = {"SN", "TR", "SQ", "SW", "RN"};
 
 /* +40, -0C: a signed byte in hex */
@@ -1568,27 +1387,65 @@ static void synth_label(const Canvas *c, const char *label, int selected)
 }
 
 /* INS 00 NAME, as a page's first line */
-static void inst_line(const Canvas *c, const PkUi *ui, const PkInstrument *in)
+/* INS 00 NAME, the instrument under K1 */
+static void inst_row_line(const Canvas *c, const PkUi *ui, const PkInstrument *in, int selected)
 {
     char t[16];
-    text(c, 0, c->y0, "INS", 2, PK_C_LABEL);
     hex2(t, ui->instrument);
-    text(c, 48, c->y0, t, 2, PK_C_VALUE);
+    field(c, 0, c->y0, "INS", t, PK_C_VALUE, selected);
     copy_name(t, in->name, PK_NAME);
-    text(c, 84, c->y0, t, 2, PK_C_NAME);
+    text(c, 96, c->y0, t, 2, PK_C_NAME);
 }
 
-static void draw_synth_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
+static void hint_line(const Canvas *c, const char *hint) { text(c, 4, c->y0 + 4, hint, 1, PK_C_LABEL); }
+
+static void draw_instrument_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
 {
     const PkInstrument *in = &s->instruments[ui->instrument];
-    const int y = c->y0, row = ui->page_row;
+    const int y = c->y0, row = ui->inst_row, col = ui->inst_col;
     char t[16];
+    if (i >= 1 && in->type == PK_NONE && i != 1)
+        return;
     switch (i) {
-    case 0: inst_line(c, ui, in); break;
-    case 2: {
+    case 0:
+        if (row != IR_INS || col == 0) {
+            inst_row_line(c, ui, in, row == IR_INS);
+            break;
+        }
+        /* its name, a letter under the cursor */
+        hex2(t, ui->instrument);
+        field(c, 0, y, "INS", t, PK_C_VALUE, 0);
+        for (int k = 0; k < PK_NAME; k++) {
+            t[0] = in->name[k] ? in->name[k] : '.';
+            t[1] = 0;
+            if (k == col - 1)
+                cursor_text(c, 96 + 12 * k, y, t, 2);
+            else
+                text(c, 96 + 12 * k, y, t, 2, in->name[k] ? PK_C_NAME : PK_C_EMPTY);
+        }
+        break;
+    case 1:
+        field(c, 0, y, "TYPE", pk_engine_name(pk_engine_of(in->type)), PK_C_NAME, row == IR_TYPE && col == 0);
+        if (in->type != PK_NONE) {
+            hex2(t, in->volume);
+            field(c, 144, y, "VOL", t, PK_C_VALUE, row == IR_TYPE && col == 1);
+        }
+        break;
+    case 2:
+        wave_name(t, in);
+        field(c, 0, y, "WAVE", t, PK_C_NAME, row == IR_SHAPE);
+        break;
+    case 3:
+        hex2(t, (uint8_t)in->fine);
+        field(c, 0, y, "FINE", t, in->fine ? PK_C_VALUE : PK_C_EMPTY, row == IR_FINE && col == 0);
+        t[0] = "0123456789ABCDEF"[in->crush & 15u];
+        t[1] = 0;
+        field(c, 144, y, "CRU", t, in->crush ? PK_C_VALUE : PK_C_EMPTY, row == IR_FINE && col == 1);
+        break;
+    case 4: {
         static const char *const modes[4] = {"OFF", "LOW", "HIGH", "BAND"};
         const int on = in->flt_mode != PK_FILTER_OFF;
-        synth_label(c, "FLT", row == SY_FLT);
+        synth_label(c, "FLT", row == IR_FLT);
         text(c, 60, y, modes[in->flt_mode & 3u], 2, on ? PK_C_NAME : PK_C_EMPTY);
         const uint8_t v[3] = {in->flt_cutoff, in->flt_reso, in->flt_key};
         for (int k = 0; k < 3; k++) {
@@ -1597,8 +1454,8 @@ static void draw_synth_line(const Canvas *c, const PkUi *ui, const PkSong *s, in
         }
         break;
     }
-    case 3: {
-        synth_label(c, "PITCH", row == SY_PITCH);
+    case 5:
+        synth_label(c, "PITCH", row == IR_PITCH);
         signed_hex(t, in->pitch_amt);
         text(c, 72, y, t, 2, in->pitch_amt ? PK_C_VALUE : PK_C_EMPTY);
         hex2(t, in->pitch_time);
@@ -1608,46 +1465,161 @@ static void draw_synth_line(const Canvas *c, const PkUi *ui, const PkSong *s, in
         pan_text(t, in->pan);
         text(c, 192, y, t, 2, in->pan ? PK_C_VALUE : PK_C_EMPTY);
         break;
-    }
-    case 4: {
-        static const char *const hints[SY_ROWS] = {"K1 MODE  K2 CUTOFF  K3 RESO  K4 KEY",
-                                                   "K1 DROP  K2 TIME  K3 GLIDE  K4 PAN"};
-        text(c, 4, y + 4, hints[row % SY_ROWS], 1, PK_C_LABEL);
+    case 6: {
+        static const char *const hints[IR_ROWS] = {
+            "K1 INSTRUMENT  ALGO > ITS NAME", "K1 ENGINE  ALGO > VOLUME", "K1 WAVE", "K1 FINE TUNE  ALGO > CRUSH",
+            "K1 MODE  K2 CUTOFF  K3 RESO  K4 KEY", "K1 DROP  K2 TIME  K3 GLIDE  K4 PAN"};
+        hint_line(c, row == IR_INS && col ? "K1 THE LETTER  ALGO THE NEXT" : hints[row % IR_ROWS]);
         break;
     }
     default: break;
     }
-    /* the filter, lines 7-16 */
-    if (i >= 6)
-        draw_voice_filter(c, in, 4, pk_ui_line_y(7), 232, 10 * PK_UI_LINE_H);
+    /* the waveform, lines 8-11, above the filter, lines 12-16 */
+    if (i >= 7) {
+        draw_waveform(c, ui, in, 4, pk_ui_line_y(8), 232, 4 * PK_UI_LINE_H - 2);
+        draw_voice_filter(c, in, 4, pk_ui_line_y(12), 232, 5 * PK_UI_LINE_H);
+    }
 }
 
-/* ---- DETAIL (DTL): the engine's own settings, then ENV 2 and LFO 2. A deep screen: every line a control or what
- * one shows, no instrument line (the header says which; INS chooses it) ---- */
-
-enum { DT_OSC, DT_SWEEP, DT_ENV2, DT_LFO2, DT_ROWS };
-
-static int dtl_row_valid(const PkInstrument *in, int row)
+/* ENV2 and the LFOs: where the source goes and how much (K1, K2): its column of the matrix */
+static void draw_route(const Canvas *c, const PkInstrument *in, int src, int selected)
 {
-    (void)row;
-    return in->type != PK_NONE;                         /* WAVES: every row (later engines: their own) */
+    int more = 0;
+    const int t = source_target(in, src, &more);
+    char v[16];
+    synth_label(c, "TO", selected);
+    v[0] = 0;
+    cat(v, t < 0 ? "OFF" : dest_name(in, t));
+    if (more) {
+        const char n[4] = {' ', '+', (char)('0' + more), 0};
+        cat(v, n);
+    }
+    text(c, 72, c->y0, v, 2, t >= 0 ? PK_C_NAME : PK_C_EMPTY);
+    if (t >= 0) {
+        signed_hex(v, in->matrix[src][t]);
+        text(c, 192, c->y0, v, 2, PK_C_VALUE);
+    }
 }
 
-/* the cursor's row as it can be on this instrument */
-static int dtl_row(const PkUi *ui, const PkInstrument *in)
+static void draw_adsr(const Canvas *c, const char *label, const uint8_t *v, int role, int selected)
 {
-    return dtl_row_valid(in, ui->dtl_row) ? ui->dtl_row : DT_OSC;
+    char t[4];
+    synth_label(c, label, selected);
+    for (int k = 0; k < 4; k++) {
+        hex2(t, v[k]);
+        text(c, 72 + 42 * k, c->y0, t, 2, role);
+    }
 }
+
+/* ENV's rows: the volume's envelope (ENV 1) and its REPEAT, then ENV 2 and where it goes */
+enum { EP_INS, EP_ENV1, EP_REPEAT, EP_ENV2, EP_TO, EP_ROWS };
+
+static void draw_env_page_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
+{
+    const PkInstrument *in = &s->instruments[ui->instrument];
+    const int row = ui->page_row, used = source_used(in, PK_SRC_ENV2);
+    switch (i) {
+    case 0: inst_row_line(c, ui, in, row == EP_INS); break;
+    case 1: {
+        const uint8_t v[4] = {in->attack, in->decay, in->sustain, in->release};
+        draw_adsr(c, "ENV1", v, PK_C_VALUE, row == EP_ENV1);
+        break;
+    }
+    case 2:
+        synth_label(c, "REPEAT", row == EP_REPEAT);
+        text(c, 84, c->y0, in->repeat ? "ON" : "OFF", 2, in->repeat ? PK_C_NAME : PK_C_EMPTY);
+        break;
+    case 8: {
+        const uint8_t v[4] = {in->env2_a, in->env2_d, in->env2_s, in->env2_r};
+        draw_adsr(c, "ENV2", v, used ? PK_C_VALUE : PK_C_EMPTY, row == EP_ENV2);
+        break;
+    }
+    case 9: draw_route(c, in, PK_SRC_ENV2, row == EP_TO); break;
+    case 15: {
+        static const char *const hints[EP_ROWS] = {"K1 INSTRUMENT", "K1-K4 ATTACK DECAY SUSTAIN RELEASE",
+                                                   "K1 ATTACK AND DECAY CYCLE, HELD",
+                                                   "K1-K4 ATTACK DECAY SUSTAIN RELEASE", "K1 WHAT IT MOVES  K2 HOW MUCH"};
+        hint_line(c, hints[row % EP_ROWS]);
+        break;
+    }
+    default: break;
+    }
+    if (i >= 3 && i <= 7)
+        draw_envelope(c, in, 4, pk_ui_line_y(4), 232, 5 * PK_UI_LINE_H - 2, 0);
+    if (i >= 10 && i <= 14)
+        draw_env2_shape(c, in, 4, pk_ui_line_y(11), 232, 5 * PK_UI_LINE_H - 2, used ? PK_C_ACCENT2 : PK_C_EMPTY);
+}
+
+/* LFO's rows: each LFO, then where it goes */
+enum { LF_INS, LF_LFO1, LF_TO1, LF_LFO2, LF_TO2, LF_ROWS };
+
+static void draw_lfo_row(const Canvas *c, const char *label, uint8_t shape, uint8_t rate, uint8_t sync, int on,
+                         int selected)
+{
+    char unit[10];
+    synth_label(c, label, selected);
+    text(c, 60, c->y0, LFO_SHORT[shape % PK_LFO_SHAPES], 2, on ? PK_C_NAME : PK_C_EMPTY);
+    unit[0] = 0;
+    if (sync)
+        cat(unit, NOTE_VALUE_NAMES[((int)rate * 22 + 255) / 510]);
+    else
+        hz_text(unit, 0.05f * pk_exp2f(9.2288187f * (float)rate / 255.0f));
+    text(c, 96, c->y0, unit, 2, on ? PK_C_VALUE : PK_C_EMPTY);
+    text(c, 180, c->y0, sync ? "SYNC" : "FREE", 2, on ? PK_C_NAME : PK_C_EMPTY);
+}
+
+/* an LFO's picture, at its depth when it moves one thing */
+static void draw_lfo_box(const Canvas *c, const PkInstrument *in, int src, uint8_t shape, int top)
+{
+    int more = 0;
+    const int t = source_target(in, src, &more), a = t >= 0 ? in->matrix[src][t] : 0;
+    const float amp = t < 0 || more ? 1.0f : (float)(a < 0 ? -a : a) / 127.0f;
+    draw_lfo_shape(c, shape, amp, 4, top, 232, 5 * PK_UI_LINE_H - 2, t >= 0 ? PK_C_ACCENT2 : PK_C_EMPTY);
+}
+
+static void draw_lfo_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
+{
+    const PkInstrument *in = &s->instruments[ui->instrument];
+    const int row = ui->page_row;
+    switch (i) {
+    case 0: inst_row_line(c, ui, in, row == LF_INS); break;
+    case 1:
+        draw_lfo_row(c, "LFO1", in->lfo_shape, in->lfo_rate, in->lfo_sync, source_used(in, PK_SRC_LFO1), row == LF_LFO1);
+        break;
+    case 2: draw_route(c, in, PK_SRC_LFO1, row == LF_TO1); break;
+    case 8:
+        draw_lfo_row(c, "LFO2", in->lfo2_shape, in->lfo2_rate, in->lfo2_sync, source_used(in, PK_SRC_LFO2),
+                     row == LF_LFO2);
+        break;
+    case 9: draw_route(c, in, PK_SRC_LFO2, row == LF_TO2); break;
+    case 15: {
+        static const char *const hints[LF_ROWS] = {"K1 INSTRUMENT", "K1 SHAPE  K2 RATE  K3 SYNC",
+                                                   "K1 WHAT IT MOVES  K2 HOW MUCH", "K1 SHAPE  K2 RATE  K3 SYNC",
+                                                   "K1 WHAT IT MOVES  K2 HOW MUCH"};
+        hint_line(c, hints[row % LF_ROWS]);
+        break;
+    }
+    default: break;
+    }
+    if (i >= 3 && i <= 7)
+        draw_lfo_box(c, in, PK_SRC_LFO1, in->lfo_shape, pk_ui_line_y(4));
+    if (i >= 10 && i <= 14)
+        draw_lfo_box(c, in, PK_SRC_LFO2, in->lfo2_shape, pk_ui_line_y(11));
+}
+
+/* ---- DETAIL (DTL): the engine's own settings, and what they do to its wave. No instrument line (the header says
+ * which; INS chooses it) ---- */
+
+enum { DT_OSC, DT_SWEEP, DT_ROWS };
 
 static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, int i)
 {
     const PkInstrument *in = &s->instruments[ui->instrument];
-    const int y = c->y0, row = dtl_row(ui, in);
+    const int y = c->y0, row = ui->dtl_row;
     char t[16];
-    const int env_on = source_used(in, PK_SRC_ENV2), lfo_on = source_used(in, PK_SRC_LFO2);
     if (in->type == PK_NONE) {
         if (i == 0)
-            text(c, 4, y + 4, "NO ENGINE: CHOOSE ITS TYPE ON INS.", 1, PK_C_LABEL);
+            hint_line(c, "NO ENGINE: CHOOSE ITS TYPE ON INS.");
         return;
     }
     switch (i) {
@@ -1670,41 +1642,17 @@ static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, i
         synth_label(c, "SWEEP", row == DT_SWEEP);
         text(c, 72, y, t, 2, in->sweep ? PK_C_VALUE : PK_C_EMPTY);
         break;
-    case 2: {
-        synth_label(c, "ENV2", row == DT_ENV2);
-        const uint8_t v[4] = {in->env2_a, in->env2_d, in->env2_s, in->env2_r};
-        for (int k = 0; k < 4; k++) {
-            hex2(t, v[k]);
-            text(c, 72 + 42 * k, y, t, 2, env_on ? PK_C_VALUE : PK_C_EMPTY);
-        }
+    case 2:
+        hint_line(c, row == DT_OSC ? "K1 DUTY  K2 SUB  K3 DETUNE  K4 FOLD" : "K1 SWEEP: THE PITCH SLIDES, +/-");
         break;
-    }
-    case 3:
-        synth_label(c, "LFO2", row == DT_LFO2);
-        text(c, 72, y, LFO_SHORT[in->lfo2_shape % PK_LFO_SHAPES], 2, lfo_on ? PK_C_NAME : PK_C_EMPTY);
-        hex2(t, in->lfo2_rate);
-        text(c, 114, y, t, 2, lfo_on ? PK_C_VALUE : PK_C_EMPTY);
-        text(c, 156, y, in->lfo2_sync ? "SY" : "FR", 2, lfo_on ? PK_C_NAME : PK_C_EMPTY);
-        break;
-    case 4: {
-        static const char *const hints[DT_ROWS] = {"K1 DUTY  K2 SUB  K3 DETUNE  K4 FOLD",
-                                                   "K1 SWEEP: THE PITCH SLIDES, +/-", "K1-K4 A D S R",
-                                                   "K1 SHAPE  K2 RATE  K3 SYNC"};
-        text(c, 4, y + 4, hints[row % DT_ROWS], 1, PK_C_LABEL);
-        break;
-    }
-    case 15: text(c, 4, y + 4, "EDIT: THE MATRIX, WHAT MOVES WHAT.", 1, PK_C_LABEL); break;
+    case 15: hint_line(c, "EDIT: THE MATRIX, WHAT MOVES WHAT."); break;
     default: break;
     }
-    /* ENV 2 (lines 6-10) above LFO 2 (lines 11-15), each the screen's width; lit when the matrix uses them */
-    if (i >= 5 && i <= 14) {
-        const int h = 5 * PK_UI_LINE_H - 2;             /* (a 2 px gap between them) */
-        draw_env2_shape(c, in, 4, pk_ui_line_y(6), 232, h, env_on ? PK_C_ACCENT2 : PK_C_EMPTY);
-        draw_lfo_shape(c, in->lfo2_shape, 1.0f, 4, pk_ui_line_y(11) + 2, 232, h, lfo_on ? PK_C_ACCENT2 : PK_C_EMPTY);
-    }
+    if (i >= 3 && i <= 14)
+        draw_waveform(c, ui, in, 4, pk_ui_line_y(4), 232, 12 * PK_UI_LINE_H - 2);
 }
 
-/* ---- the MATRIX (EDIT on DTL): sources across, destinations down, an amount in each cell ---- */
+/* ---- the MATRIX (EDIT on INSTRUMENT or DTL): sources across, destinations down, an amount in each cell ---- */
 
 enum { MX_X0 = 40, MX_W = 40 };
 static const char *const SRC_SHORT[PK_MX_SOURCES] = {"LFO1", "LFO2", "ENV2", "KEY", "RAND"};
@@ -1797,10 +1745,10 @@ static void draw_matrix_line(const Canvas *c, const PkUi *ui, const PkSong *s, i
         text(c, x, y, t, 2, PK_C_TEXT);
     } else if (i == 12) {
         if ((mr == PK_DST_CUTOFF || mr == PK_DST_RESO) && in->flt_mode == PK_FILTER_OFF)
-            text(c, 4, y + 4, "THE FILTER IS OFF: INS, THEN EDIT.", 1, PK_C_WARN);
-        else if (mc == PK_SRC_ENV2 || mc == PK_SRC_LFO2)
-            text(c, 4, y + 4, "ITS SHAPE AND RATE: ON DTL.", 1, PK_C_LABEL);
-        else if (mc == PK_SRC_LFO1)
+            text(c, 4, y + 4, "THE FILTER IS OFF: FLT, ON INS.", 1, PK_C_WARN);
+        else if (mc == PK_SRC_ENV2)
+            text(c, 4, y + 4, "ITS A D S R: ON THE ENV PAGE.", 1, PK_C_LABEL);
+        else if (mc == PK_SRC_LFO1 || mc == PK_SRC_LFO2)
             text(c, 4, y + 4, "ITS SHAPE AND RATE: ON THE LFO PAGE.", 1, PK_C_LABEL);
         else if (mc == PK_SRC_KEY)
             text(c, 4, y + 4, "THE NOTE PLAYED: + ABOVE C-5, - BELOW.", 1, PK_C_LABEL);
@@ -1829,7 +1777,6 @@ void pk_ui_draw_line(const PkUi *ui, const PkSong *song, const PkSeq *seq, int l
     case PK_PG_PROJECT: draw_project_line(&c, ui, song, i); break;
     case PK_PG_HELP: draw_text_page_line(&c, HELP, HELP_LINES, ui->help_top, i); break;
     case PK_PG_MIXER: draw_mixer_line(&c, ui, song, i); break;
-    case PK_PG_SYNTH: draw_synth_line(&c, ui, song, i); break;
     case PK_SCR_DETAIL: draw_detail_line(&c, ui, song, i); break;
     case PK_PG_MATRIX: draw_matrix_line(&c, ui, song, i); break;
     case PK_PG_FX:
@@ -1900,12 +1847,11 @@ static uint8_t turn_id(uint8_t v, int d, uint8_t last, int max)
 static int page_rows(int screen)
 {
     switch (screen) {
-    case PK_PG_ENV: return 2;
+    case PK_PG_ENV: return EP_ROWS;
     case PK_PG_EDIT: return ED_ROWS;
     case PK_PG_PROJECT: return PJ_ROWS;
     case PK_PG_FX: return FX_ROWS;
     case PK_PG_LFO: return LF_ROWS;
-    case PK_PG_SYNTH: return SY_ROWS;
     default: return 1;
     }
 }
@@ -1935,26 +1881,13 @@ static void move_cursor(PkUi *ui, const PkSong *s, int rows, int cols)
             if (next >= 0 && next < IR_ROWS)
                 row = next;
         }
+        if (row != ui->inst_row && row == IR_INS)
+            ui->inst_col = 0;                    /* back to the instrument, not into its name */
         ui->inst_row = (uint8_t)row;
-        ui->inst_col = (uint8_t)ui_clamp(ui->inst_col + cols, 0, inst_cols(row) - 1);
+        ui->inst_col = (uint8_t)ui_clamp(ui->inst_col + cols, 0, (in->type == PK_NONE && row == IR_TYPE ? 1 : inst_cols(row)) - 1);
         break;
     }
-    case PK_SCR_DETAIL: {
-        const PkInstrument *in = &s->instruments[ui->instrument];
-        if (in->type == PK_NONE)
-            break;
-        int row = dtl_row(ui, in);
-        const int dir = rows > 0 ? 1 : -1;
-        for (int n = rows < 0 ? -rows : rows; n > 0; n--) {
-            int next = row + dir;
-            while (next >= 0 && next < DT_ROWS && !dtl_row_valid(in, next))
-                next += dir;
-            if (next >= 0 && next < DT_ROWS)
-                row = next;
-        }
-        ui->dtl_row = (uint8_t)row;
-        break;
-    }
+    case PK_SCR_DETAIL: ui->dtl_row = (uint8_t)ui_clamp(ui->dtl_row + rows, 0, DT_ROWS - 1); break;
     case PK_PG_MATRIX: {
         const PkInstrument *in = &s->instruments[ui->instrument];
         int row = ui->mx_row;
@@ -2009,12 +1942,12 @@ static int turn_envelope(PkInstrument *in, const int8_t *enc)
     return any;
 }
 
-/* INSTRUMENT's EDIT page: K1-K4 the row's four values */
-static int turn_synth(PkUi *ui, PkInstrument *in, const int8_t *enc)
+/* INSTRUMENT's filter and pitch rows: K1-K4 the row's four values */
+static int turn_shared(PkInstrument *in, int row, const int8_t *enc)
 {
     const int k1 = enc[PK_E_K1], k2 = enc[PK_E_K2], k3 = enc[PK_E_K3], k4 = enc[PK_E_K4];
-    switch (ui->page_row) {
-    case SY_FLT:
+    switch (row) {
+    case IR_FLT:
         if (k1) in->flt_mode = (uint8_t)ui_clamp(in->flt_mode + k1, PK_FILTER_OFF, PK_FILTER_BAND);
         if (k2) in->flt_cutoff = clamp_byte(in->flt_cutoff + accel(k2));
         if (k3) in->flt_reso = clamp_byte(in->flt_reso + accel(k3));
@@ -2045,7 +1978,7 @@ static int turn_detail(PkUi *ui, PkSong *s, const int8_t *enc)
     PkInstrument *in = &s->instruments[ui->instrument];
     if (in->type == PK_NONE)
         return 0;
-    switch (dtl_row(ui, in)) {
+    switch (ui->dtl_row) {
     case DT_OSC:
         if (k1 && in->type == PK_PULSE)
             in->shape = (uint8_t)ui_clamp(in->shape + accel(k1), 1, 255);
@@ -2053,20 +1986,9 @@ static int turn_detail(PkUi *ui, PkSong *s, const int8_t *enc)
         if (k3) in->engine[PK_WV_DETUNE] = clamp_byte(in->engine[PK_WV_DETUNE] + accel(k3));
         if (k4) in->engine[PK_WV_FOLD] = clamp_byte(in->engine[PK_WV_FOLD] + accel(k4));
         return 1;
-    case DT_SWEEP:
+    default:
         if (k1) in->sweep = (int8_t)ui_clamp(in->sweep + accel(k1), -128, 127);
         return k1 != 0;
-    case DT_ENV2:
-        if (k1) in->env2_a = clamp_byte(in->env2_a + accel(k1));
-        if (k2) in->env2_d = clamp_byte(in->env2_d + accel(k2));
-        if (k3) in->env2_s = clamp_byte(in->env2_s + accel(k3));
-        if (k4) in->env2_r = clamp_byte(in->env2_r + accel(k4));
-        return 1;
-    default:
-        if (k1) in->lfo2_shape = (uint8_t)ui_clamp(in->lfo2_shape + k1, 0, PK_LFO_SHAPES - 1);
-        if (k2) in->lfo2_rate = turn_lfo_rate(in->lfo2_rate, in->lfo2_sync, k2, accel(k2));
-        if (k3) in->lfo2_sync = (uint8_t)(k3 > 0);
-        return k1 || k2 || k3;
     }
 }
 
@@ -2080,11 +2002,11 @@ static int turn_matrix(const PkUi *ui, PkInstrument *in, int k1)
     return 1;
 }
 
-/* LFO page TARGET: LFO 1's amount moves to the next destination its engine has (OFF: none, the amount gone) */
-static void turn_lfo_target(PkInstrument *in, int clicks)
+/* a source's target turned: its amount moves to the next destination the engine has (OFF: none, the amount gone) */
+static void turn_target(PkInstrument *in, int src, int clicks)
 {
-    const int from = lfo1_target(in, 0);
-    const int amount = from >= 0 ? in->matrix[PK_SRC_LFO1][from] : 0x40;
+    const int from = source_target(in, src, 0);
+    const int amount = from >= 0 ? in->matrix[src][from] : 0x40;
     int to = from;
     const int dir = clicks > 0 ? 1 : -1;
     for (int n = clicks < 0 ? -clicks : clicks; n > 0; n--) {
@@ -2097,9 +2019,37 @@ static void turn_lfo_target(PkInstrument *in, int clicks)
     if (to == from)
         return;
     if (from >= 0)
-        in->matrix[PK_SRC_LFO1][from] = 0;
+        in->matrix[src][from] = 0;
     if (to >= 0)
-        in->matrix[PK_SRC_LFO1][to] = (int8_t)amount;
+        in->matrix[src][to] = (int8_t)amount;
+}
+
+/* a source's TO row: K1 what it moves, K2 how much (with no target there is nothing to set) */
+static int turn_route(PkInstrument *in, int src, int k1, int k2)
+{
+    if (k1)
+        turn_target(in, src, k1);
+    const int t = source_target(in, src, 0);
+    if (k2 && t >= 0)
+        in->matrix[src][t] = (int8_t)ui_clamp(in->matrix[src][t] + accel(k2), -127, 127);
+    return k1 || (k2 && t >= 0);
+}
+
+/* an LFO's row: K1 its shape, K2 its rate, K3 free or synced */
+static int turn_lfo(uint8_t *shape, uint8_t *rate, uint8_t *sync, int k1, int k2, int k3)
+{
+    if (k1) *shape = (uint8_t)ui_clamp(*shape + k1, 0, PK_LFO_SHAPES - 1);
+    if (k2) *rate = turn_lfo_rate(*rate, *sync, k2, accel(k2));
+    if (k3) *sync = (uint8_t)(k3 > 0);
+    return k1 || k2 || k3;
+}
+
+/* the instrument's number, where a screen has its row */
+static int turn_instrument(PkUi *ui, int k1)
+{
+    ui->instrument = (uint8_t)ui_clamp(ui->instrument + k1, 0, PK_INSTRUMENTS - 1);
+    ui->last_instrument = ui->instrument;
+    return 0;
 }
 
 /* the delay's TIME turned: in ms a byte a click (`by`); with SYNC a note value a click */
@@ -2120,6 +2070,22 @@ static int command_index(uint8_t cmd)
 }
 
 static const char NAME_CHARS[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
+
+/* a name's letter turned (the empty ones before it become spaces, those at its end are dropped) */
+static void turn_letter(char *name, int n, int at, int clicks)
+{
+    for (int i = 0; i < at; i++)
+        if (!name[i])
+            name[i] = ' ';
+    const char now = name[at] ? name[at] : ' ';
+    int idx = 0;
+    for (int i = 0; NAME_CHARS[i]; i++)
+        if (NAME_CHARS[i] == now)
+            idx = i;
+    name[at] = NAME_CHARS[ui_clamp(idx + clicks, 0, (int)sizeof NAME_CHARS - 2)];
+    for (int i = n - 1; i >= 0 && (name[i] == ' ' || !name[i]); i--)
+        name[i] = 0;
+}
 
 /* The knobs K1..K4 on the screen they are turned on. Returns 1 if the song changed. */
 static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
@@ -2187,15 +2153,18 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
     }
     case PK_SCR_INSTRUMENT: {
         PkInstrument *in = &s->instruments[ui->instrument];
-        if (ui->inst_row == IR_ENV)
-            return turn_envelope(in, enc);
+        if (!inst_row_valid(in, ui->inst_row))
+            ui->inst_row = IR_INS, ui->inst_col = 0;       /* (an instrument without an engine, chosen elsewhere) */
+        if (ui->inst_row == IR_FLT || ui->inst_row == IR_PITCH)
+            return turn_shared(in, ui->inst_row, enc);
         if (!k1)
             return 0;
         switch (ui->inst_row) {
         case IR_INS:
-            ui->instrument = (uint8_t)ui_clamp(ui->instrument + k1, 0, PK_INSTRUMENTS - 1);
-            ui->last_instrument = ui->instrument;
-            return 0;
+            if (!ui->inst_col)
+                return turn_instrument(ui, k1);
+            turn_letter(in->name, PK_NAME, ui->inst_col - 1, k1);
+            return 1;
         case IR_TYPE:
             if (ui->inst_col == 1) {
                 in->volume = clamp_byte(in->volume + accel(k1));
@@ -2228,11 +2197,21 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
     }
     case PK_PG_ENV: {
         PkInstrument *in = &s->instruments[ui->instrument];
-        if (ui->page_row == 0)
-            return turn_envelope(in, enc);
-        if (k1)
-            in->repeat = (uint8_t)(k1 > 0);
-        return k1 != 0;
+        switch (ui->page_row) {
+        case EP_INS: return turn_instrument(ui, k1);
+        case EP_ENV1: return turn_envelope(in, enc);
+        case EP_REPEAT:
+            if (k1)
+                in->repeat = (uint8_t)(k1 > 0);
+            return k1 != 0;
+        case EP_ENV2:
+            in->env2_a = clamp_byte(in->env2_a + accel(k1));
+            in->env2_d = clamp_byte(in->env2_d + accel(k2));
+            in->env2_s = clamp_byte(in->env2_s + accel(k3));
+            in->env2_r = clamp_byte(in->env2_r + accel(k4));
+            return 1;
+        default: return turn_route(in, PK_SRC_ENV2, k1, k2);
+        }
     }
     case PK_PG_MIXER: {
         const int t = ui->page_col;
@@ -2289,54 +2268,26 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
         return 1;
     }
     case PK_PG_LFO: {
-        if (!k1)
-            return 0;
         PkInstrument *in = &s->instruments[ui->instrument];
         switch (ui->page_row) {
-        case LF_INS:
-            ui->instrument = (uint8_t)ui_clamp(ui->instrument + k1, 0, PK_INSTRUMENTS - 1);
-            ui->last_instrument = ui->instrument;
-            return 0;
-        case LF_TARGET: turn_lfo_target(in, k1); break;
-        case LF_SHAPE: in->lfo_shape = (uint8_t)ui_clamp(in->lfo_shape + k1, 0, PK_LFO_SHAPES - 1); break;
-        case LF_RATE: in->lfo_rate = turn_lfo_rate(in->lfo_rate, in->lfo_sync, k1, accel(k1)); break;
-        case LF_DEPTH: {                           /* the target's amount, signed (none: no target to set) */
-            const int t = lfo1_target(in, 0);
-            if (t < 0)
-                return 0;
-            in->matrix[PK_SRC_LFO1][t] = (int8_t)ui_clamp(in->matrix[PK_SRC_LFO1][t] + accel(k1), -127, 127);
-            break;
+        case LF_INS: return turn_instrument(ui, k1);
+        case LF_LFO1: return turn_lfo(&in->lfo_shape, &in->lfo_rate, &in->lfo_sync, k1, k2, k3);
+        case LF_TO1: return turn_route(in, PK_SRC_LFO1, k1, k2);
+        case LF_LFO2: return turn_lfo(&in->lfo2_shape, &in->lfo2_rate, &in->lfo2_sync, k1, k2, k3);
+        default: return turn_route(in, PK_SRC_LFO2, k1, k2);
         }
-        default: in->lfo_sync = (uint8_t)(k1 > 0); break;
-        }
-        return 1;
     }
     case PK_PG_PROJECT:
         if (!k1 && !k2)
             return 0;
         switch (ui->page_row) {
-        case PJ_NAME: {
-            for (int i = 0; i < ui->page_col; i++)
-                if (!s->name[i])
-                    s->name[i] = ' ';
-            const char now = s->name[ui->page_col] ? s->name[ui->page_col] : ' ';
-            int idx = 0;
-            for (int i = 0; NAME_CHARS[i]; i++)
-                if (NAME_CHARS[i] == now)
-                    idx = i;
-            idx = ui_clamp(idx + k1, 0, (int)sizeof NAME_CHARS - 2);
-            s->name[ui->page_col] = NAME_CHARS[idx];
-            for (int i = PK_SONG_NAME - 1; i >= 0 && (s->name[i] == ' ' || !s->name[i]); i--)
-                s->name[i] = 0;
-            return 1;
-        }
+        case PJ_NAME: turn_letter(s->name, PK_SONG_NAME, ui->page_col, k1); return 1;
         case PJ_TEMPO: s->tempo = (uint16_t)ui_clamp(s->tempo + k1 + k2 * 10, PK_MIN_TEMPO, PK_MAX_TEMPO); return 1;
         case PJ_TRANSPOSE: s->transpose = (int8_t)ui_clamp(s->transpose + k1 + k2 * 12, -128, 127); return 1;
         case PJ_THEME: s->theme = (uint8_t)ui_clamp(s->theme + k1, 0, PK_THEMES - 1); return 1;
         case PJ_SLOT: ui->slot = (uint8_t)ui_clamp(ui->slot + k1, 0, PK_SLOTS - 1); return 0;
         default: return 0;
         }
-    case PK_PG_SYNTH: return turn_synth(ui, &s->instruments[ui->instrument], enc);
     case PK_SCR_DETAIL: return turn_detail(ui, s, enc);
     case PK_PG_MATRIX: return turn_matrix(ui, &s->instruments[ui->instrument], k1);
     case PK_PG_EDIT:
@@ -2386,7 +2337,8 @@ static void open_page(PkUi *ui, int page)
     if (ui->screen < PK_TABS)
         ui->tab = ui->screen;
     ui->screen = (uint8_t)page;
-    ui->page_row = ui->page_col = 0;
+    ui->page_col = 0;
+    ui->page_row = page == PK_PG_ENV ? EP_ENV1 : page == PK_PG_LFO ? LF_LFO1 : 0;   /* (past the instrument's row) */
     ui->fx_detail = FXD_NONE;
     if (page == PK_PG_FX)
         ui->page_col = ui->tab == PK_SCR_SONG ? ui->song_track : ui->track;
@@ -2534,9 +2486,8 @@ PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
     if (p & (1u << PK_B_LFO))
         open_page(ui, PK_PG_LFO);
     if (p & (1u << PK_B_EDIT))
-        open_page(ui, ui->screen == PK_SCR_INSTRUMENT || ui->screen == PK_PG_SYNTH ? PK_PG_SYNTH
-                      : ui->screen == PK_SCR_DETAIL || ui->screen == PK_PG_MATRIX ? PK_PG_MATRIX
-                                                                                    : PK_PG_EDIT);
+        open_page(ui, ui->screen == PK_SCR_INSTRUMENT || ui->screen == PK_SCR_DETAIL || ui->screen == PK_PG_MATRIX
+                          ? PK_PG_MATRIX : PK_PG_EDIT);
     if (p & (1u << PK_B_ARP)) {
         /* HELP over any screen, at the part about it; ARP again: that screen, its cursor as it was */
         if (ui->screen == PK_PG_HELP) {
@@ -2579,7 +2530,7 @@ PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
     if (in->key_down >= 0) {
         const int note = ui_clamp(ui->octave * 12 + 5 + in->key_down, 0, PK_NOTES - 1);
         uint8_t inst = ui->screen == PK_SCR_INSTRUMENT || ui->screen == PK_PG_ENV || ui->screen == PK_PG_LFO ||
-                       ui->screen == PK_PG_SYNTH || ui->screen == PK_SCR_DETAIL || ui->screen == PK_PG_MATRIX
+                       ui->screen == PK_SCR_DETAIL || ui->screen == PK_PG_MATRIX
                            ? ui->instrument : ui->last_instrument;
         if (ui->screen == PK_SCR_PHRASE) {
             PkStep *st = &s->phrases[ui->phrase].steps[ui->phrase_row];

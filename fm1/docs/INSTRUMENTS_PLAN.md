@@ -17,11 +17,14 @@ Status: **agreed** (2026-12-03): see Decisions at the end. **Phase 0 is built** 
 
 | Screen | Reached by | Holds |
 |---|---|---|
-| **INS** | the tab bar | engine, volume, fine, crush, and the main sound control (one per engine) |
-| **ENV** / **LFO** | as now | ADSR 1 / LFO 1 |
-| **INS → EDIT** | EDIT on INS | what every engine shares: filter (mode, cutoff, reso, key), pitch envelope, glide, pan |
-| **DTL** | a new tab after INS; follows the cursor's instrument | top: this engine's own controls; bottom: **ENV 2** and **LFO 2** (both, no ENV/LFO switch) |
-| **DTL → EDIT: MATRIX** | EDIT on DTL | a 5 × 7 grid: sources across the top, destinations down the side, an amount in each cell |
+| **INS** | the tab bar | instrument and its name, engine, volume, wave, fine, crush, the filter, pitch / glide / pan |
+| **ENV** | ENV | ENV 1 (the volume's) and ENV 2, and what ENV 2 moves |
+| **LFO** | LFO | LFO 1 and LFO 2, and what each moves |
+| **DTL** | a tab after INS; follows the cursor's instrument | this engine's own controls, nothing else |
+| **MATRIX** | EDIT on INS or DTL | a 5 × 7 grid: sources across the top, destinations down the side, an amount in each cell |
+
+(Changed 2026-12-03: one home for each control. The ADSR left INS for ENV, ENV 2 and LFO 2 left DTL for ENV and LFO,
+and INS's EDIT page folded into INS.)
 
 ### The matrix
 
