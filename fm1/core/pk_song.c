@@ -58,6 +58,12 @@ PkInstrument pk_instrument(uint8_t type, const char *name)
     in.type = type;
     in.volume = 0xC0;
     in.shape = type == PK_PULSE ? 0x80 : 0;
+    if (type == PK_SHARK) {                      /* the desktop's defaults */
+        in.engine[PK_SH_SAWS] = 7;
+        in.engine[PK_SH_DETUNE] = 0x70;
+        in.engine[PK_SH_MIX] = 0xB0;
+        in.engine[PK_SH_SPREAD] = 0xC0;
+    }
     in.sustain = 0xFF;
     /* the filter open, a pluck for ENV 2, LFO 2 at 1.2 Hz; the matrix empty */
     in.flt_cutoff = 0xFF;

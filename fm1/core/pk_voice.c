@@ -213,6 +213,42 @@ static void step_lfsr(PkVoice *v)
 
 static float clamp_inc(float inc) { return inc < 1.0e-6f ? 1.0e-6f : inc > 0.49f ? 0.49f : inc; }
 
+uint8_t pk_shark_saws(const PkInstrument *in)
+{
+    const uint8_t n = in->engine[PK_SH_SAWS];
+    return n <= PK_SH_MAX && (n & 1u) ? n : 7;
+}
+
+static float unit(float x) { return x < 0.0f ? 0.0f : x > 1.0f ? 1.0f : x; }
+
+/* SHARK's steps: the middle saw on the note, the others evenly spaced up to DETUNE each way (a ratio apart) */
+static void shark_tune(PkVoice *v)
+{
+    const int mid = v->saws / 2;
+    const float d = unit(v->sh_detune + v->mod_eng1);
+    const float q = mid ? pk_exp2f(d * d / (12.0f * (float)mid)) : 1.0f, iq = 1.0f / q;
+    float up = v->inc, down = v->inc;
+    v->sh_dph[mid] = v->dph;
+    for (int k = 1; k <= mid; k++) {
+        up *= q;
+        down *= iq;
+        v->sh_dph[mid + k] = (uint32_t)(int32_t)((up < 0.48f ? up : 0.48f) * 4294967296.0f);
+        v->sh_dph[mid - k] = (uint32_t)(int32_t)(down * 4294967296.0f);
+    }
+}
+
+/* their levels in each channel: the side ones at MIX's, panned out by SPREAD */
+static void shark_levels(PkVoice *v)
+{
+    const int mid = v->saws / 2;
+    const float norm = 1.4f / (1.0f + (float)mid * v->sh_mix), width = unit(v->sh_spread + v->mod_eng2);
+    for (int k = 0; k < v->saws; k++) {
+        const float at = mid ? (float)(k - mid) / (float)mid : 0.0f, g = norm * (k == mid ? 1.0f : v->sh_mix);
+        v->sh_l[k] = g * (0.5f - 0.5f * at * width);
+        v->sh_r[k] = g * (0.5f + 0.5f * at * width);
+    }
+}
+
 static void update_increment(PkVoice *v)
 {
     const float semis = v->note + v->pitch + v->sweep + v->lfo_pitch;
@@ -220,6 +256,10 @@ static void update_increment(PkVoice *v)
     inc = clamp_inc(inc);
     v->inc = inc;
     v->dph = (uint32_t)(int32_t)(inc * 4294967296.0f);   /* < 2^31: inc < 0.5 */
+    if (v->type == PK_SHARK) {
+        shark_tune(v);
+        return;
+    }
     float top = inc;
     if (v->detune != 0.0f) {
         v->inc2 = clamp_inc(inc * pk_exp2f(v->detune / 12.0f));
@@ -284,10 +324,20 @@ static uint32_t next_rng(uint32_t x)
     return x;
 }
 
-const char *pk_engine_name(uint8_t engine) { return engine == PK_ENG_WAVES ? "WAVES" : "NONE"; }
+const char *pk_engine_name(uint8_t engine)
+{
+    return engine == PK_ENG_WAVES ? "WAVES" : engine == PK_ENG_SHARK ? "SHARK" : "NONE";
+}
+
+uint8_t pk_engine_type(uint8_t engine)
+{
+    return engine == PK_ENG_WAVES ? PK_PULSE : engine == PK_ENG_SHARK ? PK_SHARK : PK_NONE;
+}
 
 const char *pk_engine_dest_name(uint8_t type, int which)
 {
+    if (type == PK_SHARK)
+        return which ? "SPREAD" : "DETUNE";
     if (pk_engine_of(type) != PK_ENG_WAVES)
         return 0;
     if (which == 0)
@@ -304,7 +354,6 @@ static void shaper_start(PkVoice *v, const PkInstrument *in, uint8_t note, float
     v->flt_oct = (float)in->flt_cutoff / 255.0f * LOG2_1000 + (float)in->flt_key / 255.0f * ((float)note - 60.0f) / 12.0f;
     v->flt_reso = (float)in->flt_reso / 255.0f;
     v->flt_k = 2.0f - 1.9f * v->flt_reso;
-    v->flt_ic1 = v->flt_ic2 = 0.0f;
     const int pa = in->pitch_amt < -48 ? -48 : in->pitch_amt > 48 ? 48 : in->pitch_amt;
     v->penv = (float)pa;
     const float x = (float)in->pitch_time / 255.0f, tau = 0.005f + x * x * 2.0f;   /* 5 ms .. 2 s */
@@ -342,13 +391,31 @@ static void shaper_start(PkVoice *v, const PkInstrument *in, uint8_t note, float
 
 static void start_dc(PkVoice *v);
 
+/* Fixed, uneven starting phases (the desktop's), so the saws never start in step and a note sounds the same each time */
+static const float SHARK_PHASE[PK_SH_MAX] = {0.0f, 0.19f, 0.43f, 0.67f, 0.83f, 0.11f, 0.31f, 0.55f, 0.93f};
+
+static void shark_start(PkVoice *v, const PkInstrument *in)
+{
+    v->saws = pk_shark_saws(in);
+    v->sh_detune = (float)in->engine[PK_SH_DETUNE] / 255.0f;
+    v->sh_mix = (float)in->engine[PK_SH_MIX] / 255.0f;
+    v->sh_spread = (float)in->engine[PK_SH_SPREAD] / 255.0f;
+    v->stereo = in->engine[PK_SH_SPREAD] != 0;
+    for (int k = 0; k < PK_MX_SOURCES; k++)
+        v->stereo |= (uint8_t)(in->matrix[k][PK_DST_ENG2] != 0);
+    v->stereo = v->stereo && v->saws > 1;
+    for (int k = 0; k < v->saws; k++)
+        v->sh_ph[k] = (uint32_t)(SHARK_PHASE[k] * 16777216.0f) << 8;
+    shark_levels(v);
+}
+
 void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain, uint32_t rate,
                     const int16_t *tables, float beat_frames)
 {
     const uint32_t rand_state = v->rand_state;            /* RAND: a new value each note, the same each play */
     pk_zero(v, sizeof *v);
     v->rand_state = rand_state;
-    if (!in || in->type == PK_NONE || in->type > PK_NOISE)
+    if (!in || in->type == PK_NONE || in->type >= PK_TYPES)
         return;
     v->type = in->type;
     v->rate = rate ? rate : 44100u;
@@ -356,14 +423,18 @@ void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain
     v->fine = (float)in->fine / 128.0f;
     v->note = (float)note + v->fine;
     v->sweep_per_frame = (float)in->sweep / 4.0f / (float)v->rate;   /* every kind of WAVES */
-    v->sub = (float)in->engine[PK_WV_SUB] / 255.0f;
-    const float det = (float)in->engine[PK_WV_DETUNE] / 255.0f;
-    v->detune = in->type == PK_NOISE ? 0.0f : det * det;              /* up to a semitone, fine at the bottom */
-    v->fold = (float)in->engine[PK_WV_FOLD] / 255.0f;
-    v->folds = in->engine[PK_WV_FOLD] != 0;
-    for (int k = 0; k < PK_MX_SOURCES; k++)
-        v->folds |= (uint8_t)(in->matrix[k][PK_DST_ENG2] != 0);
-    v->wv_on = (uint8_t)(v->detune != 0.0f || in->engine[PK_WV_SUB] || v->folds);
+    if (in->type == PK_SHARK) {
+        shark_start(v, in);
+    } else {
+        v->sub = (float)in->engine[PK_WV_SUB] / 255.0f;
+        const float det = (float)in->engine[PK_WV_DETUNE] / 255.0f;
+        v->detune = in->type == PK_NOISE ? 0.0f : det * det;          /* up to a semitone, fine at the bottom */
+        v->fold = (float)in->engine[PK_WV_FOLD] / 255.0f;
+        v->folds = in->engine[PK_WV_FOLD] != 0;
+        for (int k = 0; k < PK_MX_SOURCES; k++)
+            v->folds |= (uint8_t)(in->matrix[k][PK_DST_ENG2] != 0);
+        v->wv_on = (uint8_t)(v->detune != 0.0f || in->engine[PK_WV_SUB] || v->folds);
+    }
     v->duty = (float)(in->shape < 1 ? 1 : in->shape) / 256.0f;
     v->shape = in->type == PK_WAVE ? (uint8_t)(in->shape < PK_WAVE_SHAPES ? in->shape : PK_WAVE_SHAPES - 1)
                : in->type == PK_NOISE ? (uint8_t)(in->shape < PK_NOISE_MODES ? in->shape : PK_NOISE_MODES - 1)
@@ -512,6 +583,75 @@ static void start_dc(PkVoice *v)
     v->dc = sum * (1.0f / 64.0f);
 }
 
+/* SHARK's next 16 frames. Between its jumps a saw is a straight line, and so is a sum of them: one ramp for them all,
+ * with each saw's jumps (down by 2) and their polyBLEP, a frame either side, put in where they fall. So a frame costs
+ * the same for nine saws as for one, and a jump comes once a cycle. */
+static void shark_block(PkVoice *v)
+{
+    float l0 = 0.0f, r0 = 0.0f, dl = 0.0f, dr = 0.0f;       /* the ramps: where they start, their step */
+    float drop[2][16], *const l = v->sh_out[0], *const r = v->sh_out[1];
+    for (int i = 0; i < 16; i++)
+        drop[0][i] = drop[1][i] = l[i] = r[i] = 0.0f;
+    for (int k = 0; k < v->saws; k++) {
+        const uint32_t d = v->sh_dph[k];
+        const float gl = v->sh_l[k], gr = v->sh_r[k], inv = 1.0f / (float)d;
+        uint32_t ph = v->sh_ph[k];
+        v->sh_ph[k] = ph + (d << 4);
+        const float y = (float)(int32_t)(ph ^ 0x80000000u) * (1.0f / 2147483648.0f);   /* 2t - 1 */
+        const float step = (float)d * (1.0f / 2147483648.0f);
+        l0 += y * gl;
+        r0 += y * gr;
+        dl += step * gl;
+        dr += step * gr;
+        uint32_t at = 0;
+        if (ph < d) {                                        /* the frame after a jump */
+            const float x = (float)ph * inv, b = 1.0f - x - x + x * x;
+            l[0] += b * gl;
+            r[0] += b * gr;
+        }
+        for (;;) {
+            const uint32_t left = ph ? 0u - ph : 0xFFFFFFFFu;
+            if ((left >> 4) > d)
+                break;                                       /* no jump within 16 frames */
+            const uint32_t n = (left - 1u) / d;              /* frames from `at` to the one before the jump */
+            if (at + n > 15u)
+                break;
+            at += n;
+            ph += n * d;
+            const float x = (float)(0u - ph) * inv, b = x + x - x * x - 1.0f;
+            l[at] += b * gl;
+            r[at] += b * gr;
+            if (++at > 15u)
+                break;
+            ph += d;
+            const float z = (float)ph * inv, c = 1.0f - z - z + z * z;
+            l[at] += c * gl;
+            r[at] += c * gr;
+            drop[0][at] += 2.0f * gl;
+            drop[1][at] += 2.0f * gr;
+        }
+    }
+    for (int i = 0; i < 16; i++) {
+        l0 -= drop[0][i];
+        r0 -= drop[1][i];
+        l[i] += l0;
+        r[i] += r0;
+        l0 += dl;
+        r0 += dr;
+    }
+}
+
+/* CRUSH: fewer levels; F, two (the sign) */
+static float crushed(const PkVoice *v, float y)
+{
+    if (v->crush_levels == 15)
+        return y >= 0.0f ? 0.5f : -0.5f;
+    if (!v->crush_levels)
+        return y;
+    const float half = (float)(1u << (16 - v->crush_levels)) * 0.5f;
+    return pk_roundf(y * half) / half;
+}
+
 static float oscillator(PkVoice *v)
 {
     float y = 0.0f;
@@ -578,7 +718,7 @@ static float oscillator(PkVoice *v)
 }
 
 /* The desktop's voice filter: its coefficients when asked (every 16 frames), then one sample. */
-static float voice_filter(PkVoice *v, float x, int coefs)
+static float voice_filter(PkVoice *v, float x, int coefs, int channel)
 {
     if (coefs) {
         const float oct = v->flt_oct + v->mod_oct;
@@ -595,12 +735,13 @@ static float voice_filter(PkVoice *v, float x, int coefs)
         v->flt_a2 = g * v->flt_a1;
         v->flt_a3 = g * v->flt_a2;
     }
-    const float s1 = v->flt_ic1, s2 = v->flt_ic2;
+    float *ic = v->flt_ic[channel];
+    const float s1 = ic[0], s2 = ic[1];
     const float v3 = x - s2;
     const float v1 = v->flt_a1 * s1 + v->flt_a2 * v3;
     const float v2 = s2 + v->flt_a2 * s1 + v->flt_a3 * v3;
-    v->flt_ic1 = 2.0f * v1 - s1;
-    v->flt_ic2 = 2.0f * v2 - s2;
+    ic[0] = 2.0f * v1 - s1;
+    ic[1] = 2.0f * v2 - s2;
     return v->flt_mode == PK_FILTER_HIGH ? x - v->flt_k * v1 - v2 : v->flt_mode == PK_FILTER_BAND ? v1 : v2;
 }
 
@@ -650,6 +791,12 @@ static void voice_modulate(PkVoice *v)
         v->mod_reso = reso;
         v->mod_duty = 0.5f * eng1;                             /* WAVES' ENG 1: half a pulse's duty at full */
         v->mod_fold = eng2;                                    /* ENG 2: all of FOLD */
+        if (v->type == PK_SHARK) {                             /* SHARK's: all of DETUNE, all of SPREAD */
+            v->mod_eng1 = eng1;
+            v->mod_eng2 = eng2;
+            shark_tune(v);
+            shark_levels(v);
+        }
         v->mod_vol_to = vol;
         v->mod_vol_step = (vol - v->mod_vol) * (1.0f / 16.0f);
         v->mod_pan_to = pan;
@@ -702,13 +849,17 @@ void pk_voice_render(PkVoice *v, float *out, unsigned frames)
         }
         if (repitch)
             update_increment(v);
-        float y = oscillator(v);
-        if (v->crush_levels == 15) {
-            y = y >= 0.0f ? 0.5f : -0.5f;                   /* CRUSH F: two levels, the sign */
-        } else if (v->crush_levels) {
-            const float half = (float)(1u << (16 - v->crush_levels)) * 0.5f;
-            y = pk_roundf(y * half) / half;
+        float yr = 0.0f;
+        float y;
+        if (v->type == PK_SHARK) {
+            if (every16)
+                shark_block(v);
+            y = v->sh_out[0][(v->tick16 - 1u) & 15u];
+            yr = v->sh_out[1][(v->tick16 - 1u) & 15u];
+        } else {
+            y = oscillator(v);
         }
+        y = crushed(v, y);
         if (v->gain != v->gain_target) {
             if (v->gain < v->gain_target) {
                 v->gain += v->gain_step;
@@ -721,11 +872,18 @@ void pk_voice_render(PkVoice *v, float *out, unsigned frames)
             }
         }
         const float env = env_next(&v->env);
-        float s = y * v->gain * v->fade * env * LEVEL;
+        const float amp = v->gain * v->fade * env * LEVEL;
+        float l = y * amp;
         if (v->flt_mode)
-            s = voice_filter(v, s, every16);          /* (every16 is the note's first frame too) */
-        s *= v->mod_vol;
-        float l = s, r = s;
+            l = voice_filter(v, l, every16, 0);       /* (every16 is the note's first frame too) */
+        l *= v->mod_vol;
+        float r = l;
+        if (v->stereo) {
+            r = crushed(v, yr) * amp;
+            if (v->flt_mode)
+                r = voice_filter(v, r, 0, 1);
+            r *= v->mod_vol;
+        }
         float pan = v->pan_base + v->mod_pan;
         if (pan != 0.0f) {
             pan = pan > 1.0f ? 1.0f : pan < -1.0f ? -1.0f : pan;
@@ -770,6 +928,21 @@ void pk_voice_cycle(const PkInstrument *in, const int16_t *tables, float *out, i
             out[i] = 0.0f;
         return;
     }
+    if (v.type == PK_SHARK) {                              /* its saws, their detune four times over so it shows */
+        const int mid = v.saws / 2;
+        for (int i = 0; i < points; i++) {
+            float y = 0.0f;
+            for (int k = 0; k < v.saws; k++) {
+                const float at = mid ? (float)(k - mid) / (float)mid : 0.0f;
+                const float off = 4.0f / 12.0f * 0.693147f * at * v.sh_detune * v.sh_detune;   /* 2^x ~ 1 + x ln 2 */
+                float p = (float)i / (float)points * (1.0f + off) + SHARK_PHASE[k];
+                p -= pk_floorf(p);
+                y += (2.0f * p - 1.0f) * (v.sh_l[k] + v.sh_r[k]);
+            }
+            out[i] = crushed(&v, y);
+        }
+        return;
+    }
     const float cycles = v.sub > 0.0f ? 2.0f : 1.0f;       /* (SUB repeats every second one) */
     v.inc = cycles / (float)points;
     v.dph = (uint32_t)(int32_t)(v.inc * 4294967296.0f);
@@ -784,13 +957,6 @@ void pk_voice_cycle(const PkInstrument *in, const int16_t *tables, float *out, i
         v.lowpass_coef = 1.0f;
     }
     for (int i = 0; i < points; i++) {
-        float y = oscillator(&v);
-        if (v.crush_levels == 15) {
-            y = y >= 0.0f ? 0.5f : -0.5f;
-        } else if (v.crush_levels) {
-            const float half = (float)(1u << (16 - v.crush_levels)) * 0.5f;
-            y = pk_roundf(y * half) / half;
-        }
-        out[i] = y;
+        out[i] = crushed(&v, oscillator(&v));
     }
 }

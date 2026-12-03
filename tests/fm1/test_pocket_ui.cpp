@@ -795,6 +795,46 @@ TEST_CASE("pocket ui: DETAIL sets the engine's own (WAVES: OSC and SWEEP); EDIT 
     CHECK(std::string(in.name, 4) == "LEAD");
 }
 
+TEST_CASE("pocket ui: TYPE goes on to SHARK: its saws on INSTRUMENT, the rest on DETAIL, its rows in the MATRIX")
+{
+    Rig r;
+    r.turn(PK_E_TAB, 2);
+    PkInstrument& in = r.song->instruments[0];
+    in.matrix[PK_SRC_LFO1][PK_DST_PAN] = 0x20;
+    in.matrix[PK_SRC_LFO1][PK_DST_ENG2] = 0x20;
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, 1);
+    CHECK(in.type == PK_SHARK);
+    CHECK(pk_shark_saws(&in) == 7); // its defaults
+    CHECK(in.engine[PK_SH_DETUNE] == 0x70);
+    CHECK(in.matrix[PK_SRC_LFO1][PK_DST_PAN] == 0x20);
+    CHECK(in.matrix[PK_SRC_LFO1][PK_DST_ENG2] == 0);
+    r.turn(PK_E_K1, 1); // the last
+    CHECK(in.type == PK_SHARK);
+    r.turn(PK_E_ROW, 1); // SAWS: odd, 1 to 9
+    r.turn(PK_E_K1, 1);
+    CHECK(in.engine[PK_SH_SAWS] == 9);
+    r.turn(PK_E_K1, 1);
+    CHECK(in.engine[PK_SH_SAWS] == 9);
+    r.turn(PK_E_K1, -9);
+    CHECK(in.engine[PK_SH_SAWS] == 1);
+    r.turn(PK_E_K1, 3);
+    CHECK(in.engine[PK_SH_SAWS] == 7);
+    r.turn(PK_E_TAB, 1);
+    r.turn(PK_E_K1, 1);
+    r.turn(PK_E_K2, -1);
+    r.turn(PK_E_K3, 1);
+    r.turn(PK_E_K4, 1); // (nothing)
+    CHECK(in.engine[PK_SH_DETUNE] == 0x71);
+    CHECK(in.engine[PK_SH_MIX] == 0xAF);
+    CHECK(in.engine[PK_SH_SPREAD] == 0xC1);
+    r.press(PK_B_EDIT);
+    r.turn(PK_E_ROW, 10);
+    CHECK(r.ui.mx_row == PK_DST_ENG2); // SPREAD
+    r.turn(PK_E_K1, 1);
+    CHECK(in.matrix[PK_SRC_LFO1][PK_DST_ENG2] == 0x40);
+}
+
 TEST_CASE("pocket ui: PLAY plays the song row or the phrase on screen, or stops")
 {
     Rig r;
@@ -963,6 +1003,13 @@ TEST_CASE("pocket ui: every screen matches its golden image")
         r.turn(PK_E_K1, 3);
         r.turn(PK_E_TAB, 1);
         checkGolden("detail_wave", r.screen());
+        r.song->instruments[3] = pk_instrument(PK_SHARK, "SHARK");
+        checkGolden("detail_shark", r.screen());
+        r.turn(PK_E_TAB, -1);
+        r.turn(PK_E_ROW, 2);
+        checkGolden("instrument_shark", r.screen());
+        r.turn(PK_E_ROW, -2);
+        r.turn(PK_E_TAB, 1);
         r.turn(PK_E_TAB, -1);
         r.turn(PK_E_K1, -3);
         r.turn(PK_E_TAB, 1);

@@ -230,7 +230,7 @@ int pk_song_read(PkSong *s, const uint8_t *in, uint32_t n)
     const int v1 = in[4] == 1;
     for (int i = 0; i < PK_INSTRUMENTS; i++, p += il) {
         PkInstrument *in_ = &s->instruments[i];
-        const uint8_t type = pkf_below(p[0], PK_NOISE + 1, PK_NONE);
+        const uint8_t type = pkf_below(p[0], PK_TYPES, PK_NONE);
         *in_ = pk_instrument(type, 0);                    /* the defaults of what an older song has not */
         in_->type = type;                                 /* (an empty one's fields kept too, as they were) */
         in_->volume = p[1];
@@ -238,7 +238,7 @@ int pk_song_read(PkSong *s, const uint8_t *in, uint32_t n)
                    : type == PK_WAVE  ? pkf_below(p[2], PK_WAVE_SHAPES, 0)
                    : type == PK_NOISE ? pkf_below(p[2], PK_NOISE_MODES, 0)
                                       : p[2];
-        in_->sweep = type == PK_PULSE ? (int8_t)p[3] : 0;
+        in_->sweep = type == PK_PULSE || !v1 ? (int8_t)p[3] : 0;   /* (version 1: a pulse's only) */
         in_->fine = (int8_t)p[4];
         in_->crush = pkf_below(p[5], 16, 0);
         in_->attack = p[6];

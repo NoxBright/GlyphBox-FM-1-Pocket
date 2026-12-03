@@ -68,16 +68,24 @@ const char *pk_command_name(uint8_t cmd);   /* "ARPEGGIO" .. */
 
 /* Instrument types: the desktop's chip instruments. PULSE, WAVE and NOISE are the kinds of one engine, WAVES (its
  * WAVE control picks one): an instrument changes kind without changing engine. */
-enum { PK_NONE = 0, PK_PULSE, PK_WAVE, PK_NOISE };
+enum { PK_NONE = 0, PK_PULSE, PK_WAVE, PK_NOISE, PK_SHARK, PK_TYPES };
 /* The engines, and an instrument type's engine */
-enum { PK_ENG_NONE = 0, PK_ENG_WAVES, PK_ENGINES };
-static inline uint8_t pk_engine_of(uint8_t type) { return type >= PK_PULSE && type <= PK_NOISE ? PK_ENG_WAVES : PK_ENG_NONE; }
-const char *pk_engine_name(uint8_t engine);   /* "NONE", "WAVES" */
+enum { PK_ENG_NONE = 0, PK_ENG_WAVES, PK_ENG_SHARK, PK_ENGINES };
+static inline uint8_t pk_engine_of(uint8_t type)
+{
+    return type >= PK_PULSE && type <= PK_NOISE ? PK_ENG_WAVES : type == PK_SHARK ? PK_ENG_SHARK : PK_ENG_NONE;
+}
+uint8_t pk_engine_type(uint8_t engine);       /* the type an engine starts as (WAVES: a pulse) */
+const char *pk_engine_name(uint8_t engine);   /* "NONE", "WAVES", "SHARK" */
 /* An engine's own settings: a block of this many bytes in each instrument. WAVES': SUB (a square an octave down,
  * its level), DETUNE (a second oscillator, up to a semitone apart: PULSE and WAVE), FOLD (a sine wavefolder), and
  * the pulse's duty kept while another kind is chosen (00: never set). */
 enum { PK_ENGINE_BYTES = 12 };
 enum { PK_WV_SUB, PK_WV_DETUNE, PK_WV_FOLD, PK_WV_DUTY_KEPT };
+/* SHARK's, the desktop's supersaw (its decision 0073): how many saws (1, 3, 5, 7, 9), DETUNE (the outer ones' way off,
+ * (v/FF)^2 semitones; the rest evenly between), MIX (the side ones' level), SPREAD (how wide they stand) */
+enum { PK_SH_SAWS, PK_SH_DETUNE, PK_SH_MIX, PK_SH_SPREAD };
+enum { PK_SH_MAX = 9 };
 /* The modulation matrix: its sources (columns) and destinations (rows). At an amount of +7F a source at its top
  * moves PITCH 12 semitones (amount x |amount|: fine at small ones), CUTOFF 6 octaves, RESO all of it, VOLUME all of
  * it (full at the source's top; a negative amount: at its bottom), PAN all the way; ENG 1 and ENG 2 are the engine's
@@ -140,6 +148,7 @@ typedef struct {
     /* DTL's EDIT page, the matrix: how much each source moves each destination, -127..127 (0: not at all) */
     int8_t matrix[PK_MX_SOURCES][PK_MX_DESTS];
 } PkInstrument;
+uint8_t pk_shark_saws(const PkInstrument *in);   /* 1, 3, 5, 7 or 9 (a byte that is none of them: 7) */
 enum { PK_LFO_SHAPES = 5 };
 
 /* The mixer: each track's channel strip as the desktop's (volume (v/FF)^2, pan as a balance, 80 the centre), its
@@ -284,12 +293,17 @@ typedef struct {
     /* WAVES: the detuned second oscillator, the sub, the folder */
     uint32_t ph2, dph2, ph_sub;
     float inc2, detune, sub, fold, mod_fold;
+    /* SHARK: each saw's phase and step and its level in each channel; DETUNE, SPREAD and MIX as set (0..1) */
+    uint8_t saws, stereo;           /* stereo: the two channels differ, so the filter runs on each */
+    uint32_t sh_ph[PK_SH_MAX], sh_dph[PK_SH_MAX];
+    float sh_out[2][16];            /* its next 16 frames, left and right (right: only in stereo) */
+    float sh_l[PK_SH_MAX], sh_r[PK_SH_MAX], sh_detune, sh_spread, sh_mix, mod_eng1, mod_eng2;
     float dc;                       /* the folded wave's average, taken out of it */
     uint8_t folds;                  /* FOLD set, or moved by the matrix */
     uint8_t wv_on;                  /* any of them on (or FOLD in the matrix): else none of their work is done */
-    /* the filter (one channel: the voice is mono until its pan), the pitch envelope, the pan */
+    /* the filter (its state a channel: one unless `stereo`), the pitch envelope, the pan */
     uint8_t flt_mode;
-    float flt_oct, flt_k, flt_a1, flt_a2, flt_a3, flt_ic1, flt_ic2;
+    float flt_oct, flt_k, flt_a1, flt_a2, flt_a3, flt_ic[2][2];
     float penv, penv_mul, pan_base, flt_reso;
     /* the matrix: its sources, and its sums worked out every 16 frames (VOLUME and PAN ramp between them) */
     uint8_t mx_on, mx_used;         /* any amount; a bit per source with one */

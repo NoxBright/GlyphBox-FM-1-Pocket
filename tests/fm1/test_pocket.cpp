@@ -708,6 +708,65 @@ TEST_CASE("pocket: an overload cuts the notes fading out, and replaced ones for 
     }
 }
 
+TEST_CASE("pocket SHARK: 1 to 9 saws, DETUNE, MIX and SPREAD; its matrix rows; any block size")
+{
+    const PkInstrument shark = pk_instrument(PK_SHARK, "SHARK"); // seven saws, the desktop's defaults
+    CHECK(pk_engine_of(PK_SHARK) == PK_ENG_SHARK);
+    CHECK(std::string(pk_engine_name(PK_ENG_SHARK)) == "SHARK");
+    for (const int set : {0, 2, 7, 8, 9, 10, 255}) { // what is no odd number up to 9 is 7
+        PkInstrument in = shark;
+        in.engine[PK_SH_SAWS] = static_cast<std::uint8_t>(set);
+        CHECK(pk_shark_saws(&in) == (set == 9 ? 9 : 7));
+    }
+    const auto full = pocketNote(shark, 45, 22050);
+    auto sides = [&](const std::vector<float>& v) {
+        double d = 0.0, e = 0.0;
+        for (std::size_t i = 0; i < v.size(); i += 2) {
+            d += static_cast<double>(v[i] - v[i + 1]) * (v[i] - v[i + 1]);
+            e += static_cast<double>(v[i]) * v[i];
+        }
+        return d / e;
+    };
+    CHECK(sides(full) > 0.05); // SPREAD: the channels differ
+    PkInstrument mono = shark;
+    mono.engine[PK_SH_SPREAD] = 0;
+    CHECK(sides(pocketNote(mono, 45, 22050)) == 0.0);
+    // MIX 00 leaves the one saw on the note: the same as SAWS 1 (its start, and nothing else, differs)
+    PkInstrument lone = shark, alone = shark;
+    lone.engine[PK_SH_MIX] = 0;
+    alone.engine[PK_SH_SAWS] = 1;
+    const auto a = pocketNote(lone, 45, 22050), b = pocketNote(alone, 45, 22050);
+    CHECK(energy(a, 0, a.size()) == doctest::Approx(energy(b, 0, b.size())).epsilon(0.01));
+    // the filter runs on both channels: a low one takes the top off each
+    PkInstrument dark = shark;
+    dark.flt_mode = PK_FILTER_LOW;
+    dark.flt_cutoff = 0x40;
+    const auto low = pocketNote(dark, 45, 22050);
+    for (const int ch : {0, 1}) {
+        CHECK(energy(low, 4000, 44000, ch) < 0.8 * energy(full, 4000, 44000, ch));
+        CHECK(energy(low, 4000, 44000, ch) > 0.0);
+    }
+    // the matrix: DETUNE all the way (ENV 2 held) is DETUNE FF; SPREAD all the way opens a mono one
+    PkInstrument moved = shark, set = shark;
+    moved.env2_s = 0xFF;
+    moved.matrix[PK_SRC_ENV2][PK_DST_ENG1] = 127;
+    set.engine[PK_SH_DETUNE] = 0xFF;
+    double ref = 0.0;
+    CHECK(shareOff(pocketNote(moved, 45, 8000), pocketNote(set, 45, 8000), ref) < 1e-4);
+    mono.env2_s = 0xFF;
+    mono.matrix[PK_SRC_ENV2][PK_DST_ENG2] = 127;
+    CHECK(sides(pocketNote(mono, 45, 22050)) > 0.05);
+    // the same in any block size (pocketNote's are 97 frames), and silent after its release
+    PkVoice v{};
+    pk_voice_start(&v, &shark, 45, 0.7f, 44100, waves().data(), 22050.0f);
+    std::vector<float> whole(full.size(), 0.0f);
+    pk_voice_render(&v, whole.data(), 22050);
+    CHECK(whole == full);
+    pk_voice_release(&v);
+    pk_voice_render(&v, whole.data(), 1000);
+    CHECK(!pk_voice_active(&v));
+}
+
 TEST_CASE("pocket WAVES: a folded wave keeps no constant offset (a thump at the note's ends), from its start on")
 {
     for (const int duty : {0x20, 0x40, 0x80}) {

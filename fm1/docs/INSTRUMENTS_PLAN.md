@@ -145,6 +145,18 @@ Each engine is one step. It lands as a commit of its own, with its own decision 
 - **Open:** the audio code runs from flash: on a real FM-1 its cache misses cost more than the emulator counts by
   default (FM1_STRICT=1 shows them); PLAT_RAM_CODE for the hot path is the fix if the device measures worse.
 
+### SHARK as built (2026-12-03)
+
+- **The desktop's supersaw** (its decision 0073): SAWS (1-9, odd) on INS where WAVES has WAVE; DETUNE, MIX and SPREAD on
+  DTL; its matrix rows DETUNE and SPREAD. Compared with the desktop's own code note by note: 60-80 dB down in the
+  middle of the keyboard, 40 dB or better at its very top (float against double pitch, drifting over a second).
+- **Stereo:** with SPREAD the voice has two channels through its filter; otherwise one, as before.
+- **Cost:** between its jumps a sum of saws is a straight line, so the whole stack is one ramp with each saw's jumps put
+  in (`shark_block`): nine saws cost hardly more than seven. The stress song (8 tracks a note every step at 240 BPM,
+  filters, drive, full sends) with 9 saws on every track: 166.7 M instructions a second, no audio block missed. The
+  plain loop missed one a step.
+- **Memory:** RAM .data+.bss 80,168 B (+5,168: the 17 voices' saws), 18,136 free; image 134,044 B.
+
 ## Each engine's step
 
 1. A decision record: controls, ranges, defaults, its two matrix rows.

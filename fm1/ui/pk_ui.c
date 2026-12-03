@@ -437,9 +437,7 @@ enum { IR_INS, IR_TYPE, IR_SHAPE, IR_FINE, IR_FLT, IR_PITCH, IR_ROWS };
 
 static int inst_row_valid(const PkInstrument *in, int row)
 {
-    if (in->type == PK_NONE)
-        return row == IR_INS || row == IR_TYPE;
-    return 1;
+    return in->type != PK_NONE || row == IR_INS || row == IR_TYPE;
 }
 
 static int inst_cols(int row) { return row == IR_INS ? 1 + PK_NAME : row == IR_TYPE || row == IR_FINE ? 2 : 1; }
@@ -602,9 +600,10 @@ static const char *const HELP[] = {
     "K1 CHANGES THE FIELD UNDER THE CURSOR.",
     "INS: THE INSTRUMENT; ALGO RIGHT: ITS",
     "NAME, A LETTER AT A TIME. TYPE: THE",
-    "ENGINE, WAVES (OR NONE). WAVE: A PULSE,",
-    "8 SHAPES OR 7 NOISES. THE LAST TWO ROWS",
-    "HAVE FOUR VALUES EACH, ON K1-K4:",
+    "ENGINE. WAVES: A PULSE, 8 SHAPES OR 7",
+    "NOISES (WAVE). SHARK: A SUPERSAW, 1 TO",
+    "9 SAWS (SAWS). THE LAST TWO ROWS HAVE",
+    "FOUR VALUES EACH, ON K1-K4:",
     "FLT    THE FILTER: MODE, CUTOFF, RESO,",
     "       KEY (HIGHER NOTES BRIGHTER).",
     "PITCH  A DROP OR RISE AT THE START",
@@ -620,8 +619,11 @@ static const char *const HELP[] = {
     "WAVES: OSC, K1-K4 DUTY (A PULSE'S),",
     "SUB (A SQUARE AN OCTAVE DOWN), DETUNE",
     "(A SECOND OSCILLATOR, UP TO A SEMITONE",
-    "OFF), FOLD (A WAVEFOLDER); SWEEP (THE",
-    "PITCH SLIDES, ANY WAVE). EDIT: THE",
+    "OFF), FOLD (A WAVEFOLDER).",
+    "SHARK: SAWS, K1-K3 DETUNE (THE OUTER",
+    "ONES, UP TO A SEMITONE OFF), MIX (THE",
+    "SIDE ONES' LEVEL), SPREAD (HOW WIDE).",
+    "SWEEP: THE PITCH SLIDES. EDIT: THE",
     "MATRIX.",
     "",
     "# MATRIX",
@@ -630,7 +632,8 @@ static const char *const HELP[] = {
     "LFO 2, ENV 2, KEY: THE NOTE, RAND: NEW",
     "EACH NOTE), DESTINATIONS DOWN (PITCH,",
     "CUTOFF, RESO, VOLUME, PAN, THEN THE",
-    "ENGINE'S OWN: WAVES' DUTY AND FOLD).",
+    "ENGINE'S OWN: WAVES' DUTY AND FOLD,",
+    "SHARK'S DETUNE AND SPREAD).",
     "ALGO AND PRESET MOVE; K1 THE AMOUNT,",
     "+/- (THE FIRST CLICK: 40); REC CLEARS",
     "IT. AT +7F: PITCH 12 SEMITONES, CUTOFF",
@@ -1432,8 +1435,14 @@ static void draw_instrument_line(const Canvas *c, const PkUi *ui, const PkSong *
         }
         break;
     case 2:
-        wave_name(t, in);
-        field(c, 0, y, "WAVE", t, PK_C_NAME, row == IR_SHAPE);
+        /* the engine's first choice: WAVES' wave, SHARK's saws */
+        if (in->type == PK_SHARK) {
+            decn(t, pk_shark_saws(in));
+            field(c, 0, y, "SAWS", t, PK_C_VALUE, row == IR_SHAPE);
+        } else {
+            wave_name(t, in);
+            field(c, 0, y, "WAVE", t, PK_C_NAME, row == IR_SHAPE);
+        }
         break;
     case 3:
         hex2(t, (uint8_t)in->fine);
@@ -1469,7 +1478,9 @@ static void draw_instrument_line(const Canvas *c, const PkUi *ui, const PkSong *
         static const char *const hints[IR_ROWS] = {
             "K1 INSTRUMENT  ALGO > ITS NAME", "K1 ENGINE  ALGO > VOLUME", "K1 WAVE", "K1 FINE TUNE  ALGO > CRUSH",
             "K1 MODE  K2 CUTOFF  K3 RESO  K4 KEY", "K1 DROP  K2 TIME  K3 GLIDE  K4 PAN"};
-        hint_line(c, row == IR_INS && col ? "K1 THE LETTER  ALGO THE NEXT" : hints[row % IR_ROWS]);
+        hint_line(c, row == IR_INS && col                          ? "K1 THE LETTER  ALGO THE NEXT"
+                     : row == IR_SHAPE && in->type == PK_SHARK ? "K1 HOW MANY SAWS"
+                                                               : hints[row % IR_ROWS]);
         break;
     }
     default: break;
@@ -1624,6 +1635,14 @@ static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, i
     }
     switch (i) {
     case 0: {
+        if (in->type == PK_SHARK) {
+            synth_label(c, "SAWS", row == DT_OSC);
+            for (int k = 0; k < 3; k++) {
+                hex2(t, in->engine[PK_SH_DETUNE + k]);
+                text(c, 72 + 42 * k, y, t, 2, in->engine[PK_SH_DETUNE + k] ? PK_C_VALUE : PK_C_EMPTY);
+            }
+            break;
+        }
         /* OSC: DUTY (a pulse's), SUB, DETUNE (not a noise's), FOLD */
         synth_label(c, "OSC", row == DT_OSC);
         const uint8_t v[4] = {in->shape, in->engine[PK_WV_SUB], in->engine[PK_WV_DETUNE], in->engine[PK_WV_FOLD]};
@@ -1643,7 +1662,9 @@ static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, i
         text(c, 72, y, t, 2, in->sweep ? PK_C_VALUE : PK_C_EMPTY);
         break;
     case 2:
-        hint_line(c, row == DT_OSC ? "K1 DUTY  K2 SUB  K3 DETUNE  K4 FOLD" : "K1 SWEEP: THE PITCH SLIDES, +/-");
+        hint_line(c, row != DT_OSC              ? "K1 SWEEP: THE PITCH SLIDES, +/-"
+                     : in->type == PK_SHARK ? "K1 DETUNE  K2 MIX  K3 SPREAD"
+                                            : "K1 DUTY  K2 SUB  K3 DETUNE  K4 FOLD");
         break;
     case 15: hint_line(c, "EDIT: THE MATRIX, WHAT MOVES WHAT."); break;
     default: break;
@@ -1980,6 +2001,12 @@ static int turn_detail(PkUi *ui, PkSong *s, const int8_t *enc)
         return 0;
     switch (ui->dtl_row) {
     case DT_OSC:
+        if (in->type == PK_SHARK) {
+            if (k1) in->engine[PK_SH_DETUNE] = clamp_byte(in->engine[PK_SH_DETUNE] + accel(k1));
+            if (k2) in->engine[PK_SH_MIX] = clamp_byte(in->engine[PK_SH_MIX] + accel(k2));
+            if (k3) in->engine[PK_SH_SPREAD] = clamp_byte(in->engine[PK_SH_SPREAD] + accel(k3));
+            return k1 || k2 || k3;
+        }
         if (k1 && in->type == PK_PULSE)
             in->shape = (uint8_t)ui_clamp(in->shape + accel(k1), 1, 255);
         if (k2) in->engine[PK_WV_SUB] = clamp_byte(in->engine[PK_WV_SUB] + accel(k2));
@@ -2171,7 +2198,7 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
             } else {
                 const int eng = ui_clamp(pk_engine_of(in->type) + k1, PK_ENG_NONE, PK_ENGINES - 1);
                 if (eng != pk_engine_of(in->type)) {
-                    const uint8_t type = eng == PK_ENG_WAVES ? PK_PULSE : PK_NONE;   /* (WAVES: a pulse first) */
+                    const uint8_t type = pk_engine_type((uint8_t)eng);
                     /* a new engine starts from its defaults: its own settings and the matrix's engine rows; what
                      * every engine shares (envelope, filter, LFOs, the matrix's other rows) and the name stay */
                     const PkInstrument fresh = pk_instrument(type, 0);
@@ -2185,7 +2212,13 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
                 }
             }
             return 1;
-        case IR_SHAPE: set_wave(in, ui_clamp(wave_index(in) + k1, 0, WAVES_WAVES - 1)); return 1;
+        case IR_SHAPE:
+            if (in->type == PK_SHARK) {
+                in->engine[PK_SH_SAWS] = (uint8_t)ui_clamp(pk_shark_saws(in) + 2 * k1, 1, PK_SH_MAX);
+                return 1;
+            }
+            set_wave(in, ui_clamp(wave_index(in) + k1, 0, WAVES_WAVES - 1));
+            return 1;
         case IR_FINE:
             if (ui->inst_col == 0)
                 in->fine = (int8_t)ui_clamp(in->fine + accel(k1), -128, 127);
