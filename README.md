@@ -35,7 +35,7 @@ use M-VAVE’s own FM-1 package. If you build from source, you can also run the
 fm1-base installer with your package path.
 
 ```sh
-python3 fm1/base/tools/fm1_install.py fm1/app/build/glyphbox-0.2.1.fwsc
+python3 fm1/base/tools/fm1_install.py fm1/app/build/glyphbox-0.2.2.fwsc
 ```
 
 ## Build from source
@@ -47,10 +47,10 @@ use an existing JieLi toolchain.
 ```sh
 sh fm1/setup.sh
 sh fm1/base/tools/setup_toolchain.sh --only jieli,ac79-sdk,uv,python
-sh fm1/build.sh --release 0.2.1
+sh fm1/build.sh --release 0.2.2
 ```
 
-The release package is `fm1/app/build/glyphbox-0.2.1.fwsc`. Run
+The release package is `fm1/app/build/glyphbox-0.2.2.fwsc`. Run
 `sh fm1/build.sh` for a development package with the demo, then open it in
 [fm1-emu](https://github.com/joakimeriksson/fm1-emu) or run:
 
