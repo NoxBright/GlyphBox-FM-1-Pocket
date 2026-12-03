@@ -1160,6 +1160,73 @@ TEST_CASE("pocket DRUMS: a hit rings on under the next; a hat cuts the open hat;
     CHECK(late(play({{0, 48}, {3, 48}}, [](PkInstrument& in) { in.glide = 0x10; })) > 2.0 * kick); // struck again, not slid
 }
 
+namespace {
+std::vector<std::uint32_t> midiSent;
+} // namespace
+
+TEST_CASE("pocket MIDI OUT: each note and its end, on its channel; none left hanging; a muted track's are not sent")
+{
+    auto s = std::make_unique<PkSong>();
+    auto e = std::make_unique<PkEngine>();
+    std::vector<float> out(2 * 4410 * 8);
+    auto play = [&](auto&& set) {
+        pk_song_clear(s.get());
+        s->tempo = 150; // a step: 4410 frames
+        s->instruments[0] = pk_instrument(PK_MIDI, "M");
+        s->instruments[0].engine[PK_MO_CHANNEL] = 2;
+        s->instruments[0].volume = 0xFF;
+        s->instruments[1] = pk_instrument(PK_PULSE, "P");
+        PkStep* st = s->phrases[0].steps;
+        st[0].note = 57;
+        st[0].instrument = 0;
+        st[1].note = 60;
+        st[1].volume = 0x80;
+        st[1].flags = PK_HAS_VOLUME;
+        st[2].note = PK_NOTE_OFF;
+        st[3].note = 45;
+        st[4].note = 50;
+        st[4].instrument = 1; // the next one a pulse's
+        set();
+        midiSent.clear();
+        pk_engine_init(e.get(), 44100, waves().data());
+        e->midi = [](std::uint32_t p) { midiSent.push_back(p); };
+        pk_seq_play_phrase(&e->seq, s.get(), 0, 0);
+        pk_engine_render(e.get(), s.get(), out.data(), 4410 * 5);
+    };
+    play([] {});
+    // cable 0: a note on 9, off 8; then the status (channel 3), the number (A-4 is 69), how hard
+    const std::vector<std::uint32_t> want = {0x7F459209u, 0x00458208u, 0x40489209u, 0x00488208u, 0x7F399209u, 0x00398208u};
+    CHECK(midiSent == want);
+    CHECK(energy(out, 0, 2 * 4410 * 4) == 0.0); // silent itself
+    CHECK(energy(out, 2 * 4410 * 4, 2 * 4410 * 5) > 0.0);
+    play([&] { s->mix.mute = 1; });
+    CHECK(midiSent.empty());
+    // stopped in the middle of a note, and the song replaced: let go
+    play([&] { s->phrases[0].steps[1].note = s->phrases[0].steps[2].note = s->phrases[0].steps[3].note = s->phrases[0].steps[4].note = PK_NOTE_EMPTY; });
+    CHECK(midiSent.size() == 1);
+    pk_seq_stop(&e->seq);
+    pk_engine_render(e.get(), s.get(), out.data(), 64);
+    CHECK(midiSent.size() == 2);
+    CHECK(midiSent.back() == 0x00458208u);
+    pk_engine_key(e.get(), s.get(), 0, 0, 48); // a key, held
+    CHECK(midiSent.back() == 0x7F3C9209u);
+    pk_engine_key(e.get(), s.get(), 0, 0, 50);
+    CHECK(midiSent.size() == 5);
+    pk_engine_panic(e.get());
+    CHECK(midiSent.size() == 6);
+    pk_engine_key_release(e.get());
+    CHECK(midiSent.size() == 6); // (let go already)
+    // the channel changed while a note is held: it ends where it began
+    pk_engine_key(e.get(), s.get(), 0, 0, 48);
+    s->instruments[0].engine[PK_MO_CHANNEL] = 7;
+    pk_engine_key_release(e.get());
+    CHECK(midiSent.back() == 0x003C8208u);
+    // without a way out: silence, and no harm
+    e->midi = nullptr;
+    pk_engine_key(e.get(), s.get(), 0, 0, 48);
+    pk_engine_key_release(e.get());
+}
+
 TEST_CASE("pocket SHARK: 1 to 9 saws, DETUNE, MIX and SPREAD; its matrix rows; any block size")
 {
     const PkInstrument shark = pk_instrument(PK_SHARK, "SHARK"); // seven saws, the desktop's defaults

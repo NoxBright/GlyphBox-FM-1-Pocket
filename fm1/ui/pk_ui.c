@@ -442,7 +442,7 @@ enum { IR_INS, IR_TYPE, IR_SHAPE, IR_FINE, IR_FLT, IR_PITCH, IR_ROWS };
 
 static int inst_row_valid(const PkInstrument *in, int row)
 {
-    return in->type != PK_NONE || row == IR_INS || row == IR_TYPE;
+    return row == IR_INS || row == IR_TYPE || (in->type != PK_NONE && (in->type != PK_MIDI || row == IR_SHAPE));
 }
 
 /* (DRUMS' KIT has its DRUM beside it) */
@@ -681,6 +681,8 @@ static const char *const HELP[] = {
     "COWBELL, TOM, HAT, TOM, SHAKER, TOM,",
     "OPEN HAT, CYMBAL; ALGO RIGHT: ONE DRUM",
     "ON EVERY KEY, TUNED.",
+    "MIDI OUT (LEFT OF NONE): NO SOUND; ITS",
+    "NOTES GO OUT OVER USB, ON ITS CHANNEL.",
     "THE LAST TWO ROWS HAVE FOUR VALUES,",
     "ON K1-K4:",
     "FLT    THE FILTER: MODE, CUTOFF, RESO,",
@@ -1514,6 +1516,7 @@ static const EngineUi ENGINE_UI[PK_ENGINES] = {
     {"TABLE", "K1 THE WAVETABLE", "WT", "K1 POSITION  K2 WARP  K3 AMOUNT", PK_CP_TABLES, 3, 0, 2, PK_CW_WARPS},
     {"SOUND", "K1 THE INSTRUMENT (SETS IT ALL UP)", "WIND", "K1 TONE  K2 MUTE  K3 BODY  K4 PLACE", PK_WD_SOUNDS, 4, 0, 0, 0},
     {"KIT", "K1 THE DRUM MACHINE  ALGO > ONE DRUM", "DRUM", "K1 TUNE  K2 DECAY  K3 TONE  K4 SNAP", PK_DRUM_KITS, 4, 0, 0, 0},
+    {"CHANNEL", "K1 THE MIDI CHANNEL, OVER USB", "", "", PK_MIDI_CHANNELS, 0, 0, 0, 0},
 };
 
 /* the engine's first setting as text, and turned */
@@ -1546,6 +1549,8 @@ static void engine_first(char *out, const PkInstrument *in)
     } else if (in->type == PK_DRUMS) {
         out[0] = 0;
         cat(out, pk_drum_kit_name(in->engine[PK_DM_KIT]));
+    } else if (in->type == PK_MIDI) {
+        decn(out, 1u + (in->engine[PK_MO_CHANNEL] & 15u));
     } else {
         wave_name(out, in);
     }
@@ -1568,7 +1573,7 @@ static void draw_instrument_line(const Canvas *c, const PkUi *ui, const PkSong *
     const PkInstrument *in = &s->instruments[ui->instrument];
     const int y = c->y0, row = ui->inst_row, col = ui->inst_col;
     char t[16];
-    if (i >= 1 && in->type == PK_NONE && i != 1)
+    if ((i >= 1 && in->type == PK_NONE && i != 1) || (in->type == PK_MIDI && i > 2 && i != 6))
         return;
     switch (i) {
     case 0:
@@ -1592,7 +1597,7 @@ static void draw_instrument_line(const Canvas *c, const PkUi *ui, const PkSong *
         field(c, 0, y, "TYPE", pk_engine_name(pk_engine_of(in->type)), PK_C_NAME, row == IR_TYPE && col == 0);
         if (in->type != PK_NONE) {
             hex2(t, in->volume);
-            field(c, 144, y, "VOL", t, PK_C_VALUE, row == IR_TYPE && col == 1);
+            field(c, in->type == PK_MIDI ? 168 : 144, y, "VOL", t, PK_C_VALUE, row == IR_TYPE && col == 1);   /* (past MIDI OUT) */
         }
         break;
     case 2:
@@ -1793,9 +1798,9 @@ static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, i
     const PkInstrument *in = &s->instruments[ui->instrument];
     const int y = c->y0, row = ui->dtl_row;
     char t[16];
-    if (in->type == PK_NONE) {
+    if (in->type == PK_NONE || in->type == PK_MIDI) {
         if (i == 0)
-            hint_line(c, "NO ENGINE: CHOOSE ITS TYPE ON INS.");
+            hint_line(c, in->type == PK_MIDI ? "MIDI OUT: ITS CHANNEL IS ON INS." : "NO ENGINE: CHOOSE ITS TYPE ON INS.");
         return;
     }
     switch (i) {
@@ -2171,7 +2176,7 @@ static int turn_detail(PkUi *ui, PkSong *s, const int8_t *enc)
 {
     const int k1 = enc[PK_E_K1], k2 = enc[PK_E_K2], k3 = enc[PK_E_K3], k4 = enc[PK_E_K4];
     PkInstrument *in = &s->instruments[ui->instrument];
-    if (in->type == PK_NONE)
+    if (in->type == PK_NONE || in->type == PK_MIDI)
         return 0;
     switch (ui->dtl_row) {
     case DT_OSC:
@@ -2386,7 +2391,9 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
             if (ui->inst_col == 1) {
                 in->volume = clamp_byte(in->volume + accel(k1));
             } else {
-                const int eng = ui_clamp(pk_engine_of(in->type) + k1, PK_ENG_NONE, PK_ENGINES - 1);
+                /* MIDI OUT comes before NONE: the last of them, shown as if it were -1 */
+                const int at = pk_engine_of(in->type) == PK_ENG_MIDI ? -1 : pk_engine_of(in->type);
+                const int to = ui_clamp(at + k1, -1, PK_ENG_MIDI - 1), eng = to < 0 ? PK_ENG_MIDI : to;
                 if (eng != pk_engine_of(in->type)) {
                     const uint8_t type = pk_engine_type((uint8_t)eng);
                     /* a new engine starts from its defaults: its own settings and the matrix's engine rows; what

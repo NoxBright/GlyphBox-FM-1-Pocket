@@ -125,7 +125,7 @@ One instrument's sound, with a picture of its waveform and of its filter. Its en
 | Field | Range |
 |---|---|
 | INS | The instrument, `00`-`1F`, and its name |
-| TYPE | The engine: NONE, WAVES, SHARK, TIDAL, BREAK, GROVE, CEPH, WINDS or DRUMS (more to come). A new engine starts its own settings from their defaults (and the matrix's engine rows from nothing); the envelopes, filter, LFOs, the rest of the matrix and the name stay |
+| TYPE | The engine: NONE, WAVES, SHARK, TIDAL, BREAK, GROVE, CEPH, WINDS or DRUMS (more to come); or, left of NONE, MIDI OUT. A new engine starts its own settings from their defaults (and the matrix's engine rows from nothing); the envelopes, filter, LFOs, the rest of the matrix and the name stay |
 | VOL | `00`-`FF`, `(v/FF)²` |
 | WAVE (WAVES) | One list: PULSE (its width on DETAIL); SINE, TRIANGLE, SAW, SQUARE, PULSE25, PULSE12, ORGAN, HOLLOW (band-limited tables); NOISE LONG, SHORT (the chip noises), WHITE, PINK, BROWN, METAL, CRACKLE. Another wave keeps the engine's settings, and a pulse's width is kept for when you come back to it |
 | SAWS (SHARK) | 1, 3, 5, 7 or 9 saws, one of them on the note |
@@ -135,6 +135,7 @@ One instrument's sound, with a picture of its waveform and of its filter. Its en
 | TABLE (CEPH) | The wavetable, eight waves that run into each other: RISE (a sine to a saw), PULSE (a square to a sliver), VOWEL (a e i o u), ORGAN, GLASS, TEAR (a saw restarted), FOLD or COMB |
 | SOUND (WINDS) | FLUTE, SAX, VIOLIN, CELLO, GUITAR or PIANO. One sets the engine's settings, the envelope, LFO 1 (the vibrato) and the pitch's start, all yours to change after; the volume, the filter and the name stay |
 | KIT (DRUMS) | The drum machine its sounds are modelled on: 808, 909, 606, CR78 or SDS. **ALGO right**: the drum. BY KEY, each key of an octave is another: C kick, C# rim, D snare, D# clap, E cowbell, F low tom, F# hat, G middle tom, G# shaker, A high tom, A# open hat, B cymbal. Or one drum on every key, the key its pitch (C-5 as it was). PHRASE names the drum under the cursor |
+| CHANNEL (MIDI OUT) | It makes no sound: its notes are sent over USB, as MIDI, on this channel, 1-16 (the FM-1's MIDI jack is an input). VOL and the volume column are how hard; a muted track sends none. Slides, vibrato and the other commands that bend a note are not sent |
 | FINE | −128…127, 1/128 semitone |
 | CRU | `0` clean, `1`-`F` fewer levels (bit crush) |
 

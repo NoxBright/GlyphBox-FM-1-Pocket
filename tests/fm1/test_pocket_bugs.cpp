@@ -383,7 +383,7 @@ TEST_CASE("pocket bugs: an engine chosen for an empty instrument sounds, in ever
     PkSeq q;
     pk_seq_init(&q, kRate);
     for (int slot = 4; slot < PK_INSTRUMENTS; ++slot) {
-        for (int engine = PK_ENG_WAVES; engine < PK_ENGINES; ++engine) {
+        for (int engine = PK_ENG_WAVES; engine < PK_ENG_MIDI; ++engine) {
             pk_song_starter(s.get()); // as a new song has them: 04 on are empty
             pk_ui_init(&ui, nullptr, tables().data(), 0);
             ui.screen = ui.tab = PK_SCR_INSTRUMENT;

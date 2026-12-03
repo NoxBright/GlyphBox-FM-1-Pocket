@@ -152,6 +152,7 @@ void app_init(void)
     pk_ceph_tables(CEPH);
     pk_engine_init(&engine, 44100u, WAVES);
     pk_engine_set_delay(&engine, delay_line, PK_DELAY_FRAMES(44100));
+    engine.midi = plat_midi_out;                 /* MIDI OUT: over USB (the FM-1's jack is an input) */
     /* the saved song is read in app_boot, not here: app_init runs before fm1-base's power-on checks (REC held: the
      * update mode), so nothing that reads the flash's songs may stand between a player and that way out */
 }

@@ -868,7 +868,7 @@ TEST_CASE("pocket ui: TIDAL's ratio on INSTRUMENT, the rest on DETAIL, FINE sign
     r.turn(PK_E_ROW, 1);
     r.turn(PK_E_K1, 2);
     CHECK(in.type == PK_TIDAL);
-    r.turn(PK_E_K1, -5); // (all the way to NONE and back: an engine starts from its defaults)
+    r.turn(PK_E_K1, -3); // (all the way to NONE and back: an engine starts from its defaults)
     r.turn(PK_E_K1, 3);
     CHECK(in.type == PK_TIDAL);
     r.turn(PK_E_ROW, 1);
@@ -1010,6 +1010,36 @@ TEST_CASE("pocket ui: DRUMS' kit and its one drum on INSTRUMENT, the knobs on DE
     r.turn(PK_E_K4, -1);
     CHECK(in.engine[PK_DM_TUNE] == 0x81);
     CHECK(in.engine[PK_DM_SNAP] == 0x7F);
+}
+
+TEST_CASE("pocket ui: MIDI OUT is left of NONE; its channel, its volume, and nothing else")
+{
+    Rig r;
+    r.turn(PK_E_TAB, 2);
+    PkInstrument& in = r.song->instruments[0];
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, -1); // WAVES -> NONE
+    CHECK(in.type == PK_NONE);
+    r.turn(PK_E_K1, -1);
+    CHECK(in.type == PK_MIDI);
+    r.turn(PK_E_K1, -1); // (the end of the list)
+    CHECK(in.type == PK_MIDI);
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, 3);
+    CHECK(in.engine[PK_MO_CHANNEL] == 3);
+    r.turn(PK_E_K1, 30);
+    CHECK(in.engine[PK_MO_CHANNEL] == 15);
+    r.turn(PK_E_ROW, 5); // (no row after it)
+    CHECK(r.ui.inst_row == 2);
+    r.turn(PK_E_TAB, 1);
+    r.turn(PK_E_K1, 5); // DETAIL: nothing to turn
+    CHECK(in.engine[1] == 0);
+    r.turn(PK_E_TAB, -1);
+    r.turn(PK_E_ROW, -1);
+    r.turn(PK_E_K1, 1);
+    CHECK(in.type == PK_NONE);
+    r.turn(PK_E_K1, 1);
+    CHECK(in.type == PK_PULSE);
 }
 
 TEST_CASE("pocket ui: PLAY plays the song row or the phrase on screen, or stops")
@@ -1234,6 +1264,9 @@ TEST_CASE("pocket ui: every screen matches its golden image")
         checkGolden("detail_drums", r.screen());
         r.turn(PK_E_TAB, -1);
         checkGolden("instrument_drums", r.screen());
+        r.song->instruments[3] = pk_instrument(PK_MIDI, "SYNTH");
+        r.song->instruments[3].engine[PK_MO_CHANNEL] = 9;
+        checkGolden("instrument_midi", r.screen());
         r.turn(PK_E_ROW, -2);
         r.turn(PK_E_TAB, 1);
         r.turn(PK_E_TAB, -1);

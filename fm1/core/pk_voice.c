@@ -408,13 +408,13 @@ static uint32_t next_rng(uint32_t x)
 
 const char *pk_engine_name(uint8_t engine)
 {
-    static const char *const names[PK_ENGINES] = {"NONE", "WAVES", "SHARK", "TIDAL", "BREAK", "GROVE", "CEPH", "WINDS", "DRUMS"};
+    static const char *const names[PK_ENGINES] = {"NONE", "WAVES", "SHARK", "TIDAL", "BREAK", "GROVE", "CEPH", "WINDS", "DRUMS", "MIDI OUT"};
     return names[engine < PK_ENGINES ? engine : 0];
 }
 
 uint8_t pk_engine_type(uint8_t engine)
 {
-    static const uint8_t types[PK_ENGINES] = {PK_NONE, PK_PULSE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE, PK_CEPH, PK_WINDS, PK_DRUMS};
+    static const uint8_t types[PK_ENGINES] = {PK_NONE, PK_PULSE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE, PK_CEPH, PK_WINDS, PK_DRUMS, PK_MIDI};
     return types[engine < PK_ENGINES ? engine : 0];
 }
 
@@ -620,7 +620,7 @@ void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain
     const uint32_t rand_state = v->rand_state;            /* RAND: a new value each note, the same each play */
     pk_zero(v, sizeof *v);
     v->rand_state = rand_state;
-    if (!in || in->type == PK_NONE || in->type >= PK_TYPES)
+    if (!in || in->type == PK_NONE || in->type == PK_MIDI || in->type >= PK_TYPES)
         return;
     v->type = in->type == PK_WINDS ? PK_GROVE : in->type;   /* (WINDS is played as a GROVE: pk_winds_hit; its settings lie the same) */
     v->rate = rate ? rate : 44100u;

@@ -216,8 +216,30 @@ void pk_engine_init(PkEngine *e, uint32_t rate, const int16_t *tables)
     pk_seq_init(&e->seq, rate);
 }
 
+/* MIDI OUT: a note let go, and one sent (its number 12 above ours: A-4 is 57 here, 69 there). `level` 0..1 is its velocity */
+static void midi_off(const PkEngine *e, uint8_t *held, uint8_t channel)
+{
+    if (*held && e->midi)
+        e->midi(0x08u | (uint32_t)(0x80u | channel) << 8 | (uint32_t)(*held - 1u) << 16);
+    *held = 0;
+}
+
+static void midi_on(const PkEngine *e, const PkInstrument *in, uint8_t note, float level, uint8_t *held, uint8_t *channel)
+{
+    midi_off(e, held, *channel);
+    const uint32_t n = note + 12u, v = (uint32_t)(127.0f * level + 0.5f);
+    if (n > 127u || !v || !e->midi)
+        return;
+    *channel = in->engine[PK_MO_CHANNEL] & 15u;
+    *held = (uint8_t)(n + 1u);
+    e->midi(0x09u | (uint32_t)(0x90u | *channel) << 8 | n << 16 | (v < 127u ? v : 127u) << 24);
+}
+
 void pk_engine_panic(PkEngine *e)
 {
+    for (int t = 0; t < PK_TRACKS; t++)
+        midi_off(e, &e->tracks[t].midi, e->tracks[t].midi_channel);
+    midi_off(e, &e->keys_midi, e->keys_channel);
     for (int t = 0; t < PK_TRACKS; t++) {
         for (int k = 0; k < 2; k++) {
             PkVoice *const v = &e->tracks[t].voice[k];
@@ -254,11 +276,18 @@ void pk_engine_key(PkEngine *e, const PkSong *s, int track, uint8_t instrument, 
     const PkInstrument *const in = &s->instruments[instrument];
     e->keys_track = (uint8_t)track;
     e->keys_instrument = instrument;
+    midi_off(e, &e->keys_midi, e->keys_channel);
+    if (in->type == PK_MIDI)
+        midi_on(e, in, note, (float)in->volume / 255.0f, &e->keys_midi, &e->keys_channel);
     pk_voice_restart(&e->keys, in, note, pk_volume_gain(in->volume), e->rate, e->tables,
                      (float)e->rate * 60.0f / (float)(s->tempo ? s->tempo : 120));
 }
 
-void pk_engine_key_release(PkEngine *e) { pk_voice_let_go(&e->keys); }
+void pk_engine_key_release(PkEngine *e)
+{
+    midi_off(e, &e->keys_midi, e->keys_channel);
+    pk_voice_let_go(&e->keys);
+}
 
 int pk_engine_position(const PkEngine *e, uint8_t instrument)
 {
@@ -279,6 +308,11 @@ static void apply(PkEngine *e, const PkSong *s, const PkEvent *ev)
     PkVoice *main = &tv->voice[tv->main];
     switch (ev->action) {
     case PK_ACT_ON:
+        midi_off(e, &tv->midi, tv->midi_channel);
+        if (ev->instrument < PK_INSTRUMENTS && s->instruments[ev->instrument].type == PK_MIDI && !(s->mix.mute & (1u << ev->track)))
+            midi_on(e, &s->instruments[ev->instrument], ev->note,
+                    (float)s->instruments[ev->instrument].volume / 255.0f * (ev->has_volume ? (float)ev->volume / 255.0f : 1.0f) *
+                        (float)ev->level / 255.0f, &tv->midi, &tv->midi_channel);
         if (ev->legato && main->active && !pk_voice_releasing(main) && !pk_voice_silent(main) && main->type != PK_DRUMS) {
             pk_voice_set_note(main, ev->note);     /* 0G: the same voice, the new note */
             if (ev->has_volume)
@@ -315,6 +349,7 @@ static void apply(PkEngine *e, const PkSong *s, const PkEvent *ev)
         }
         break;
     case PK_ACT_OFF:
+        midi_off(e, &tv->midi, tv->midi_channel);
         pk_voice_release(main);
         return;
     default:

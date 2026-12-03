@@ -68,9 +68,9 @@ const char *pk_command_name(uint8_t cmd);   /* "ARPEGGIO" .. */
 
 /* Instrument types: the desktop's chip instruments. PULSE, WAVE and NOISE are the kinds of one engine, WAVES (its
  * WAVE control picks one): an instrument changes kind without changing engine. */
-enum { PK_NONE = 0, PK_PULSE, PK_WAVE, PK_NOISE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE, PK_CEPH, PK_WINDS, PK_DRUMS, PK_TYPES };
+enum { PK_NONE = 0, PK_PULSE, PK_WAVE, PK_NOISE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE, PK_CEPH, PK_WINDS, PK_DRUMS, PK_MIDI, PK_TYPES };
 /* The engines, and an instrument type's engine */
-enum { PK_ENG_NONE = 0, PK_ENG_WAVES, PK_ENG_SHARK, PK_ENG_TIDAL, PK_ENG_BREAK, PK_ENG_GROVE, PK_ENG_CEPH, PK_ENG_WINDS, PK_ENG_DRUMS, PK_ENGINES };
+enum { PK_ENG_NONE = 0, PK_ENG_WAVES, PK_ENG_SHARK, PK_ENG_TIDAL, PK_ENG_BREAK, PK_ENG_GROVE, PK_ENG_CEPH, PK_ENG_WINDS, PK_ENG_DRUMS, PK_ENG_MIDI, PK_ENGINES };
 static inline uint8_t pk_engine_of(uint8_t type)
 {
     /* (past WAVES' three kinds, an engine a type, in the same order) */
@@ -78,7 +78,7 @@ static inline uint8_t pk_engine_of(uint8_t type)
            : type >= PK_SHARK && type < PK_TYPES ? (uint8_t)(type - PK_SHARK + PK_ENG_SHARK) : PK_ENG_NONE;
 }
 uint8_t pk_engine_type(uint8_t engine);       /* the type an engine starts as (WAVES: a pulse) */
-const char *pk_engine_name(uint8_t engine);   /* "NONE", "WAVES", "SHARK", "TIDAL", "BREAK", "GROVE", "CEPH", "WINDS", "DRUMS" */
+const char *pk_engine_name(uint8_t engine);   /* "NONE", "WAVES", "SHARK", "TIDAL", "BREAK", "GROVE", "CEPH", "WINDS", "DRUMS", "MIDI OUT" */
 /* An engine's own settings: a block of this many bytes in each instrument. WAVES': SUB (a square an octave down,
  * its level), DETUNE (a second oscillator, up to a semitone apart: PULSE and WAVE), FOLD (a sine wavefolder), and
  * the pulse's duty kept while another kind is chosen (00: never set). */
@@ -123,6 +123,9 @@ enum { PK_DR_KICK, PK_DR_SNARE, PK_DR_CLAP, PK_DR_RIM, PK_DR_COWBELL, PK_DR_TOM,
        PK_DR_CYMBAL, PK_DRUM_SOUNDS };
 const char *pk_drum_kit_name(int kit);
 const char *pk_drum_name(int drum);
+/* MIDI OUT's: no sound of its own, its notes sent on CHANNEL (0-15) */
+enum { PK_MO_CHANNEL };
+enum { PK_MIDI_CHANNELS = 16 };
 /* BREAK's, phase distortion: one sine, read unevenly into a SHAPE (PK_BR_*), by AMOUNT (00 the sine; the RESOs, how many
  * cycles ring in each). DECAY (00 it stays) takes the amount down to FLOOR of itself. */
 enum { PK_BK_SHAPE, PK_BK_AMOUNT, PK_BK_DECAY, PK_BK_FLOOR };
@@ -449,6 +452,7 @@ typedef struct {
     PkVoice voice[2];
     uint8_t main;           /* which of voice[] is the sounding note */
     uint8_t instrument;     /* ... and its instrument */
+    uint8_t midi, midi_channel;   /* a MIDI OUT note held: 1 + its number (0: none), and where it was sent */
     float instrument_gain, column_gain;
     uint8_t level;
     float gain_l, gain_r;   /* the strip's gains reached, gliding to the mixer's */
@@ -486,7 +490,8 @@ typedef struct {
     PkEvent events[PK_ENGINE_EVENTS];
     uint8_t peak[PK_TRACKS];  /* each track's peak since the mixer last looked, 0-255 */
     PkVoice keys;             /* a note played by hand, through a track's strip; its instrument */
-    uint8_t keys_track, keys_instrument;
+    uint8_t keys_track, keys_instrument, keys_midi, keys_channel;
+    void (*midi)(uint32_t packet);   /* MIDI OUT's way out: a USB-MIDI event packet (the app sets it; none: it is silent) */
     uint32_t lean;            /* frames left of the 10 s after an overload: a replaced note is cut, not released */
 } PkEngine;
 
