@@ -823,6 +823,76 @@ TEST_CASE("pocket TIDAL: two sines, the index, its decay, feedback and fine; its
     CHECK(whole == pocketNote(fed, 45, 8000));
 }
 
+TEST_CASE("pocket BREAK: a sine bent into seven shapes; AMOUNT, DECAY and FLOOR; no offset, no clicks between shapes")
+{
+    PkInstrument in = pk_instrument(PK_BREAK, "BREAK");
+    CHECK(std::string(pk_engine_name(pk_engine_of(PK_BREAK))) == "BREAK");
+    PkInstrument sine = in;
+    sine.engine[PK_BK_AMOUNT] = 0;
+    const auto plain = pocketNote(sine, 45, 44100);
+    const double dull = edges(plain, 1000, 11000);
+    for (int shape = 0; shape < PK_BR_SHAPES; ++shape) {
+        PkInstrument t = in;
+        t.engine[PK_BK_SHAPE] = static_cast<std::uint8_t>(shape);
+        t.engine[PK_BK_AMOUNT] = 0xE0;
+        t.engine[PK_BK_DECAY] = 0;
+        const auto out = pocketNote(t, 45, 44100);
+        INFO("shape ", shape);
+        CHECK(edges(out, 1000, 11000) > 2.0 * dull); // bent: brighter
+        double mean = 0.0, first = 0.0;
+        for (std::size_t i = 0; i < 44100; ++i) {
+            mean += out[2 * i] / 44100.0;
+            first += i < 2005 ? out[2 * i] / 2005.0 : 0.0; // ten cycles of the start (a thump would be here)
+        }
+        CHECK(std::fabs(mean) < 0.01);
+        CHECK(std::fabs(first) < 0.02);
+    }
+    // FLOOR 00: the amount dies away to the sine; FF: it does not move
+    PkInstrument gone = in, held = in, stays = in;
+    gone.engine[PK_BK_DECAY] = held.engine[PK_BK_DECAY] = 0x30;
+    gone.engine[PK_BK_FLOOR] = 0;
+    held.engine[PK_BK_FLOOR] = 0xFF;
+    stays.engine[PK_BK_DECAY] = 0;
+    const auto g = pocketNote(gone, 45, 44100);
+    CHECK(edges(g, 0, 1000) > 2.0 * edges(plain, 0, 1000));
+    CHECK(edges(g, 34000, 44000) < 1.05 * dull);
+    double ref = 0.0;
+    CHECK(shareOff(pocketNote(held, 45, 8000), pocketNote(stays, 45, 8000), ref) < 1e-6);
+    // the matrix: AMOUNT all the way is FF; SHAPE all the way, from the first shape to the last. A shape that changes while
+    // the note sounds does not click: no step bigger than the shapes' own
+    PkInstrument moved = sine, set = sine;
+    moved.env2_s = 0xFF;
+    moved.matrix[PK_SRC_ENV2][PK_DST_ENG1] = moved.matrix[PK_SRC_ENV2][PK_DST_ENG2] = 127;
+    set.engine[PK_BK_AMOUNT] = 0xFF;
+    set.engine[PK_BK_SHAPE] = PK_BR_SHAPES - 1;
+    CHECK(shareOff(pocketNote(moved, 45, 8000), pocketNote(set, 45, 8000), ref) < 1e-6);
+    PkInstrument turning = stays;
+    turning.engine[PK_BK_AMOUNT] = 0x60;
+    auto step = [](const std::vector<float>& a) {
+        float most = 0.0f;
+        for (std::size_t i = 2; i < a.size(); i += 2) {
+            most = std::max(most, std::fabs(a[i] - a[i - 2]));
+        }
+        return most;
+    };
+    float own = 0.0f;
+    for (int shape = 0; shape < PK_BR_SHAPES; ++shape) {
+        turning.engine[PK_BK_SHAPE] = static_cast<std::uint8_t>(shape);
+        own = std::max(own, step(pocketNote(turning, 45, 22050)));
+    }
+    turning.engine[PK_BK_SHAPE] = 3;
+    turning.lfo_shape = 4; // a random one, often
+    turning.lfo_rate = 0xE0;
+    turning.matrix[PK_SRC_LFO1][PK_DST_ENG2] = 64;
+    CHECK(step(pocketNote(turning, 45, 44100)) < 1.5f * own);
+    // the same in any block size (pocketNote's are 97 frames)
+    PkVoice v{};
+    pk_voice_start(&v, &turning, 45, 0.7f, 44100, waves().data(), 22050.0f);
+    std::vector<float> whole(2 * 8000, 0.0f);
+    pk_voice_render(&v, whole.data(), 8000);
+    CHECK(whole == pocketNote(turning, 45, 8000));
+}
+
 TEST_CASE("pocket SHARK: 1 to 9 saws, DETUNE, MIX and SPREAD; its matrix rows; any block size")
 {
     const PkInstrument shark = pk_instrument(PK_SHARK, "SHARK"); // seven saws, the desktop's defaults

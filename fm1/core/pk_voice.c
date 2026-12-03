@@ -350,13 +350,13 @@ static uint32_t next_rng(uint32_t x)
 
 const char *pk_engine_name(uint8_t engine)
 {
-    static const char *const names[PK_ENGINES] = {"NONE", "WAVES", "SHARK", "TIDAL"};
+    static const char *const names[PK_ENGINES] = {"NONE", "WAVES", "SHARK", "TIDAL", "BREAK"};
     return names[engine < PK_ENGINES ? engine : 0];
 }
 
 uint8_t pk_engine_type(uint8_t engine)
 {
-    static const uint8_t types[PK_ENGINES] = {PK_NONE, PK_PULSE, PK_SHARK, PK_TIDAL};
+    static const uint8_t types[PK_ENGINES] = {PK_NONE, PK_PULSE, PK_SHARK, PK_TIDAL, PK_BREAK};
     return types[engine < PK_ENGINES ? engine : 0];
 }
 
@@ -366,6 +366,8 @@ const char *pk_engine_dest_name(uint8_t type, int which)
         return which ? "SPREAD" : "DETUNE";
     if (type == PK_TIDAL)
         return which ? "RATIO" : "INDEX";
+    if (type == PK_BREAK)
+        return which ? "SHAPE" : "AMOUNT";
     if (pk_engine_of(type) != PK_ENG_WAVES)
         return 0;
     if (which == 0)
@@ -422,14 +424,30 @@ static void start_dc(PkVoice *v);
 /* Fixed, uneven starting phases (the desktop's), so the saws never start in step and a note sounds the same each time */
 static const float SHARK_PHASE[PK_SH_MAX] = {0.0f, 0.19f, 0.43f, 0.67f, 0.83f, 0.11f, 0.31f, 0.55f, 0.93f};
 
+/* an envelope's step a frame: 20 ms .. 4 s to a third (TIDAL's index, BREAK's amount); 00 it stays */
+static float decay_step(uint8_t decay, uint32_t rate)
+{
+    const float d = (float)decay / 255.0f;
+    return decay ? pk_expf(-1.0f / ((0.02f + 4.0f * d * d) * (float)rate)) : 1.0f;
+}
+
+static void break_start(PkVoice *v, const PkInstrument *in)
+{
+    v->bk_shape = (uint8_t)(in->engine[PK_BK_SHAPE] < PK_BR_SHAPES ? in->engine[PK_BK_SHAPE] : 0);
+    v->bk_amount = (float)in->engine[PK_BK_AMOUNT] / 255.0f;
+    v->bk_floor = (float)in->engine[PK_BK_FLOOR] / 255.0f;
+    v->td_env = 1.0f;
+    v->td_env_mul = decay_step(in->engine[PK_BK_DECAY], v->rate);
+    v->bk_at = 0u - 32u;                                   /* (its first cycle works itself out) */
+}
+
 static void tidal_start(PkVoice *v, const PkInstrument *in)
 {
-    const float d = (float)in->engine[PK_TD_DECAY] / 255.0f;
     v->td_ratio = pk_tidal_ratio(in) * pk_exp2f((float)(int8_t)in->engine[PK_TD_FINE] / (127.0f * 12.0f));
     v->td_index = (float)in->engine[PK_TD_INDEX] / 255.0f;
     v->td_fb = (float)in->engine[PK_TD_FEEDBACK] / 255.0f;   /* radians: 1 is a saw, more is noise */
     v->td_env = 1.0f;
-    v->td_env_mul = d > 0.0f ? pk_expf(-1.0f / ((0.02f + 4.0f * d * d) * (float)v->rate)) : 1.0f;   /* 20 ms .. 4 s */
+    v->td_env_mul = decay_step(in->engine[PK_TD_DECAY], v->rate);
     v->td_now = -1.0f;                                     /* (from the note's first frame: no glide to it) */
 }
 
@@ -466,6 +484,8 @@ void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain
         shark_start(v, in);
     } else if (in->type == PK_TIDAL) {
         tidal_start(v, in);
+    } else if (in->type == PK_BREAK) {
+        break_start(v, in);
     } else {
         v->sub = (float)in->engine[PK_WV_SUB] / 255.0f;
         const float det = (float)in->engine[PK_WV_DETUNE] / 255.0f;
@@ -718,6 +738,77 @@ static float tidal(PkVoice *v)
     return sin_phase(v->ph + turns(v->td_now * v->td_env * m));
 }
 
+#define BREAK_RING 0.18f                                  /* a RESO rings at most at this share of the rate */
+#define BREAK_STEEP 3.0f                                  /* a half turn of the sine takes at least so many frames */
+
+/* BREAK's next cycle: its shape and how far it bends (held to what stays clean at this pitch), and its average */
+static void break_cycle(PkVoice *v)
+{
+    const float a = unit(v->bk_amount + v->mod_eng1) * (v->bk_floor + (1.0f - v->bk_floor) * v->td_env);
+    const float s = pk_roundf((float)v->bk_shape + v->mod_eng2 * (float)(PK_BR_SHAPES - 1));
+    const int shape = s < 0.0f ? 0 : s > (float)(PK_BR_SHAPES - 1) ? PK_BR_SHAPES - 1 : (int)s;
+    v->bk_rings = 0.0f;
+    if (shape < PK_BR_RESO1) {
+        float least = BREAK_STEEP * v->inc, h = 0.5f * (1.0f - a);     /* a half turn's share of the cycle */
+        least = least < 0.5f ? least : 0.5f;
+        h = h > least ? h : least;
+        v->bk_m1 = v->bk_m2 = 0.5f / h;
+        v->bk_y1 = v->bk_y2 = v->bk_x2 = 0.5f;
+        v->bk_mean = 0.0f;
+        if (shape == PK_BR_SAW) {
+            v->bk_x2 = h;
+            v->bk_m2 = 0.5f / (1.0f - h);
+        } else if (shape == PK_BR_PULSE) {                             /* the whole turn at once, then at rest */
+            v->bk_y1 = 1.0f;
+            v->bk_x2 = 1.0f;
+            v->bk_mean = 2.0f * h - 1.0f;
+        } else if (shape == PK_BR_HALF) {                              /* a sine's half, the other at once */
+            v->bk_m1 = 1.0f;
+            v->bk_mean = h - 0.5f;
+        }
+        return;
+    }
+    /* RESO: a sine of `rings` cycles in each of the note's, under a window that closes as it starts again */
+    const float most = BREAK_RING / v->inc, r = 1.0f + 15.0f * a;
+    v->bk_rings = r < most ? r : most > 1.0f ? most : 1.0f;
+    if (v->inc > 0.015f) {                                             /* high: none cut off at the cycle's end, nor at the */
+        const float by = shape == PK_BR_RESO1 ? 1.0f : 2.0f;           /* window's corner half way (an edge would fold back) */
+        v->bk_rings = by * pk_roundf(v->bk_rings / by);
+        v->bk_rings = v->bk_rings < by ? by : v->bk_rings;
+    }
+    v->bk_w0 = shape == PK_BR_RESO2 ? 0.0f : 1.0f;                     /* the window: falling, a triangle, held then falling */
+    v->bk_w1 = shape == PK_BR_RESO2 ? 2.0f : 0.0f;
+    v->bk_w2 = shape == PK_BR_RESO1 ? 1.0f : 2.0f;
+    const float k = 2.0f * PK_PI * v->bk_rings, k2 = 1.0f / (k * k);
+    const float ch = sin_phase(turns(0.5f * v->bk_rings) + 0x40000000u), c1 = sin_phase(turns(v->bk_rings) + 0x40000000u);
+    v->bk_mean = shape == PK_BR_RESO1   ? -0.5f - (1.0f - c1) * k2
+                 : shape == PK_BR_RESO2 ? -0.5f - 2.0f * (2.0f * ch - 1.0f - c1) * k2
+                                        : -0.25f - 2.0f * (ch - c1) * k2;
+}
+
+/* BREAK, a frame. Every shape starts its cycle at the sine's lowest point, so a new one, or a new amount, comes in there
+ * without a click */
+static float phase_break(PkVoice *v)
+{
+    if (v->ph < v->dph && v->tick16 - v->bk_at >= 16u) {
+        const int first = v->bk_at == 0u - 32u;
+        v->bk_at = v->tick16;
+        break_cycle(v);
+        if (first)
+            v->bk_dc = v->bk_mean;
+    }
+    v->td_env = v->td_env * v->td_env_mul + 1.0e-20f;
+    v->bk_dc += 0.02f * (v->bk_mean - v->bk_dc);
+    const float p = (float)(v->ph >> 8) * (1.0f / 16777216.0f);
+    if (v->bk_rings > 0.0f) {
+        const float up = v->bk_w0 + v->bk_w1 * p, down = v->bk_w2 * (1.0f - p), w = up < down ? up : down;
+        return w * (1.0f - sin_phase(turns(v->bk_rings * p) + 0x40000000u)) - 1.0f - v->bk_dc;
+    }
+    const float a = p * v->bk_m1, b = (p - v->bk_x2) * v->bk_m2;
+    const float turn = (a < v->bk_y1 ? a : v->bk_y1) + (b < 0.0f ? 0.0f : b < v->bk_y2 ? b : v->bk_y2);
+    return sin_phase(turns(turn) - 0x40000000u) - v->bk_dc;
+}
+
 static float oscillator(PkVoice *v)
 {
     float y = 0.0f;
@@ -727,6 +818,7 @@ static float oscillator(PkVoice *v)
         y = pitched(v, v->ph, v->inc);
         break;
     case PK_TIDAL: y = tidal(v); break;
+    case PK_BREAK: y = phase_break(v); break;
     case PK_NOISE:
         if (v->shape == PK_NOISE_METAL) {
             static const float ratios[6] = {1.0f, 1.4827f, 1.8003f, 2.5460f, 2.6303f, 3.8968f};
@@ -867,6 +959,9 @@ static void voice_modulate(PkVoice *v)
             v->mod_eng1 = eng1;
             v->mod_eng2 = eng2;
             tidal_tune(v);
+        } else if (v->type == PK_BREAK) {                      /* BREAK's: all of AMOUNT; SHAPE through them all */
+            v->mod_eng1 = eng1;
+            v->mod_eng2 = eng2;
         }
         v->mod_vol_to = vol;
         v->mod_vol_step = (vol - v->mod_vol) * (1.0f / 16.0f);

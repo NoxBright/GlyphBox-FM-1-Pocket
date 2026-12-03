@@ -603,8 +603,9 @@ static const char *const HELP[] = {
     "ENGINE. WAVES: A PULSE, 8 SHAPES OR 7",
     "NOISES (WAVE). SHARK: A SUPERSAW, 1 TO",
     "9 SAWS (SAWS). TIDAL: FM, TWO SINES",
-    "(RATIO: THE SECOND'S PITCH). THE LAST",
-    "TWO ROWS HAVE FOUR VALUES, ON K1-K4:",
+    "(RATIO: THE SECOND'S PITCH). BREAK: A",
+    "SINE BENT INTO 7 SHAPES (SHAPE). THE",
+    "LAST TWO ROWS HAVE FOUR VALUES, K1-K4:",
     "FLT    THE FILTER: MODE, CUTOFF, RESO,",
     "       KEY (HIGHER NOTES BRIGHTER).",
     "PITCH  A DROP OR RISE AT THE START",
@@ -628,6 +629,9 @@ static const char *const HELP[] = {
     "FEEDBACK (ROUGHER), DECAY (THE INDEX",
     "DIES AWAY; 00 IT STAYS), FINE (THE",
     "SECOND SINE A LITTLE OFF: IT BEATS).",
+    "BREAK: PD, K1-K3 AMOUNT (HOW FAR IT",
+    "BENDS), DECAY (THE AMOUNT FALLS; 00 IT",
+    "STAYS), FLOOR (HOW MUCH OF IT IS LEFT).",
     "SWEEP: THE PITCH SLIDES. EDIT: THE",
     "MATRIX.",
     "",
@@ -639,7 +643,8 @@ static const char *const HELP[] = {
     "CUTOFF, RESO, VOLUME, PAN, THEN THE",
     "ENGINE'S OWN: WAVES' DUTY AND FOLD,",
     "SHARK'S DETUNE AND SPREAD, TIDAL'S",
-    "INDEX AND RATIO).",
+    "INDEX AND RATIO, BREAK'S AMOUNT AND",
+    "SHAPE).",
     "ALGO AND PRESET MOVE; K1 THE AMOUNT,",
     "+/- (THE FIRST CLICK: 40); REC CLEARS",
     "IT. AT +7F: PITCH 12 SEMITONES, CUTOFF",
@@ -1400,14 +1405,16 @@ static void synth_label(const Canvas *c, const char *label, int selected)
  * K1 on. WAVES has its own way (its first is the kind, its DUTY the instrument's shape). */
 typedef struct {
     const char *first, *first_hint, *row, *row_hint;
+    uint8_t firsts;                                        /* how many of its first there are (0: it is not just a number) */
     uint8_t knobs;                                         /* how many on DTL's row */
     uint8_t is_signed;                                     /* a bit per knob */
 } EngineUi;
 static const EngineUi ENGINE_UI[PK_ENGINES] = {
-    {"", "", "", "", 0, 0},
-    {"WAVE", "K1 WAVE", "OSC", "K1 DUTY  K2 SUB  K3 DETUNE  K4 FOLD", 4, 0},
-    {"SAWS", "K1 HOW MANY SAWS", "SAWS", "K1 DETUNE  K2 MIX  K3 SPREAD", 3, 0},
-    {"RATIO", "K1 THE MODULATOR'S PITCH", "FM", "K1 INDEX  K2 FEEDBK  K3 DECAY  K4 FINE", 4, 8},
+    {"", "", "", "", 0, 0, 0},
+    {"WAVE", "K1 WAVE", "OSC", "K1 DUTY  K2 SUB  K3 DETUNE  K4 FOLD", 0, 4, 0},
+    {"SAWS", "K1 HOW MANY SAWS", "SAWS", "K1 DETUNE  K2 MIX  K3 SPREAD", 0, 3, 0},
+    {"RATIO", "K1 THE MODULATOR'S PITCH", "FM", "K1 INDEX  K2 FEEDBK  K3 DECAY  K4 FINE", PK_TD_RATIOS, 4, 8},
+    {"SHAPE", "K1 THE SHAPE IT BENDS TO", "PD", "K1 AMOUNT  K2 DECAY  K3 FLOOR", PK_BR_SHAPES, 3, 0},
 };
 
 /* the engine's first setting as text, and turned */
@@ -1422,6 +1429,10 @@ static void engine_first(char *out, const PkInstrument *in)
             const char f[4] = {'.', (char)('0' + r / 10u % 10u), r % 10u ? (char)('0' + r % 10u) : (char)0, 0};
             cat(out, f);
         }
+    } else if (in->type == PK_BREAK) {
+        static const char *const names[PK_BR_SHAPES] = {"SAW", "SQUARE", "PULSE", "HALF", "RESO 1", "RESO 2", "RESO 3"};
+        out[0] = 0;
+        cat(out, names[in->engine[PK_BK_SHAPE] % PK_BR_SHAPES]);
     } else {
         wave_name(out, in);
     }
@@ -2258,8 +2269,9 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
                 in->engine[PK_SH_SAWS] = (uint8_t)ui_clamp(pk_shark_saws(in) + 2 * k1, 1, PK_SH_MAX);
                 return 1;
             }
-            if (in->type == PK_TIDAL) {
-                in->engine[PK_TD_RATIO] = (uint8_t)ui_clamp((in->engine[PK_TD_RATIO] & (PK_TD_RATIOS - 1)) + k1, 0, PK_TD_RATIOS - 1);
+            if (ENGINE_UI[pk_engine_of(in->type)].firsts) {
+                const int last = ENGINE_UI[pk_engine_of(in->type)].firsts - 1;
+                in->engine[0] = (uint8_t)ui_clamp(ui_clamp(in->engine[0], 0, last) + k1, 0, last);
                 return 1;
             }
             set_wave(in, ui_clamp(wave_index(in) + k1, 0, WAVES_WAVES - 1));

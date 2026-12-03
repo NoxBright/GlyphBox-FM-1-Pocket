@@ -384,7 +384,7 @@ TEST_CASE("pocket file: a SHARK, and SWEEP on any wave, are kept")
 {
     auto a = std::make_unique<PkSong>(), b = std::make_unique<PkSong>();
     pk_song_clear(a.get());
-    for (const int type : {PK_PULSE, PK_WAVE, PK_NOISE, PK_SHARK, PK_TIDAL}) {
+    for (const int type : {PK_PULSE, PK_WAVE, PK_NOISE, PK_SHARK, PK_TIDAL, PK_BREAK}) {
         a->instruments[type] = pk_instrument(static_cast<std::uint8_t>(type), "SWEPT");
         a->instruments[type].sweep = static_cast<std::int8_t>(-10 * type);
     }

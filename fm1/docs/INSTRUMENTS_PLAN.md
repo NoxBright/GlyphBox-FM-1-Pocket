@@ -186,6 +186,15 @@ sends miss half their audio blocks, guard and all. **Measure each engine's step 
 - **Load** (as an FM-1 is, 8 tracks at 140 BPM): 62.1 % (WAVES 57.0 %, SHARK 52.6 %).
 - The screens describe an engine in a table now (`ENGINE_UI`): a new one is a row there.
 
+### BREAK as built (2026-12-03)
+
+- **One sine read unevenly** into SAW, SQUARE, PULSE, HALF or three RESOs (SHAPE, on INS); AMOUNT, DECAY and FLOOR (not in
+  the first plan: how much of the amount the decay leaves) on DTL; its matrix rows AMOUNT and SHAPE. Every shape starts its
+  cycle at the sine's lowest point and changes there, so without a click.
+- **Clean:** notes 33-93, every shape and amount: what falls where no overtone belongs is 39 dB down or more; its offset
+  is taken out exactly. A RESO on a 7 kHz note: 29 dB.
+- **Load** (as an FM-1 is, 8 tracks at 140 BPM): 62.2 %.
+
 ## Each engine's step
 
 1. A decision record: controls, ranges, defaults, its two matrix rows.

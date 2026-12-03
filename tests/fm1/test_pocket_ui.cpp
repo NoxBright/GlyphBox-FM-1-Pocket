@@ -864,6 +864,28 @@ TEST_CASE("pocket ui: TIDAL's ratio on INSTRUMENT, the rest on DETAIL, FINE sign
     CHECK(static_cast<std::int8_t>(in.engine[PK_TD_FINE]) == -127);
 }
 
+TEST_CASE("pocket ui: BREAK's shape on INSTRUMENT, the rest on DETAIL")
+{
+    Rig r;
+    r.turn(PK_E_TAB, 2);
+    PkInstrument& in = r.song->instruments[0];
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, 3);
+    CHECK(in.type == PK_BREAK);
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, 1);
+    CHECK(in.engine[PK_BK_SHAPE] == PK_BR_SQUARE);
+    r.turn(PK_E_K1, 50);
+    CHECK(in.engine[PK_BK_SHAPE] == PK_BR_RESO3);
+    r.turn(PK_E_TAB, 1);
+    r.turn(PK_E_K1, 1);
+    r.turn(PK_E_K2, 1);
+    r.turn(PK_E_K3, -1);
+    CHECK(in.engine[PK_BK_AMOUNT] == 0xC1);
+    CHECK(in.engine[PK_BK_DECAY] == 0x61);
+    CHECK(in.engine[PK_BK_FLOOR] == 0x7F);
+}
+
 TEST_CASE("pocket ui: PLAY plays the song row or the phrase on screen, or stops")
 {
     Rig r;
@@ -1043,7 +1065,12 @@ TEST_CASE("pocket ui: every screen matches its golden image")
         checkGolden("instrument_tidal", r.screen());
         r.turn(PK_E_TAB, 1);
         checkGolden("detail_tidal", r.screen());
+        r.song->instruments[3] = pk_instrument(PK_BREAK, "BREAK");
+        r.song->instruments[3].engine[PK_BK_SHAPE] = PK_BR_RESO1;
+        checkGolden("detail_break", r.screen());
         r.turn(PK_E_TAB, -1);
+        r.song->instruments[3].engine[PK_BK_SHAPE] = PK_BR_SAW;
+        checkGolden("instrument_break", r.screen());
         r.turn(PK_E_ROW, -2);
         r.turn(PK_E_TAB, 1);
         r.turn(PK_E_TAB, -1);

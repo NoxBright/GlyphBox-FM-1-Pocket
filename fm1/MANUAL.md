@@ -3,7 +3,7 @@
 *For GlyphBox Pocket on M-VAVE FM-1. The package identity is `FM-1_639`.*
 
 GlyphBox Pocket is a small edition of the GlyphBox tracker for the M-VAVE FM-1. It has eight tracks of chip
-instruments (pulse, wave, noise, supersaw and FM), a filter, drive and delay on every track, an LFO on every instrument, and four
+instruments (pulse, wave, noise, supersaw, FM and phase distortion), a filter, drive and delay on every track, an LFO on every instrument, and four
 song slots kept on the FM-1.
 
 On the FM-1 itself, **ARP** opens HELP at the part about the screen you are on.
@@ -49,7 +49,7 @@ screens every click is one step.
 
 - A **song** is 64 rows (`00`–`3F`) of 8 tracks. Each cell names a **phrase** (`00`–`7F`), or is empty (`--`).
 - A **phrase** is 16 steps. A step has a note, an instrument, a volume and a command.
-- An **instrument** (`00`–`1F`) has an engine (WAVES: a pulse, a wave shape or a noise; SHARK: a supersaw; TIDAL: FM), with an envelope, a filter, two LFOs, a second
+- An **instrument** (`00`–`1F`) has an engine (WAVES: a pulse, a wave shape or a noise; SHARK: a supersaw; TIDAL: FM; BREAK: phase distortion), with an envelope, a filter, two LFOs, a second
   envelope and a modulation matrix.
 - Phrases are shared: the same phrase can sit in many cells. **EDIT → CLONE TO NEW** makes a copy to change on its
   own.
@@ -125,11 +125,12 @@ One instrument's sound, with a picture of its waveform and of its filter. Its en
 | Field | Range |
 |---|---|
 | INS | The instrument, `00`-`1F`, and its name |
-| TYPE | The engine: NONE, WAVES, SHARK or TIDAL (more to come). A new engine starts its own settings from their defaults (and the matrix's engine rows from nothing); the envelopes, filter, LFOs, the rest of the matrix and the name stay |
+| TYPE | The engine: NONE, WAVES, SHARK, TIDAL or BREAK (more to come). A new engine starts its own settings from their defaults (and the matrix's engine rows from nothing); the envelopes, filter, LFOs, the rest of the matrix and the name stay |
 | VOL | `00`-`FF`, `(v/FF)²` |
 | WAVE (WAVES) | One list: PULSE (its width on DETAIL); SINE, TRIANGLE, SAW, SQUARE, PULSE25, PULSE12, ORGAN, HOLLOW (band-limited tables); NOISE LONG, SHORT (the chip noises), WHITE, PINK, BROWN, METAL, CRACKLE. Another wave keeps the engine's settings, and a pulse's width is kept for when you come back to it |
 | SAWS (SHARK) | 1, 3, 5, 7 or 9 saws, one of them on the note |
 | RATIO (TIDAL) | The second sine's pitch to the note's: 0.25, 0.5, 1, 1.41, 1.5, 2, 3, 3.5, 4 … 9, 11, 14. Whole numbers are in tune; 1.41 and 3.5 are bells |
+| SHAPE (BREAK) | What the sine bends into: SAW, SQUARE, PULSE, HALF (one side steep), or RESO 1-3 (it rings, as a resonant filter does, under a falling, a triangular or a held window) |
 | FINE | −128…127, 1/128 semitone |
 | CRU | `0` clean, `1`-`F` fewer levels (bit crush) |
 
@@ -152,6 +153,7 @@ the header's `INS` says which instrument. **EDIT** opens the MATRIX.
 | OSC (WAVES) | DUTY: a pulse's width, `01`–`FF`, `80` = 50 % (`--` for the other waves) | SUB: a square an octave down, its level | DETUNE: a second oscillator, up to a semitone off, the two either side of the note (`--` for a noise) | FOLD: a wavefolder, `00` off |
 | SAWS (SHARK) | DETUNE: how far off the outer saws are, `(v/FF)²` semitones each way (the rest evenly between) | MIX: the side saws' level, `00` the middle one alone | SPREAD: how wide they stand, `00` mono | |
 | FM (TIDAL) | INDEX: how much the second sine bends the first, so how bright | FEEDBACK: the second sine into itself, rougher | DECAY: how fast the index dies away, 20 ms-4 s; `00` it stays | FINE: the second sine up to a semitone off, + or −, so it beats |
+| PD (BREAK) | AMOUNT: how far it bends, `00` the sine; on a RESO, how high it rings | DECAY: how fast the amount falls, 20 ms-4 s; `00` it stays | FLOOR: how much of the amount is left, `FF` all of it | |
 | SWEEP | −128…127: the pitch moves value/4 semitones a second, any wave | | | |
 
 ### MATRIX (EDIT on INSTRUMENT or DETAIL)
@@ -175,7 +177,7 @@ clears it. Below the grid: the cell's source and destination, its amount and wha
 | RES | All the resonance (the filter must be on) |
 | VOL | All of it: full at the source's top, a negative amount at its bottom |
 | PAN | All the way |
-| The engine's two | WAVES: DUT, a pulse's DUTY (half the width at full; a pulse only), and FOL, FOLD (all of it). SHARK: DET, DETUNE, and SPR, SPREAD (all of each). TIDAL: IND, INDEX (all of it), and RAT, RATIO (an octave) |
+| The engine's two | WAVES: DUT, a pulse's DUTY (half the width at full; a pulse only), and FOL, FOLD (all of it). SHARK: DET, DETUNE, and SPR, SPREAD (all of each). TIDAL: IND, INDEX (all of it), and RAT, RATIO (an octave). BREAK: AMO, AMOUNT (all of it), and SHA, SHAPE (through all seven, a new one coming in as the wave starts again, so without a click) |
 
 Every source's amounts on a destination add up. An empty matrix costs nothing.
 
@@ -200,7 +202,7 @@ play the instrument.
 |---|---|
 | INS | K1: another instrument |
 | LFO1, LFO2 | K1 the shape: SN sine, TR triangle, SQ square, SW saw (falling), RN random (a new value each cycle). K2 the rate: 0.05-30 Hz, or with SYNC a note value at the tempo, 1/1 … 1/64, dotted and triplet ones too. K3: FREE or SYNC |
-| TO | What it moves (K1): OFF, PITCH, CUTOFF, RESO, VOLUME, PAN, or the engine's own (WAVES: a pulse's DUTY, FOLD; SHARK: DETUNE, SPREAD; TIDAL: INDEX, RATIO); and how much (K2), `−7F`…`+7F`. A new target starts at `+40` |
+| TO | What it moves (K1): OFF, PITCH, CUTOFF, RESO, VOLUME, PAN, or the engine's own (WAVES: a pulse's DUTY, FOLD; SHARK: DETUNE, SPREAD; TIDAL: INDEX, RATIO; BREAK: AMOUNT, SHAPE); and how much (K2), `−7F`…`+7F`. A new target starts at `+40` |
 
 TO, here and on ENV, is the source's column of the MATRIX, seen from here. `+1` after it: it moves more, set there.
 
@@ -287,8 +289,8 @@ use it at 1×; the screens' own text uses it at 2×, and every line, frame and p
   MATRIX). It then shortens the notes that are fading out, for 10 seconds at a time, rather than stutter; notes
   still held are left alone. If releases sound clipped, use fewer of those or shorter releases.
 - 8 tracks, 64 song rows, 128 phrases of 16 steps, 32 instruments, 4 song slots.
-- Pulse, wave, noise, supersaw and FM instruments.
-- TIDAL's INDEX and FEEDBACK do less on high notes, where their overtones would not fit: it stays clean instead.
+- Pulse, wave, noise, supersaw, FM and phase distortion instruments.
+- TIDAL's INDEX and FEEDBACK, and BREAK's AMOUNT, do less on high notes, where their overtones would not fit: it stays clean instead.
 - Each song cell holds a phrase.
 - Each track has one send to the shared delay.
 
