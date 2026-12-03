@@ -809,8 +809,6 @@ TEST_CASE("pocket ui: TYPE goes on to SHARK: its saws on INSTRUMENT, the rest on
     CHECK(in.engine[PK_SH_DETUNE] == 0x70);
     CHECK(in.matrix[PK_SRC_LFO1][PK_DST_PAN] == 0x20);
     CHECK(in.matrix[PK_SRC_LFO1][PK_DST_ENG2] == 0);
-    r.turn(PK_E_K1, 1); // the last
-    CHECK(in.type == PK_SHARK);
     r.turn(PK_E_ROW, 1); // SAWS: odd, 1 to 9
     r.turn(PK_E_K1, 1);
     CHECK(in.engine[PK_SH_SAWS] == 9);
@@ -833,6 +831,37 @@ TEST_CASE("pocket ui: TYPE goes on to SHARK: its saws on INSTRUMENT, the rest on
     CHECK(r.ui.mx_row == PK_DST_ENG2); // SPREAD
     r.turn(PK_E_K1, 1);
     CHECK(in.matrix[PK_SRC_LFO1][PK_DST_ENG2] == 0x40);
+}
+
+TEST_CASE("pocket ui: TIDAL's ratio on INSTRUMENT, the rest on DETAIL, FINE signed")
+{
+    Rig r;
+    r.turn(PK_E_TAB, 2);
+    PkInstrument& in = r.song->instruments[0];
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, 2);
+    CHECK(in.type == PK_TIDAL);
+    r.turn(PK_E_K1, -5); // (all the way to NONE and back: an engine starts from its defaults)
+    r.turn(PK_E_K1, 3);
+    CHECK(in.type == PK_TIDAL);
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, 1);
+    CHECK(pk_tidal_ratio(&in) == 1.41f);
+    r.turn(PK_E_K1, 50);
+    CHECK(pk_tidal_ratio(&in) == 14.0f);
+    r.turn(PK_E_TAB, 1);
+    r.turn(PK_E_K1, 1);
+    r.turn(PK_E_K2, 1);
+    r.turn(PK_E_K3, -1);
+    r.turn(PK_E_K4, -1);
+    CHECK(in.engine[PK_TD_INDEX] == 0x71);
+    CHECK(in.engine[PK_TD_FEEDBACK] == 1);
+    CHECK(in.engine[PK_TD_DECAY] == 0x5F);
+    CHECK(static_cast<std::int8_t>(in.engine[PK_TD_FINE]) == -1);
+    for (int i = 0; i < 20; ++i) {
+        r.turn(PK_E_K4, -3);
+    }
+    CHECK(static_cast<std::int8_t>(in.engine[PK_TD_FINE]) == -127);
 }
 
 TEST_CASE("pocket ui: PLAY plays the song row or the phrase on screen, or stops")
@@ -1008,6 +1037,13 @@ TEST_CASE("pocket ui: every screen matches its golden image")
         r.turn(PK_E_TAB, -1);
         r.turn(PK_E_ROW, 2);
         checkGolden("instrument_shark", r.screen());
+        r.song->instruments[3] = pk_instrument(PK_TIDAL, "TIDAL");
+        r.song->instruments[3].engine[PK_TD_RATIO] = 7;
+        r.song->instruments[3].engine[PK_TD_FINE] = 0xF8;
+        checkGolden("instrument_tidal", r.screen());
+        r.turn(PK_E_TAB, 1);
+        checkGolden("detail_tidal", r.screen());
+        r.turn(PK_E_TAB, -1);
         r.turn(PK_E_ROW, -2);
         r.turn(PK_E_TAB, 1);
         r.turn(PK_E_TAB, -1);

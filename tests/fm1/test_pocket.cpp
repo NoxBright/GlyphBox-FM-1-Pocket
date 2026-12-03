@@ -766,6 +766,63 @@ TEST_CASE("pocket: the WAVE tables the FM-1 reads from its flash are the engine'
 }
 #endif
 
+TEST_CASE("pocket TIDAL: two sines, the index, its decay, feedback and fine; its matrix rows; clean at the top")
+{
+    PkInstrument in = pk_instrument(PK_TIDAL, "TIDAL");
+    CHECK(pk_tidal_ratio(&in) == 1.0f); // its defaults
+    CHECK(std::string(pk_engine_name(pk_engine_of(PK_TIDAL))) == "TIDAL");
+    in.engine[PK_TD_DECAY] = 0;
+    // INDEX 00: the sine itself (WAVES' is the same one, out of its table)
+    PkInstrument plain = in;
+    plain.engine[PK_TD_INDEX] = 0;
+    double ref = 0.0;
+    CHECK(shareOff(pocketNote(plain, 57, 8000), pocketNote(chip(PK_WAVE, 0), 57, 8000), ref) < 1e-6);
+    // INDEX, then FEEDBACK, each brighter; DECAY takes the index away while the note is held
+    PkInstrument bright = in, fed = in, plucked = in;
+    bright.engine[PK_TD_INDEX] = fed.engine[PK_TD_INDEX] = plucked.engine[PK_TD_INDEX] = 0xA0;
+    fed.engine[PK_TD_FEEDBACK] = 0xFF;
+    plucked.engine[PK_TD_DECAY] = 0x30;
+    const auto b = pocketNote(bright, 45, 44100), p = pocketNote(plucked, 45, 44100);
+    const double dull = edges(pocketNote(plain, 45, 44100), 1000, 11000);
+    CHECK(edges(b, 1000, 11000) > 3.0 * dull);
+    CHECK(edges(pocketNote(fed, 45, 44100), 1000, 11000) > 1.2 * edges(b, 1000, 11000));
+    CHECK(edges(p, 0, 1000) > 0.5 * edges(b, 0, 1000));
+    CHECK(edges(p, 34000, 44000) < 1.05 * dull);
+    // no constant offset, whatever the ratio and the feedback
+    for (int r = 0; r < PK_TD_RATIOS; ++r) {
+        PkInstrument t = fed;
+        t.engine[PK_TD_RATIO] = static_cast<std::uint8_t>(r);
+        const auto out = pocketNote(t, 57, 44100);
+        double mean = 0.0;
+        for (std::size_t i = 0; i < 44100; ++i) {
+            mean += out[2 * i] / 44100.0;
+        }
+        CHECK(std::fabs(mean) < 0.02);
+    }
+    // where no overtone fits below half the rate, the sine alone (and nothing folds back)
+    PkInstrument top = fed, sine = plain;
+    top.engine[PK_TD_RATIO] = sine.engine[PK_TD_RATIO] = PK_TD_RATIOS - 1;
+    CHECK(pocketNote(top, 93, 4000) == pocketNote(sine, 93, 4000));
+    // the matrix: INDEX all the way (ENV 2 held) is INDEX FF; RATIO all the way an octave, 1 to 2
+    PkInstrument moved = plain, set = plain;
+    moved.env2_s = 0xFF;
+    moved.matrix[PK_SRC_ENV2][PK_DST_ENG1] = 127;
+    set.engine[PK_TD_INDEX] = 0xFF;
+    CHECK(shareOff(pocketNote(moved, 45, 8000), pocketNote(set, 45, 8000), ref) < 1e-4);
+    moved = set = bright;
+    moved.env2_s = 0xFF;
+    moved.matrix[PK_SRC_ENV2][PK_DST_ENG2] = 127;
+    set.engine[PK_TD_RATIO] = 5;
+    REQUIRE(pk_tidal_ratio(&set) == 2.0f);
+    CHECK(shareOff(pocketNote(moved, 45, 8000), pocketNote(set, 45, 8000), ref) < 1e-4);
+    // the same in any block size (pocketNote's are 97 frames)
+    PkVoice v{};
+    pk_voice_start(&v, &fed, 45, 0.7f, 44100, waves().data(), 22050.0f);
+    std::vector<float> whole(2 * 8000, 0.0f);
+    pk_voice_render(&v, whole.data(), 8000);
+    CHECK(whole == pocketNote(fed, 45, 8000));
+}
+
 TEST_CASE("pocket SHARK: 1 to 9 saws, DETUNE, MIX and SPREAD; its matrix rows; any block size")
 {
     const PkInstrument shark = pk_instrument(PK_SHARK, "SHARK"); // seven saws, the desktop's defaults

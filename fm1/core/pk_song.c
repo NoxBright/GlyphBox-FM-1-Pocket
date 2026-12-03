@@ -58,6 +58,11 @@ PkInstrument pk_instrument(uint8_t type, const char *name)
     in.type = type;
     in.volume = 0xC0;
     in.shape = type == PK_PULSE ? 0x80 : 0;
+    if (type == PK_TIDAL) {                      /* a soft electric piano */
+        in.engine[PK_TD_RATIO] = 2;
+        in.engine[PK_TD_INDEX] = 0x70;
+        in.engine[PK_TD_DECAY] = 0x60;
+    }
     if (type == PK_SHARK) {                      /* the desktop's defaults */
         in.engine[PK_SH_SAWS] = 7;
         in.engine[PK_SH_DETUNE] = 0x70;

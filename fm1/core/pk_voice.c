@@ -251,6 +251,24 @@ static void shark_levels(PkVoice *v)
     }
 }
 
+static const float TIDAL_RATIO[PK_TD_RATIOS] = {0.25f, 0.5f, 1.0f, 1.41f, 1.5f, 2.0f, 3.0f, 3.5f,
+                                                4.0f,  5.0f, 6.0f, 7.0f,  8.0f, 9.0f, 11.0f, 14.0f};
+
+float pk_tidal_ratio(const PkInstrument *in) { return TIDAL_RATIO[in->engine[PK_TD_RATIO] & (PK_TD_RATIOS - 1)]; }
+
+/* TIDAL's modulator's step, its feedback and its index. The sidebands lie a modulator's frequency apart above the note;
+ * `room` of them fit below half the rate, and both are held to what keeps the ones past it some 40 dB down (measured) */
+static void tidal_tune(PkVoice *v)
+{
+    const float m0 = v->inc * v->td_ratio * (v->mod_eng2 != 0.0f ? pk_exp2f(v->mod_eng2) : 1.0f);
+    const float m = m0 < 0.45f ? m0 : 0.45f, t = unit(v->td_index + v->mod_eng1);
+    const float room = (0.5f - v->inc) / m, most = room / (room + 14.0f), fb = v->td_fb < most ? v->td_fb : most;
+    const float top = 0.72f * room / (1.0f + 1.5f * fb) - 1.4f, rad = 8.0f * t * t;
+    v->td_fb_now = fb * (0.5f / (2.0f * PK_PI));           /* (of the last two values' sum, in turns) */
+    v->dph2 = (uint32_t)(int32_t)(m * 4294967296.0f);
+    v->td_to = (top <= 0.0f ? 0.0f : rad < top ? rad : top) * (1.0f / (2.0f * PK_PI));
+}
+
 static void update_increment(PkVoice *v)
 {
     const float semis = v->note + v->pitch + v->sweep + v->lfo_pitch;
@@ -260,6 +278,10 @@ static void update_increment(PkVoice *v)
     v->dph = (uint32_t)(int32_t)(inc * 4294967296.0f);   /* < 2^31: inc < 0.5 */
     if (v->type == PK_SHARK) {
         shark_tune(v);
+        return;
+    }
+    if (v->type == PK_TIDAL) {
+        tidal_tune(v);
         return;
     }
     float top = inc;
@@ -328,18 +350,22 @@ static uint32_t next_rng(uint32_t x)
 
 const char *pk_engine_name(uint8_t engine)
 {
-    return engine == PK_ENG_WAVES ? "WAVES" : engine == PK_ENG_SHARK ? "SHARK" : "NONE";
+    static const char *const names[PK_ENGINES] = {"NONE", "WAVES", "SHARK", "TIDAL"};
+    return names[engine < PK_ENGINES ? engine : 0];
 }
 
 uint8_t pk_engine_type(uint8_t engine)
 {
-    return engine == PK_ENG_WAVES ? PK_PULSE : engine == PK_ENG_SHARK ? PK_SHARK : PK_NONE;
+    static const uint8_t types[PK_ENGINES] = {PK_NONE, PK_PULSE, PK_SHARK, PK_TIDAL};
+    return types[engine < PK_ENGINES ? engine : 0];
 }
 
 const char *pk_engine_dest_name(uint8_t type, int which)
 {
     if (type == PK_SHARK)
         return which ? "SPREAD" : "DETUNE";
+    if (type == PK_TIDAL)
+        return which ? "RATIO" : "INDEX";
     if (pk_engine_of(type) != PK_ENG_WAVES)
         return 0;
     if (which == 0)
@@ -396,6 +422,17 @@ static void start_dc(PkVoice *v);
 /* Fixed, uneven starting phases (the desktop's), so the saws never start in step and a note sounds the same each time */
 static const float SHARK_PHASE[PK_SH_MAX] = {0.0f, 0.19f, 0.43f, 0.67f, 0.83f, 0.11f, 0.31f, 0.55f, 0.93f};
 
+static void tidal_start(PkVoice *v, const PkInstrument *in)
+{
+    const float d = (float)in->engine[PK_TD_DECAY] / 255.0f;
+    v->td_ratio = pk_tidal_ratio(in) * pk_exp2f((float)(int8_t)in->engine[PK_TD_FINE] / (127.0f * 12.0f));
+    v->td_index = (float)in->engine[PK_TD_INDEX] / 255.0f;
+    v->td_fb = (float)in->engine[PK_TD_FEEDBACK] / 255.0f;   /* radians: 1 is a saw, more is noise */
+    v->td_env = 1.0f;
+    v->td_env_mul = d > 0.0f ? pk_expf(-1.0f / ((0.02f + 4.0f * d * d) * (float)v->rate)) : 1.0f;   /* 20 ms .. 4 s */
+    v->td_now = -1.0f;                                     /* (from the note's first frame: no glide to it) */
+}
+
 static void shark_start(PkVoice *v, const PkInstrument *in)
 {
     v->saws = pk_shark_saws(in);
@@ -427,6 +464,8 @@ void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain
     v->sweep_per_frame = (float)in->sweep / 4.0f / (float)v->rate;   /* every kind of WAVES */
     if (in->type == PK_SHARK) {
         shark_start(v, in);
+    } else if (in->type == PK_TIDAL) {
+        tidal_start(v, in);
     } else {
         v->sub = (float)in->engine[PK_WV_SUB] / 255.0f;
         const float det = (float)in->engine[PK_WV_DETUNE] / 255.0f;
@@ -654,6 +693,31 @@ static float crushed(const PkVoice *v, float y)
     return pk_roundf(y * half) / half;
 }
 
+/* sin at a 32-bit phase (a fraction of a cycle): the half it lies in folded to a quarter each side of 0 */
+static float sin_phase(uint32_t ph)
+{
+    const int32_t q = (int32_t)((ph + 0x40000000u) & 0x80000000u ? 0x80000000u - ph : ph);
+    const float x = (float)q * (1.0f / 1073741824.0f), x2 = x * x;                     /* -1 .. 1: a quarter turn */
+    return x * (1.5707963f + x2 * (-0.6459641f + x2 * (0.0796926f + x2 * (-0.0046818f + x2 * 0.0001604f))));
+}
+
+/* turns as a phase */
+static uint32_t turns(float x) { return (uint32_t)(int32_t)(x * 16777216.0f) << 8; }
+
+/* TIDAL, a frame: the modulator (fed back as the mean of its last two values), into the note's phase */
+static float tidal(PkVoice *v)
+{
+    const float m = sin_phase(v->ph2 + turns(v->td_fb_now * (v->td_m[0] + v->td_m[1])));
+    v->td_m[1] = v->td_m[0];
+    v->td_m[0] = m;
+    v->ph2 += v->dph2;
+    if (v->td_now < 0.0f)
+        v->td_now = v->td_to;
+    v->td_now += 0.05f * (v->td_to - v->td_now);           /* (the matrix moves it every 16 frames: no steps) */
+    v->td_env = v->td_env * v->td_env_mul + 1.0e-20f;      /* (never so small that it slows) */
+    return sin_phase(v->ph + turns(v->td_now * v->td_env * m));
+}
+
 static float oscillator(PkVoice *v)
 {
     float y = 0.0f;
@@ -662,6 +726,7 @@ static float oscillator(PkVoice *v)
     case PK_WAVE:
         y = pitched(v, v->ph, v->inc);
         break;
+    case PK_TIDAL: y = tidal(v); break;
     case PK_NOISE:
         if (v->shape == PK_NOISE_METAL) {
             static const float ratios[6] = {1.0f, 1.4827f, 1.8003f, 2.5460f, 2.6303f, 3.8968f};
@@ -798,6 +863,10 @@ static void voice_modulate(PkVoice *v)
             v->mod_eng2 = eng2;
             shark_tune(v);
             shark_levels(v);
+        } else if (v->type == PK_TIDAL) {                      /* TIDAL's: all of INDEX; RATIO an octave */
+            v->mod_eng1 = eng1;
+            v->mod_eng2 = eng2;
+            tidal_tune(v);
         }
         v->mod_vol_to = vol;
         v->mod_vol_step = (vol - v->mod_vol) * (1.0f / 16.0f);
@@ -945,9 +1014,12 @@ void pk_voice_cycle(const PkInstrument *in, const int16_t *tables, float *out, i
         }
         return;
     }
-    const float cycles = v.sub > 0.0f ? 2.0f : 1.0f;       /* (SUB repeats every second one) */
+    /* (SUB, and a TIDAL's half ratios, repeat every second one) */
+    const float cycles = v.sub > 0.0f || (v.type == PK_TIDAL && pk_floorf(v.td_ratio) != v.td_ratio) ? 2.0f : 1.0f;
     v.inc = cycles / (float)points;
     v.dph = (uint32_t)(int32_t)(v.inc * 4294967296.0f);
+    v.dph2 = (uint32_t)(int32_t)(v.inc * v.td_ratio * 4294967296.0f);   /* (TIDAL's modulator) */
+    v.td_env_mul = 1.0f;
     v.detune = 0.0f;                                       /* (a cycle: the second oscillator would not repeat) */
     if (v.type == PK_WAVE && v.tables) {
         int level = PK_WAVE_LEVELS - 1;

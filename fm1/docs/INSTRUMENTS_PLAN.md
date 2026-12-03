@@ -176,6 +176,16 @@ sends miss half their audio blocks, guard and all. **Measure each engine's step 
 - **The audio is built for speed** (`app/audio.c`, -O2; the rest for size), and a silent track is passed over.
 - **Running it from RAM** (PLAT_RAM_CODE) was tried and left out: no faster.
 
+### TIDAL as built (2026-12-03)
+
+- **Two sines**, the second into the first's phase: RATIO (16 of them) on INS; INDEX, FEEDBACK, DECAY (the index's) and
+  FINE on DTL; its matrix rows INDEX (all of it) and RATIO (an octave).
+- **Clean at the top:** the index and the feedback are held to the overtones that fit below half the rate. Measured over
+  six ratios, notes 45-105 and all of INDEX and FEEDBACK, what falls where no overtone belongs is 39 dB down or more
+  (8 dB, before the limit followed the feedback).
+- **Load** (as an FM-1 is, 8 tracks at 140 BPM): 62.1 % (WAVES 57.0 %, SHARK 52.6 %).
+- The screens describe an engine in a table now (`ENGINE_UI`): a new one is a row there.
+
 ## Each engine's step
 
 1. A decision record: controls, ranges, defaults, its two matrix rows.

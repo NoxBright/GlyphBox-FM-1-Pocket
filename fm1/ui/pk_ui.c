@@ -602,8 +602,9 @@ static const char *const HELP[] = {
     "NAME, A LETTER AT A TIME. TYPE: THE",
     "ENGINE. WAVES: A PULSE, 8 SHAPES OR 7",
     "NOISES (WAVE). SHARK: A SUPERSAW, 1 TO",
-    "9 SAWS (SAWS). THE LAST TWO ROWS HAVE",
-    "FOUR VALUES EACH, ON K1-K4:",
+    "9 SAWS (SAWS). TIDAL: FM, TWO SINES",
+    "(RATIO: THE SECOND'S PITCH). THE LAST",
+    "TWO ROWS HAVE FOUR VALUES, ON K1-K4:",
     "FLT    THE FILTER: MODE, CUTOFF, RESO,",
     "       KEY (HIGHER NOTES BRIGHTER).",
     "PITCH  A DROP OR RISE AT THE START",
@@ -623,6 +624,10 @@ static const char *const HELP[] = {
     "SHARK: SAWS, K1-K3 DETUNE (THE OUTER",
     "ONES, UP TO A SEMITONE OFF), MIX (THE",
     "SIDE ONES' LEVEL), SPREAD (HOW WIDE).",
+    "TIDAL: FM, K1-K4 INDEX (HOW BRIGHT),",
+    "FEEDBACK (ROUGHER), DECAY (THE INDEX",
+    "DIES AWAY; 00 IT STAYS), FINE (THE",
+    "SECOND SINE A LITTLE OFF: IT BEATS).",
     "SWEEP: THE PITCH SLIDES. EDIT: THE",
     "MATRIX.",
     "",
@@ -633,7 +638,8 @@ static const char *const HELP[] = {
     "EACH NOTE), DESTINATIONS DOWN (PITCH,",
     "CUTOFF, RESO, VOLUME, PAN, THEN THE",
     "ENGINE'S OWN: WAVES' DUTY AND FOLD,",
-    "SHARK'S DETUNE AND SPREAD).",
+    "SHARK'S DETUNE AND SPREAD, TIDAL'S",
+    "INDEX AND RATIO).",
     "ALGO AND PRESET MOVE; K1 THE AMOUNT,",
     "+/- (THE FIRST CLICK: 40); REC CLEARS",
     "IT. AT +7F: PITCH 12 SEMITONES, CUTOFF",
@@ -1390,6 +1396,37 @@ static void synth_label(const Canvas *c, const char *label, int selected)
 }
 
 /* INS 00 NAME, as a page's first line */
+/* An engine's own settings on the screens: its first (engine byte 0) is on INSTRUMENT, the next ones are DTL's first row,
+ * K1 on. WAVES has its own way (its first is the kind, its DUTY the instrument's shape). */
+typedef struct {
+    const char *first, *first_hint, *row, *row_hint;
+    uint8_t knobs;                                         /* how many on DTL's row */
+    uint8_t is_signed;                                     /* a bit per knob */
+} EngineUi;
+static const EngineUi ENGINE_UI[PK_ENGINES] = {
+    {"", "", "", "", 0, 0},
+    {"WAVE", "K1 WAVE", "OSC", "K1 DUTY  K2 SUB  K3 DETUNE  K4 FOLD", 4, 0},
+    {"SAWS", "K1 HOW MANY SAWS", "SAWS", "K1 DETUNE  K2 MIX  K3 SPREAD", 3, 0},
+    {"RATIO", "K1 THE MODULATOR'S PITCH", "FM", "K1 INDEX  K2 FEEDBK  K3 DECAY  K4 FINE", 4, 8},
+};
+
+/* the engine's first setting as text, and turned */
+static void engine_first(char *out, const PkInstrument *in)
+{
+    if (in->type == PK_SHARK) {
+        decn(out, pk_shark_saws(in));
+    } else if (in->type == PK_TIDAL) {
+        const unsigned r = (unsigned)(pk_tidal_ratio(in) * 100.0f + 0.5f);
+        decn(out, r / 100u);
+        if (r % 100u) {
+            const char f[4] = {'.', (char)('0' + r / 10u % 10u), r % 10u ? (char)('0' + r % 10u) : (char)0, 0};
+            cat(out, f);
+        }
+    } else {
+        wave_name(out, in);
+    }
+}
+
 /* INS 00 NAME, the instrument under K1 */
 static void inst_row_line(const Canvas *c, const PkUi *ui, const PkInstrument *in, int selected)
 {
@@ -1435,14 +1472,9 @@ static void draw_instrument_line(const Canvas *c, const PkUi *ui, const PkSong *
         }
         break;
     case 2:
-        /* the engine's first choice: WAVES' wave, SHARK's saws */
-        if (in->type == PK_SHARK) {
-            decn(t, pk_shark_saws(in));
-            field(c, 0, y, "SAWS", t, PK_C_VALUE, row == IR_SHAPE);
-        } else {
-            wave_name(t, in);
-            field(c, 0, y, "WAVE", t, PK_C_NAME, row == IR_SHAPE);
-        }
+        engine_first(t, in);
+        field(c, 0, y, ENGINE_UI[pk_engine_of(in->type)].first, t, in->type == PK_SHARK || in->type == PK_TIDAL ? PK_C_VALUE : PK_C_NAME,
+              row == IR_SHAPE);
         break;
     case 3:
         hex2(t, (uint8_t)in->fine);
@@ -1478,9 +1510,9 @@ static void draw_instrument_line(const Canvas *c, const PkUi *ui, const PkSong *
         static const char *const hints[IR_ROWS] = {
             "K1 INSTRUMENT  ALGO > ITS NAME", "K1 ENGINE  ALGO > VOLUME", "K1 WAVE", "K1 FINE TUNE  ALGO > CRUSH",
             "K1 MODE  K2 CUTOFF  K3 RESO  K4 KEY", "K1 DROP  K2 TIME  K3 GLIDE  K4 PAN"};
-        hint_line(c, row == IR_INS && col                          ? "K1 THE LETTER  ALGO THE NEXT"
-                     : row == IR_SHAPE && in->type == PK_SHARK ? "K1 HOW MANY SAWS"
-                                                               : hints[row % IR_ROWS]);
+        hint_line(c, row == IR_INS && col ? "K1 THE LETTER  ALGO THE NEXT"
+                     : row == IR_SHAPE ? ENGINE_UI[pk_engine_of(in->type)].first_hint
+                                       : hints[row % IR_ROWS]);
         break;
     }
     default: break;
@@ -1635,16 +1667,20 @@ static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, i
     }
     switch (i) {
     case 0: {
-        if (in->type == PK_SHARK) {
-            synth_label(c, "SAWS", row == DT_OSC);
-            for (int k = 0; k < 3; k++) {
-                hex2(t, in->engine[PK_SH_DETUNE + k]);
-                text(c, 72 + 42 * k, y, t, 2, in->engine[PK_SH_DETUNE + k] ? PK_C_VALUE : PK_C_EMPTY);
+        const EngineUi *const eu = &ENGINE_UI[pk_engine_of(in->type)];
+        synth_label(c, eu->row, row == DT_OSC);
+        if (pk_engine_of(in->type) != PK_ENG_WAVES) {
+            for (int k = 0; k < eu->knobs; k++) {
+                const uint8_t b = in->engine[1 + k];
+                if (eu->is_signed >> k & 1u)
+                    signed_hex(t, (int8_t)b);
+                else
+                    hex2(t, b);
+                text(c, 72 + 42 * k, y, t, 2, b ? PK_C_VALUE : PK_C_EMPTY);
             }
             break;
         }
         /* OSC: DUTY (a pulse's), SUB, DETUNE (not a noise's), FOLD */
-        synth_label(c, "OSC", row == DT_OSC);
         const uint8_t v[4] = {in->shape, in->engine[PK_WV_SUB], in->engine[PK_WV_DETUNE], in->engine[PK_WV_FOLD]};
         const int has[4] = {in->type == PK_PULSE, 1, in->type != PK_NOISE, 1};
         for (int k = 0; k < 4; k++) {
@@ -1663,8 +1699,7 @@ static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, i
         break;
     case 2:
         hint_line(c, row != DT_OSC              ? "K1 SWEEP: THE PITCH SLIDES, +/-"
-                     : in->type == PK_SHARK ? "K1 DETUNE  K2 MIX  K3 SPREAD"
-                                            : "K1 DUTY  K2 SUB  K3 DETUNE  K4 FOLD");
+                                            : ENGINE_UI[pk_engine_of(in->type)].row_hint);
         break;
     case 15: hint_line(c, "EDIT: THE MATRIX, WHAT MOVES WHAT."); break;
     default: break;
@@ -2001,11 +2036,17 @@ static int turn_detail(PkUi *ui, PkSong *s, const int8_t *enc)
         return 0;
     switch (ui->dtl_row) {
     case DT_OSC:
-        if (in->type == PK_SHARK) {
-            if (k1) in->engine[PK_SH_DETUNE] = clamp_byte(in->engine[PK_SH_DETUNE] + accel(k1));
-            if (k2) in->engine[PK_SH_MIX] = clamp_byte(in->engine[PK_SH_MIX] + accel(k2));
-            if (k3) in->engine[PK_SH_SPREAD] = clamp_byte(in->engine[PK_SH_SPREAD] + accel(k3));
-            return k1 || k2 || k3;
+        if (pk_engine_of(in->type) != PK_ENG_WAVES) {
+            const EngineUi *const eu = &ENGINE_UI[pk_engine_of(in->type)];
+            int any = 0;
+            for (int k = 0; k < eu->knobs; k++) {
+                const int d = enc[PK_E_K1 + k];
+                uint8_t *const b = &in->engine[1 + k];
+                if (d)
+                    *b = eu->is_signed >> k & 1u ? (uint8_t)(int8_t)ui_clamp((int8_t)*b + accel(d), -127, 127) : clamp_byte(*b + accel(d));
+                any |= d;
+            }
+            return any != 0;
         }
         if (k1 && in->type == PK_PULSE)
             in->shape = (uint8_t)ui_clamp(in->shape + accel(k1), 1, 255);
@@ -2215,6 +2256,10 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
         case IR_SHAPE:
             if (in->type == PK_SHARK) {
                 in->engine[PK_SH_SAWS] = (uint8_t)ui_clamp(pk_shark_saws(in) + 2 * k1, 1, PK_SH_MAX);
+                return 1;
+            }
+            if (in->type == PK_TIDAL) {
+                in->engine[PK_TD_RATIO] = (uint8_t)ui_clamp((in->engine[PK_TD_RATIO] & (PK_TD_RATIOS - 1)) + k1, 0, PK_TD_RATIOS - 1);
                 return 1;
             }
             set_wave(in, ui_clamp(wave_index(in) + k1, 0, WAVES_WAVES - 1));

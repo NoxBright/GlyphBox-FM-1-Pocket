@@ -68,15 +68,16 @@ const char *pk_command_name(uint8_t cmd);   /* "ARPEGGIO" .. */
 
 /* Instrument types: the desktop's chip instruments. PULSE, WAVE and NOISE are the kinds of one engine, WAVES (its
  * WAVE control picks one): an instrument changes kind without changing engine. */
-enum { PK_NONE = 0, PK_PULSE, PK_WAVE, PK_NOISE, PK_SHARK, PK_TYPES };
+enum { PK_NONE = 0, PK_PULSE, PK_WAVE, PK_NOISE, PK_SHARK, PK_TIDAL, PK_TYPES };
 /* The engines, and an instrument type's engine */
-enum { PK_ENG_NONE = 0, PK_ENG_WAVES, PK_ENG_SHARK, PK_ENGINES };
+enum { PK_ENG_NONE = 0, PK_ENG_WAVES, PK_ENG_SHARK, PK_ENG_TIDAL, PK_ENGINES };
 static inline uint8_t pk_engine_of(uint8_t type)
 {
-    return type >= PK_PULSE && type <= PK_NOISE ? PK_ENG_WAVES : type == PK_SHARK ? PK_ENG_SHARK : PK_ENG_NONE;
+    return type >= PK_PULSE && type <= PK_NOISE ? PK_ENG_WAVES : type == PK_SHARK ? PK_ENG_SHARK
+           : type == PK_TIDAL                        ? PK_ENG_TIDAL : PK_ENG_NONE;
 }
 uint8_t pk_engine_type(uint8_t engine);       /* the type an engine starts as (WAVES: a pulse) */
-const char *pk_engine_name(uint8_t engine);   /* "NONE", "WAVES", "SHARK" */
+const char *pk_engine_name(uint8_t engine);   /* "NONE", "WAVES", "SHARK", "TIDAL" */
 /* An engine's own settings: a block of this many bytes in each instrument. WAVES': SUB (a square an octave down,
  * its level), DETUNE (a second oscillator, up to a semitone apart: PULSE and WAVE), FOLD (a sine wavefolder), and
  * the pulse's duty kept while another kind is chosen (00: never set). */
@@ -86,6 +87,11 @@ enum { PK_WV_SUB, PK_WV_DETUNE, PK_WV_FOLD, PK_WV_DUTY_KEPT };
  * (v/FF)^2 semitones; the rest evenly between), MIX (the side ones' level), SPREAD (how wide they stand) */
 enum { PK_SH_SAWS, PK_SH_DETUNE, PK_SH_MIX, PK_SH_SPREAD };
 enum { PK_SH_MAX = 9 };
+/* TIDAL's, two sines, one moving the other's phase: RATIO (the modulator's pitch to the note's, one of 16), INDEX (how
+ * much it moves it, (v/FF)^2 x 8 radians, less on high notes), FEEDBACK (the modulator into itself), DECAY (how fast
+ * the index dies away; 00 it does not), FINE (the modulator a little off, signed, up to a semitone) */
+enum { PK_TD_RATIO, PK_TD_INDEX, PK_TD_FEEDBACK, PK_TD_DECAY, PK_TD_FINE };
+enum { PK_TD_RATIOS = 16 };
 /* The modulation matrix: its sources (columns) and destinations (rows). At an amount of +7F a source at its top
  * moves PITCH 12 semitones (amount x |amount|: fine at small ones), CUTOFF 6 octaves, RESO all of it, VOLUME all of
  * it (full at the source's top; a negative amount: at its bottom), PAN all the way; ENG 1 and ENG 2 are the engine's
@@ -149,6 +155,7 @@ typedef struct {
     int8_t matrix[PK_MX_SOURCES][PK_MX_DESTS];
 } PkInstrument;
 uint8_t pk_shark_saws(const PkInstrument *in);   /* 1, 3, 5, 7 or 9 (a byte that is none of them: 7) */
+float pk_tidal_ratio(const PkInstrument *in);    /* 0.25 .. 14 (FINE apart) */
 enum { PK_LFO_SHAPES = 5 };
 
 /* The mixer: each track's channel strip as the desktop's (volume (v/FF)^2, pan as a balance, 80 the centre), its
@@ -298,6 +305,9 @@ typedef struct {
     uint32_t sh_ph[PK_SH_MAX], sh_dph[PK_SH_MAX];
     float sh_out[2][16];            /* its next 16 frames, left and right (right: only in stereo) */
     float sh_l[PK_SH_MAX], sh_r[PK_SH_MAX], sh_detune, sh_spread, sh_mix, mod_eng1, mod_eng2;
+    /* TIDAL (its modulator's phase: ph2): the ratio, the index as set (0..1), as it is to be and as it is (in turns:
+     * it glides there), its envelope, the feedback and the modulator's last two values */
+    float td_ratio, td_index, td_to, td_now, td_env, td_env_mul, td_fb, td_fb_now, td_m[2];
     float dc;                       /* the folded wave's average, taken out of it */
     uint8_t folds;                  /* FOLD set, or moved by the matrix */
     uint8_t wv_on;                  /* any of them on (or FOLD in the matrix): else none of their work is done */
