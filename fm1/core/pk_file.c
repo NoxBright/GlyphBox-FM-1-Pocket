@@ -293,6 +293,7 @@ int pk_song_read(PkSong *s, const uint8_t *in, uint32_t n)
         in_->lfo2_sync = m[6] ? 1 : 0;
         for (int k = 0; k < PK_MX_SOURCES * PK_MX_DESTS; k++)
             (&in_->matrix[0][0])[k] = pkf_amount(m[7 + k]);
+        pk_instrument_fill(in_);                          /* (0.2's first build left a new instrument silent) */
     }
     PkMix *m = &s->mix;
     for (int t = 0; t < PK_TRACKS; t++) {

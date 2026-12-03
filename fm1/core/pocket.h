@@ -219,6 +219,9 @@ void pk_song_demo(PkSong *s);
 void pk_song_starter(PkSong *s);
 /* A chip instrument with the desktop's defaults: volume C0, duty 80 (PULSE), envelope off. */
 PkInstrument pk_instrument(uint8_t type, const char *name);
+/* An empty slot (all 0) given an engine: what every engine shares at its defaults too, else it is silent. One set up
+ * already is left as it is. */
+void pk_instrument_fill(PkInstrument *in);
 
 /* ------------------------------------------------------------------ sequencer --- */
 

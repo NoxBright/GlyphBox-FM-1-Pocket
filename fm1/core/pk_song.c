@@ -94,6 +94,20 @@ PkInstrument pk_instrument(uint8_t type, const char *name)
     return in;
 }
 
+void pk_instrument_fill(PkInstrument *in)
+{
+    if (in->type == PK_NONE || in->flt_cutoff || in->pitch_time || in->lfo2_rate || in->env2_d || in->env2_r)
+        return;                                  /* (none of them is 0 on an instrument made with pk_instrument) */
+    const PkInstrument fresh = pk_instrument(in->type, 0);
+    in->volume = in->volume ? in->volume : fresh.volume;
+    in->sustain = in->sustain || in->decay ? in->sustain : fresh.sustain;
+    in->flt_cutoff = fresh.flt_cutoff;
+    in->pitch_time = fresh.pitch_time;
+    in->lfo2_rate = fresh.lfo2_rate;
+    in->env2_d = fresh.env2_d;
+    in->env2_r = fresh.env2_r;
+}
+
 static void transposed(PkSong *s, int to, int from, int semitones)
 {
     s->phrases[to] = s->phrases[from];

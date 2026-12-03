@@ -2347,6 +2347,7 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
                         in->engine[i] = fresh.engine[i];
                     for (int k = 0; k < PK_MX_SOURCES; k++)
                         in->matrix[k][PK_DST_ENG1] = in->matrix[k][PK_DST_ENG2] = 0;
+                    pk_instrument_fill(in);            /* (an empty slot: those at their defaults too) */
                 }
             }
             return 1;

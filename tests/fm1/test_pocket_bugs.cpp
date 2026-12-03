@@ -375,3 +375,43 @@ TEST_CASE("pocket bugs: a note played by hand goes through its track: its send t
     CHECK(power(play(3, [](PkMix& m) { m.volume[3] = 0; }), 100, kRate) == 0.0);
     CHECK(power(play(3, [](PkMix& m) { m.mute = 1u << 3; }), 0, 2205) > 0.5 * power(dry, 0, 2205));
 }
+
+TEST_CASE("pocket bugs: an engine chosen for an empty instrument sounds, in every slot; one saved silent is mended")
+{
+    auto s = std::make_unique<PkSong>(), back = std::make_unique<PkSong>();
+    PkUi ui;
+    PkSeq q;
+    pk_seq_init(&q, kRate);
+    for (int slot = 4; slot < PK_INSTRUMENTS; ++slot) {
+        for (int engine = PK_ENG_WAVES; engine < PK_ENGINES; ++engine) {
+            pk_song_starter(s.get()); // as a new song has them: 04 on are empty
+            pk_ui_init(&ui, nullptr, tables().data(), 0);
+            ui.screen = ui.tab = PK_SCR_INSTRUMENT;
+            ui.instrument = static_cast<std::uint8_t>(slot);
+            PkInput i{};
+            i.key_down = -1;
+            i.enc[PK_E_ROW] = 1; // TYPE
+            pk_ui_input(&ui, s.get(), &q, &i);
+            i.enc[PK_E_ROW] = 0;
+            i.enc[PK_E_K1] = static_cast<std::int8_t>(engine);
+            pk_ui_input(&ui, s.get(), &q, &i);
+            REQUIRE(pk_engine_of(s->instruments[slot].type) == engine);
+            PkVoice v = start(s->instruments[slot], 57);
+            INFO("instrument ", slot, " engine ", engine);
+            CHECK(power(run(v, 4000), 0, 4000) > 0.001);
+        }
+    }
+    PkInstrument& in = s->instruments[7]; // as it was left before: an engine, all it shares with the others 0
+    in = PkInstrument{};
+    in.type = PK_PULSE;
+    in.shape = 0x80;
+    std::vector<std::uint8_t> bytes;
+    pk_song_write(s.get(), [](void* c, const std::uint8_t* b, std::uint32_t n) {
+        auto* v = static_cast<std::vector<std::uint8_t>*>(c);
+        v->insert(v->end(), b, b + n);
+    }, &bytes);
+    REQUIRE(pk_song_read(back.get(), bytes.data(), static_cast<std::uint32_t>(bytes.size())) == 0);
+    PkVoice v = start(back->instruments[7], 57);
+    CHECK(power(run(v, 4000), 0, 4000) > 0.001);
+    CHECK(back->instruments[8].type == PK_NONE);
+}
