@@ -352,6 +352,7 @@ void app_frame(void)
         engine.peak[t] = 0;
         ui.meter[t] = (uint8_t)(peak > fall ? peak : fall);
     }
+    ui.position = (uint16_t)(1 + pk_engine_position(&engine, ui.instrument));
     /* every line drawn into the strip, sent only when its pixels changed (a whole screen takes ~80 ms on the SPI) */
     for (int line = 0; line < PK_UI_LINES; line++) {
         const int h = pk_ui_line_h(line);

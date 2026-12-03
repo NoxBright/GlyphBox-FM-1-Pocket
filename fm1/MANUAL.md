@@ -150,6 +150,9 @@ The last two rows have four values each, on **K1-K4**:
 The instrument's engine in detail, with a picture of the wave it makes. **PRESET** chooses the row, **K1-K4** set it;
 the header's `INS` says which instrument. **EDIT** opens the MATRIX.
 
+CEPH's picture is its whole table: eight waves one behind the other, the one that sounds lit. As a note plays, it moves
+with whatever moves POSITION.
+
 | Row | K1 | K2 | K3 | K4 |
 |---|---|---|---|---|
 | OSC (WAVES) | DUTY: a pulse's width, `01`–`FF`, `80` = 50 % (`--` for the other waves) | SUB: a square an octave down, its level | DETUNE: a second oscillator, up to a semitone off, the two either side of the note (`--` for a noise) | FOLD: a wavefolder, `00` off |

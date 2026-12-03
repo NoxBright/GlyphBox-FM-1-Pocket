@@ -1007,6 +1007,31 @@ TEST_CASE("pocket CEPH: its tables and POSITION, the WARPs, its matrix rows; any
     CHECK(whole == pocketNote(in, 45, 8000));
 }
 
+TEST_CASE("pocket CEPH: the engine tells where in the table a sounding note is (DETAIL's picture)")
+{
+    const auto s = std::make_unique<PkSong>();
+    pk_song_clear(s.get());
+    PkInstrument& in = s->instruments[3];
+    in = pk_instrument(PK_CEPH, "CEPH");
+    in.engine[PK_CP_POSITION] = 0;
+    in.env2_s = 0xFF;
+    s->phrases[0].steps[0].note = 45;
+    s->phrases[0].steps[0].instrument = 3;
+    const auto e = std::make_unique<PkEngine>();
+    pk_engine_init(e.get(), 44100, waves().data());
+    std::vector<float> out(2 * 4000);
+    CHECK(pk_engine_position(e.get(), 3) == -1);
+    pk_seq_play_phrase(&e->seq, s.get(), 0, 0);
+    pk_engine_render(e.get(), s.get(), out.data(), 4000);
+    CHECK(pk_engine_position(e.get(), 3) == 0);
+    CHECK(pk_engine_position(e.get(), 2) == -1); // (another instrument's)
+    in.matrix[PK_SRC_ENV2][PK_DST_ENG1] = 127;   // ENV 2 moves it all the way
+    pk_engine_panic(e.get());
+    pk_seq_play_phrase(&e->seq, s.get(), 0, 0);
+    pk_engine_render(e.get(), s.get(), out.data(), 4000);
+    CHECK(pk_engine_position(e.get(), 3) >= 250);
+}
+
 TEST_CASE("pocket SHARK: 1 to 9 saws, DETUNE, MIX and SPREAD; its matrix rows; any block size")
 {
     const PkInstrument shark = pk_instrument(PK_SHARK, "SHARK"); // seven saws, the desktop's defaults

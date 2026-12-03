@@ -1401,8 +1401,10 @@ void pk_voice_cycle(const PkInstrument *in, const int16_t *tables, float *out, i
     v.dph = (uint32_t)(int32_t)(v.inc * 4294967296.0f);
     v.dph2 = (uint32_t)(int32_t)(v.inc * v.td_ratio * 4294967296.0f);   /* (TIDAL's modulator) */
     v.td_env_mul = 1.0f;
-    if (v.type == PK_CEPH)
+    if (v.type == PK_CEPH) {                               /* (as a low note has it: all its overtones, all of its warp) */
+        v.inc = 0.0003f;
         ceph_tune(&v);
+    }
     v.detune = 0.0f;                                       /* (a cycle: the second oscillator would not repeat) */
     if (v.type == PK_WAVE && v.tables) {
         int level = PK_WAVE_LEVELS - 1;

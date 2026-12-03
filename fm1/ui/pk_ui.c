@@ -496,6 +496,56 @@ static void draw_waveform(const Canvas *c, const PkUi *ui, const PkInstrument *i
     draw_curve(c, x + 4, ys, n, y + 4, y + h - 4, PK_C_TITLE);
 }
 
+/* CEPH's wavetable in the box (x, y, w, h): its eight waves one behind the other, the first in front, and over them the
+ * one that sounds (or will): where POSITION is, or a sounding note has been moved to */
+enum { WT_N = 80, WT_AMP = 24, WT_DX = 8, WT_DY = 14 };
+static void wavetable_curve(const PkUi *ui, const PkInstrument *in, int position, int8_t *out)
+{
+    float cycle[WT_N];
+    PkInstrument at = *in;
+    at.engine[PK_CP_POSITION] = (uint8_t)position;
+    pk_voice_cycle(&at, ui->tables, cycle, WT_N);
+    for (int i = 0; i < WT_N; i++) {
+        const int y = (int)(cycle[i] * (float)WT_AMP / 1.2f);   /* (a wave's peak) */
+        out[i] = (int8_t)(y < -WT_AMP ? -WT_AMP : y > WT_AMP ? WT_AMP : y);
+    }
+}
+
+static void draw_wavetable(const Canvas *c, const PkUi *ui, const PkInstrument *in, int x, int y, int w, int h)
+{
+    /* the screen is drawn in strips, many times a second: the curves are worked out only when they change */
+    static int8_t waves[PK_CP_FRAMES + 1][WT_N];
+    static uint32_t drawn, drawn_at;
+    frame_rect(c, x, y, w, h, PK_C_GRID);
+    if (y + h <= c->y0 || y >= c->y0 + c->h)
+        return;
+    const uint32_t key = 0x80000000u | (uint32_t)in->crush << 24 | (uint32_t)in->engine[PK_CP_TABLE] << 16 |
+                         (uint32_t)in->engine[PK_CP_WARP] << 8 | in->engine[PK_CP_AMOUNT];
+    const int position = ui->position ? ui->position - 1 : in->engine[PK_CP_POSITION];
+    if (key != drawn)
+        for (int k = 0; k < PK_CP_FRAMES; k++)
+            wavetable_curve(ui, in, k * 255 / (PK_CP_FRAMES - 1), waves[k]);
+    if (key != drawn || drawn_at != (uint32_t)position)
+        wavetable_curve(ui, in, position, waves[PK_CP_FRAMES]);
+    drawn = key;
+    drawn_at = (uint32_t)position;
+    const int left = x + 8, base = y + h - 8 - WT_AMP;
+    for (int k = PK_CP_FRAMES - 1; k >= -1; k--) {         /* the farthest first; last the one that sounds */
+        const int8_t *const wave = waves[k < 0 ? PK_CP_FRAMES : k];
+        const int depth = k < 0 ? position * (PK_CP_FRAMES - 1) : k * 255;
+        const int mid = base - depth * WT_DY / 255, x0 = (left + depth * WT_DX / 255) & ~1;
+        if (mid + WT_AMP + 2 <= c->y0 || mid - WT_AMP >= c->y0 + c->h)
+            continue;
+        int ys[WT_N];
+        for (int i = 0; i < WT_N; i++) {
+            ys[i] = mid - wave[i];
+            if (k >= 0)                                    /* it hides what is behind it */
+                fill_rect(c, x0 + 2 * i, ys[i] & ~1, 2, mid + WT_AMP - (ys[i] & ~1), PK_C_PANEL);
+        }
+        draw_curve(c, x0, ys, WT_N, y + 4, y + h - 4, k < 0 ? PK_C_TITLE : PK_C_LABEL);
+    }
+}
+
 static void field(const Canvas *c, int x, int y, const char *label, const char *value, int role, int selected)
 {
     const int vx = text(c, x, y, label, 2, selected ? PK_C_TEXT : PK_C_LABEL) + 12;
@@ -1743,7 +1793,9 @@ static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, i
     case 15: hint_line(c, "EDIT: THE MATRIX, WHAT MOVES WHAT."); break;
     default: break;
     }
-    if (i >= 3 && i <= 14)
+    if (i >= 3 && i <= 14 && in->type == PK_CEPH)
+        draw_wavetable(c, ui, in, 4, pk_ui_line_y(4), 232, 12 * PK_UI_LINE_H - 2);
+    else if (i >= 3 && i <= 14)
         draw_waveform(c, ui, in, 4, pk_ui_line_y(4), 232, 12 * PK_UI_LINE_H - 2);
 }
 

@@ -115,6 +115,7 @@ typedef struct {
     char message[21];               /* shown in the header for a moment */
     uint8_t message_frames;
     uint8_t meter[PK_TRACKS];       /* each track's level for the mixer, 0-255 (the app fills it) */
+    uint16_t position;              /* 1 + where in its wavetable a sounding note is, 0: none (the app fills it) */
     const uint8_t (*font)[7];       /* Torrent: 95 glyphs from ' ', 7 rows each, MSB = left pixel */
     const int16_t *tables;          /* the WAVE tables (pk_waves_build), for the waveform */
     uint16_t colour[PK_THEMES][PK_C_COUNT];   /* RGB565, byte-swapped if the screen wants it */

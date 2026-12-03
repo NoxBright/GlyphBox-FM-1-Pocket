@@ -402,6 +402,7 @@ enum { PK_ENGINE_BLOCK = 64, PK_ENGINE_EVENTS = 48 };
 typedef struct {
     PkVoice voice[2];
     uint8_t main;           /* which of voice[] is the sounding note */
+    uint8_t instrument;     /* ... and its instrument */
     float instrument_gain, column_gain;
     uint8_t level;
     float gain_l, gain_r;   /* the strip's gains reached, gliding to the mixer's */
@@ -445,6 +446,8 @@ void pk_engine_init(PkEngine *e, uint32_t rate, const int16_t *tables);
 /* A block took nearly all its time (the app's overload hook, in the audio interrupt): the notes already fading out
  * are cut in 1.5 ms, and for 10 s so is each note a new one replaces. Held notes are left alone. */
 void pk_engine_overload(PkEngine *e);
+/* Where in its wavetable a sounding note of this CEPH instrument is now (with what moves it), 0-255, or -1: none */
+int pk_engine_position(const PkEngine *e, uint8_t instrument);
 /* Renders `frames` stereo frames of the song as floats (full scale 1.0), adding nothing: out is overwritten. */
 void pk_engine_render(PkEngine *e, const PkSong *s, float *out, uint32_t frames);
 void pk_engine_panic(PkEngine *e);       /* silence at once, the delay's echoes too (the line is not cleared: it is

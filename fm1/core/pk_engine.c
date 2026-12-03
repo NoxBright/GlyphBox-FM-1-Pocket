@@ -241,6 +241,17 @@ void pk_engine_overload(PkEngine *e)
 
 static float level_gain(uint8_t level) { return level == 0xFF ? 1.0f : (float)level / 255.0f; }
 
+int pk_engine_position(const PkEngine *e, uint8_t instrument)
+{
+    for (int t = 0; t < PK_TRACKS; t++) {
+        const PkTrackVoices *const tv = &e->tracks[t];
+        const PkVoice *const v = &tv->voice[tv->main];
+        if (v->active && v->type == PK_CEPH && tv->instrument == instrument)
+            return (int)(v->cp_pos * (255.0f / (float)(PK_CP_FRAMES - 1)) + 0.5f);
+    }
+    return -1;
+}
+
 static void apply(PkEngine *e, const PkSong *s, const PkEvent *ev)
 {
     PkTrackVoices *tv = &e->tracks[ev->track];
@@ -268,6 +279,7 @@ static void apply(PkEngine *e, const PkSong *s, const PkEvent *ev)
             const PkInstrument *in = &s->instruments[ev->instrument];
             tv->column_gain = ev->has_volume ? pk_volume_gain(ev->volume) : 1.0f;
             tv->level = ev->level;
+            tv->instrument = ev->instrument;
             tv->instrument_gain = pk_volume_gain(in->volume);
             pk_voice_start(main, in, ev->note, tv->instrument_gain * tv->column_gain * level_gain(ev->level),
                            e->rate, e->tables, (float)e->rate * 60.0f / (float)(s->tempo ? s->tempo : 120));

@@ -209,6 +209,8 @@ sends miss half their audio blocks, guard and all. **Measure each engine's step 
 
 - **Eight tables of eight waves**, GlyphBox's own (`app/tools/gen_ceph.py`): TABLE on INS; POSITION, WARP (BEND, RIP,
   SQUEEZE, SYNC) and AMOUNT on DTL; its matrix rows POSITION and WARP. Two neighbouring waves are read and mixed.
+- **DTL shows the table in 3D:** its eight waves one behind the other, warped as they sound, the one at POSITION lit; it
+  follows a playing note (`pk_engine_position`).
 - **Its tables are in the flash**, 155,648 B, read from there as it plays: no copy in RAM is needed.
 - **Clean:** each wave is kept at seven brightnesses. The worst of all tables and positions, notes 33-105: what falls where
   no overtone belongs is 30 dB down or more; warped, 32 dB, but 26 dB for SQUEEZE and 28 dB for SYNC at the top.

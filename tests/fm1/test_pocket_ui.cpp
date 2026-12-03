@@ -1124,6 +1124,11 @@ TEST_CASE("pocket ui: every screen matches its golden image")
         r.song->instruments[3].engine[PK_CP_WARP] = PK_CW_SYNC;
         r.song->instruments[3].engine[PK_CP_AMOUNT] = 0x40;
         checkGolden("detail_ceph", r.screen());
+        r.song->instruments[3].engine[PK_CP_TABLE] = 5;
+        r.song->instruments[3].engine[PK_CP_AMOUNT] = 0;
+        r.ui.position = 1 + 0xD0; // a note is sounding there
+        checkGolden("detail_ceph_playing", r.screen());
+        r.ui.position = 0;
         r.turn(PK_E_TAB, -1);
         checkGolden("instrument_ceph", r.screen());
         r.turn(PK_E_ROW, -2);
