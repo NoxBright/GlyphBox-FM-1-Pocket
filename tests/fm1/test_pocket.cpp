@@ -708,6 +708,28 @@ TEST_CASE("pocket: an overload cuts the notes fading out, and replaced ones for 
     }
 }
 
+TEST_CASE("pocket WAVES: a folded wave keeps no constant offset (a thump at the note's ends), from its start on")
+{
+    for (const int duty : {0x20, 0x40, 0x80}) {
+        for (const int fold : {0x18, 0x30, 0x80, 0xFF}) {
+            for (const int sub : {0, 0x60}) {
+                PkInstrument in = chip(PK_PULSE, duty);
+                in.engine[PK_WV_FOLD] = static_cast<std::uint8_t>(fold);
+                in.engine[PK_WV_SUB] = static_cast<std::uint8_t>(sub);
+                const auto out = pocketNote(in, 57, 8000);
+                for (const std::size_t from : {std::size_t{0}, std::size_t{6000}}) { // ten cycles (100.23 frames) of each
+                    double mean = 0.0;
+                    for (std::size_t i = from; i < from + 1002; ++i) {
+                        mean += out[2 * i] / 1002.0;
+                    }
+                    INFO("duty ", duty, " fold ", fold, " sub ", sub, " from ", from);
+                    CHECK(std::fabs(mean) < 0.02); // (a voice peaks at 0.35)
+                }
+            }
+        }
+    }
+}
+
 TEST_CASE("pocket WAVES: SWEEP moves any kind's pitch, not only a pulse's")
 {
     PkInstrument in = chip(PK_WAVE, 2); // a saw

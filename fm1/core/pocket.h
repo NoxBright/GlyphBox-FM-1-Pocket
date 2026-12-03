@@ -284,6 +284,8 @@ typedef struct {
     /* WAVES: the detuned second oscillator, the sub, the folder */
     uint32_t ph2, dph2, ph_sub;
     float inc2, detune, sub, fold, mod_fold;
+    float dc;                       /* the folded wave's average, taken out of it */
+    uint8_t folds;                  /* FOLD set, or moved by the matrix */
     uint8_t wv_on;                  /* any of them on (or FOLD in the matrix): else none of their work is done */
     /* the filter (one channel: the voice is mono until its pan), the pitch envelope, the pan */
     uint8_t flt_mode;
@@ -314,7 +316,7 @@ static inline int pk_voice_active(const PkVoice *v) { return v->active; }
 static inline int pk_voice_releasing(const PkVoice *v) { return v->fade_step > 0.0f || v->env.stage == 3; }
 /* Adds `frames` stereo frames to out (L, R, ...), at the desktop's level (oscillator peak 0.5 x gain). */
 void pk_voice_render(PkVoice *v, float *out, unsigned frames);
-/* One cycle of the instrument's oscillator at a low note, `points` values -1..1, for drawing it. */
+/* One cycle (two with WAVES' SUB) of the instrument's oscillator at a low note, `points` values -1..1, for drawing it. */
 void pk_voice_cycle(const PkInstrument *in, const int16_t *tables, float *out, int points);
 
 /* Zeroes n bytes (no libc in the FM-1's audio path). */

@@ -340,6 +340,8 @@ static void shaper_start(PkVoice *v, const PkInstrument *in, uint8_t note, float
     update_increment(v);
 }
 
+static void start_dc(PkVoice *v);
+
 void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain, uint32_t rate,
                     const int16_t *tables, float beat_frames)
 {
@@ -358,9 +360,10 @@ void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain
     const float det = (float)in->engine[PK_WV_DETUNE] / 255.0f;
     v->detune = in->type == PK_NOISE ? 0.0f : det * det;              /* up to a semitone, fine at the bottom */
     v->fold = (float)in->engine[PK_WV_FOLD] / 255.0f;
-    v->wv_on = (uint8_t)(v->detune != 0.0f || in->engine[PK_WV_SUB] || in->engine[PK_WV_FOLD]);
+    v->folds = in->engine[PK_WV_FOLD] != 0;
     for (int k = 0; k < PK_MX_SOURCES; k++)
-        v->wv_on |= (uint8_t)(in->matrix[k][PK_DST_ENG2] != 0);   /* (FOLD moved by the matrix) */
+        v->folds |= (uint8_t)(in->matrix[k][PK_DST_ENG2] != 0);
+    v->wv_on = (uint8_t)(v->detune != 0.0f || in->engine[PK_WV_SUB] || v->folds);
     v->duty = (float)(in->shape < 1 ? 1 : in->shape) / 256.0f;
     v->shape = in->type == PK_WAVE ? (uint8_t)(in->shape < PK_WAVE_SHAPES ? in->shape : PK_WAVE_SHAPES - 1)
                : in->type == PK_NOISE ? (uint8_t)(in->shape < PK_NOISE_MODES ? in->shape : PK_NOISE_MODES - 1)
@@ -383,6 +386,7 @@ void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain
     v->crush_levels = (uint8_t)(in->crush > 15 ? 15 : in->crush);
     v->duty_base = v->duty;
     shaper_start(v, in, note, beat_frames);
+    start_dc(v);
 }
 
 void pk_voice_release(PkVoice *v)
@@ -483,7 +487,29 @@ static float waves_extra(PkVoice *v, float y)
     f = f < 0.0f ? 0.0f : f > 1.0f ? 1.0f : f;
     if (f > 0.0f)
         y = fold_sin((1.0f + 7.0f * f) * y);               /* sin(pi/2 x g): folds back past g x |y| = 1 */
+    if (v->folds) {                                        /* a lopsided wave (a pulse) folds to one side of zero: */
+        v->dc += 0.003f * (y - v->dc);                     /* its average out again (20 Hz) */
+        y -= v->dc;
+    }
     return y;
+}
+
+/* The folded wave's average, from 32 places in its cycle (with the sub up, and down): where `dc` starts, so a note
+ * starts without the offset's thump. */
+static void start_dc(PkVoice *v)
+{
+    if (!v->folds || v->type == PK_NOISE)
+        return;
+    const float g = 1.0f + 7.0f * v->fold, norm = 1.0f / (1.0f + 0.5f * v->sub);
+    float sum = 0.0f;
+    for (uint32_t k = 0; k < 32u; k++) {
+        const float y = pitched(v, (2u * k + 1u) << 26, 1.0e-6f);
+        for (int down = 0; down < 2; down++) {
+            const float x = (y + (down ? -v->sub : v->sub)) * norm;
+            sum += v->fold > 0.0f ? fold_sin(g * x) : x;
+        }
+    }
+    v->dc = sum * (1.0f / 64.0f);
 }
 
 static float oscillator(PkVoice *v)
@@ -744,8 +770,9 @@ void pk_voice_cycle(const PkInstrument *in, const int16_t *tables, float *out, i
             out[i] = 0.0f;
         return;
     }
-    v.inc = 1.0f / (float)points;
-    v.dph = (uint32_t)(4294967296.0f / (float)points);
+    const float cycles = v.sub > 0.0f ? 2.0f : 1.0f;       /* (SUB repeats every second one) */
+    v.inc = cycles / (float)points;
+    v.dph = (uint32_t)(int32_t)(v.inc * 4294967296.0f);
     v.detune = 0.0f;                                       /* (a cycle: the second oscillator would not repeat) */
     if (v.type == PK_WAVE && v.tables) {
         int level = PK_WAVE_LEVELS - 1;
