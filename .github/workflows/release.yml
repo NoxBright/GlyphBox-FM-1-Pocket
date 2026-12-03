@@ -1,0 +1,32 @@
+# A version tag (v0.2) builds that release's firmware and publishes it, with its notes (fm1/docs/releases/0.2.md).
+# Earlier releases stay as they are. Other tags (v0.2-beta) publish nothing.
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+", "v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: The host tests
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel
+          ctest --test-dir build --output-on-failure
+      - run: sh fm1/setup.sh
+      - run: sh fm1/base/tools/setup_toolchain.sh --only jieli,ac79-sdk,uv,python
+      - run: sh fm1/build.sh --release "${GITHUB_REF_NAME#v}"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" "fm1/app/build/glyphbox-$version.fwsc" --verify-tag \
+            --title "GlyphBox FM-1 Pocket $version" --notes-file "fm1/docs/releases/$version.md"
