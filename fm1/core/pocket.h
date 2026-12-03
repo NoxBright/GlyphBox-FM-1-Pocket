@@ -68,9 +68,9 @@ const char *pk_command_name(uint8_t cmd);   /* "ARPEGGIO" .. */
 
 /* Instrument types: the desktop's chip instruments. PULSE, WAVE and NOISE are the kinds of one engine, WAVES (its
  * WAVE control picks one): an instrument changes kind without changing engine. */
-enum { PK_NONE = 0, PK_PULSE, PK_WAVE, PK_NOISE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE, PK_CEPH, PK_TYPES };
+enum { PK_NONE = 0, PK_PULSE, PK_WAVE, PK_NOISE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE, PK_CEPH, PK_WINDS, PK_TYPES };
 /* The engines, and an instrument type's engine */
-enum { PK_ENG_NONE = 0, PK_ENG_WAVES, PK_ENG_SHARK, PK_ENG_TIDAL, PK_ENG_BREAK, PK_ENG_GROVE, PK_ENG_CEPH, PK_ENGINES };
+enum { PK_ENG_NONE = 0, PK_ENG_WAVES, PK_ENG_SHARK, PK_ENG_TIDAL, PK_ENG_BREAK, PK_ENG_GROVE, PK_ENG_CEPH, PK_ENG_WINDS, PK_ENGINES };
 static inline uint8_t pk_engine_of(uint8_t type)
 {
     /* (past WAVES' three kinds, an engine a type, in the same order) */
@@ -78,7 +78,7 @@ static inline uint8_t pk_engine_of(uint8_t type)
            : type >= PK_SHARK && type < PK_TYPES ? (uint8_t)(type - PK_SHARK + PK_ENG_SHARK) : PK_ENG_NONE;
 }
 uint8_t pk_engine_type(uint8_t engine);       /* the type an engine starts as (WAVES: a pulse) */
-const char *pk_engine_name(uint8_t engine);   /* "NONE", "WAVES", "SHARK", "TIDAL", "BREAK", "GROVE", "CEPH" */
+const char *pk_engine_name(uint8_t engine);   /* "NONE", "WAVES", "SHARK", "TIDAL", "BREAK", "GROVE", "CEPH", "WINDS" */
 /* An engine's own settings: a block of this many bytes in each instrument. WAVES': SUB (a square an octave down,
  * its level), DETUNE (a second oscillator, up to a semitone apart: PULSE and WAVE), FOLD (a sine wavefolder), and
  * the pulse's duty kept while another kind is chosen (00: never set). */
@@ -106,6 +106,13 @@ void pk_ceph_tables(const int16_t *tables);   /* PK_CEPH_LEN of them, kept by th
 enum { PK_GB_HIT, PK_GB_HARD, PK_GB_DAMP, PK_GB_MATERIAL, PK_GB_PLACE };
 enum { PK_GV_MALLET, PK_GV_PLUCK, PK_GV_BRUSH, PK_GV_BREATH, PK_GV_HITS };
 enum { PK_GROVE_TONES = 8 };
+/* WINDS': SOUND (PK_WD_*), then TONE (how bright it is played), MUTE, BODY (its size; a string's MATERIAL, as GROVE's) and
+ * PLACE (where it is struck or bowed, or how much breath is heard). FLUTE, SAX, VIOLIN and CELLO are held: the note's own
+ * wave, as the player makes it, through a body's resonances; their LFO 1 comes in over the first half second. GUITAR and
+ * PIANO are GROVE's way of ringing. A voice has them as these, past GROVE's hits: */
+enum { PK_WD_SOUND, PK_WD_TONE, PK_WD_MUTE, PK_WD_BODY, PK_WD_PLACE };
+enum { PK_WD_FLUTE, PK_WD_SAX, PK_WD_VIOLIN, PK_WD_CELLO, PK_WD_GUITAR, PK_WD_PIANO, PK_WD_SOUNDS };
+enum { PK_GV_BOW = PK_GV_HITS, PK_GV_REED, PK_GV_AIR };
 /* BREAK's, phase distortion: one sine, read unevenly into a SHAPE (PK_BR_*), by AMOUNT (00 the sine; the RESOs, how many
  * cycles ring in each). DECAY (00 it stays) takes the amount down to FLOOR of itself. */
 enum { PK_BK_SHAPE, PK_BK_AMOUNT, PK_BK_DECAY, PK_BK_FLOOR };
@@ -172,6 +179,13 @@ typedef struct {
     /* DTL's EDIT page, the matrix: how much each source moves each destination, -127..127 (0: not at all) */
     int8_t matrix[PK_MX_SOURCES][PK_MX_DESTS];
 } PkInstrument;
+/* WINDS' SOUND chosen: its settings, and what every engine shares that makes it sound so: the envelope, LFO 1 (the vibrato)
+ * and the pitch's start; the volume, the filter and the name stay. The second, for a new engine: `entering` WINDS, only on an
+ * instrument whose envelope and LFO 1 are untouched; leaving it, they go back if they are the SOUND's still. */
+const char *pk_winds_name(int sound);
+void pk_winds_sound(PkInstrument *in, int sound);
+void pk_winds_shared(PkInstrument *in, int entering);
+uint8_t pk_winds_hit(const PkInstrument *in);
 uint8_t pk_shark_saws(const PkInstrument *in);   /* 1, 3, 5, 7 or 9 (a byte that is none of them: 7) */
 float pk_tidal_ratio(const PkInstrument *in);    /* 0.25 .. 14 (FINE apart) */
 enum { PK_LFO_SHAPES = 5 };
@@ -341,6 +355,8 @@ typedef struct {
     float gv_ratio[PK_GROVE_TONES], gv_part[PK_GROVE_TONES], gv_x[PK_GROVE_TONES], gv_y[PK_GROVE_TONES];
     float gv_turn[PK_GROVE_TONES], gv_keep[PK_GROVE_TONES], gv_in[PK_GROVE_TONES];
     float gv_hard, gv_damp, gv_loss, gv_noise, gv_noise_mul, gv_damped;
+    float gv_set1, gv_set2, gv_bright;   /* ... its brightness, and the matrix's sums it was worked out for */
+    float gv_rise, gv_lp, gv_breath;   /* held (BOW ..): how far LFO 1 has come in, the wave's lowpass, its noise */
     uint8_t gv_hit, gv_live, gv_high, gv_fresh;   /* (high: a bit per tone past the top of hearing now) */
     /* BREAK (its amount's envelope: td_env): as set; then the cycle's own, worked out as it starts: the phase bends twice
      * (a slope up to y1, then from x2 another up to y2), or a RESO's rings and window; its average, taken out */

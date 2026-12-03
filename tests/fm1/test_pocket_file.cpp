@@ -252,7 +252,7 @@ TEST_CASE("pocket file: values out of range are read as empty or their defaults,
     b[541] = 0x40;                  // instrument 40
     b[544] = 0x33;                  // command 33
     const std::size_t inst = 540 + std::size_t{PK_PHRASES} * PK_STEPS * 6;
-    b[inst] = 9;                    // type 9
+    b[inst] = 200;                  // type 200
     b[inst + PK_FILE_INSTRUMENT + 2] = 0;   // instrument 01 (a WAVE): shape 0, fine
     b[inst + PK_FILE_INSTRUMENT + 5] = 0x40; // crush 40
     b[inst + PK_FILE_INSTRUMENT + 11] = 9;  // LFO shape 9
@@ -386,7 +386,7 @@ TEST_CASE("pocket file: a SHARK, and SWEEP on any wave, are kept")
 {
     auto a = std::make_unique<PkSong>(), b = std::make_unique<PkSong>();
     pk_song_clear(a.get());
-    for (const int type : {PK_PULSE, PK_WAVE, PK_NOISE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE, PK_CEPH}) {
+    for (const int type : {PK_PULSE, PK_WAVE, PK_NOISE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE, PK_CEPH, PK_WINDS}) {
         a->instruments[type] = pk_instrument(static_cast<std::uint8_t>(type), "SWEPT");
         a->instruments[type].sweep = static_cast<std::int8_t>(-10 * type);
     }

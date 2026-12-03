@@ -5,6 +5,12 @@
 
 #include "pk_math.h"
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#define PK_INLINE __forceinline
+#else
+#define PK_INLINE inline __attribute__((always_inline))
+#endif
+
 #ifndef PK_WAVES_READY              /* (the FM-1 has the tables made: fm1/app/tools/gen_waves.py) */
 /* sin(2 pi k / n) for the table builder: by quadrant, a Taylor series on [0, pi/2]. */
 static float pk_sin_turn(uint32_t k, uint32_t n)
@@ -272,6 +278,8 @@ static void tidal_tune(PkVoice *v)
 /* GROVE's tones' turn a frame, at this pitch; those past the top of hearing are out until it is lower */
 static void grove_tune(PkVoice *v)
 {
+    if (v->gv_hit >= PK_GV_BOW)
+        return;                                            /* (a body's resonances stay where they are) */
     for (int k = 0; k < PK_GROVE_TONES; k++) {
         const float f = v->inc * v->gv_ratio[k];
         if (f < 0.42f) {
@@ -394,13 +402,13 @@ static uint32_t next_rng(uint32_t x)
 
 const char *pk_engine_name(uint8_t engine)
 {
-    static const char *const names[PK_ENGINES] = {"NONE", "WAVES", "SHARK", "TIDAL", "BREAK", "GROVE", "CEPH"};
+    static const char *const names[PK_ENGINES] = {"NONE", "WAVES", "SHARK", "TIDAL", "BREAK", "GROVE", "CEPH", "WINDS"};
     return names[engine < PK_ENGINES ? engine : 0];
 }
 
 uint8_t pk_engine_type(uint8_t engine)
 {
-    static const uint8_t types[PK_ENGINES] = {PK_NONE, PK_PULSE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE, PK_CEPH};
+    static const uint8_t types[PK_ENGINES] = {PK_NONE, PK_PULSE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE, PK_CEPH, PK_WINDS};
     return types[engine < PK_ENGINES ? engine : 0];
 }
 
@@ -416,6 +424,8 @@ const char *pk_engine_dest_name(uint8_t type, int which)
         return which ? "DAMP" : "HARD";
     if (type == PK_CEPH)
         return which ? "WARP" : "POSITION";
+    if (type == PK_WINDS)
+        return which ? "MUTE" : "TONE";
     if (pk_engine_of(type) != PK_ENG_WAVES)
         return 0;
     if (which == 0)
@@ -468,6 +478,7 @@ static void shaper_start(PkVoice *v, const PkInstrument *in, uint8_t note, float
 }
 
 static void start_dc(PkVoice *v);
+static uint32_t turns(float x);
 
 /* Fixed, uneven starting phases (the desktop's), so the saws never start in step and a note sounds the same each time */
 static const float SHARK_PHASE[PK_SH_MAX] = {0.0f, 0.19f, 0.43f, 0.67f, 0.83f, 0.11f, 0.31f, 0.55f, 0.93f};
@@ -497,6 +508,7 @@ static const float GROVE_TONES[4][PK_GROVE_TONES] = {
     {1.0f, 1.594f, 2.136f, 2.296f, 2.653f, 2.918f, 3.156f, 3.501f}};      /* a drum's skin */
 static const float GROVE_LOSS[4] = {0.25f, 0.45f, 0.15f, 0.8f};
 
+enum { HELD_TONES = 4 };                                   /* a held one's body (WINDS') */
 static void grove_start(PkVoice *v, const PkInstrument *in)
 {
     const float m = (float)in->engine[PK_GB_MATERIAL] * (3.0f / 255.0f), place = 0.05f + 0.45f * (float)in->engine[PK_GB_PLACE] / 255.0f;
@@ -510,11 +522,40 @@ static void grove_start(PkVoice *v, const PkInstrument *in)
     }
     v->gv_ratio[0] = 1.0f;
     v->gv_loss = GROVE_LOSS[a] + t * (GROVE_LOSS[a + 1] - GROVE_LOSS[a]);
-    v->gv_hit = (uint8_t)(in->engine[PK_GB_HIT] < PK_GV_HITS ? in->engine[PK_GB_HIT] : 0);
+    v->gv_hit = in->type == PK_WINDS ? pk_winds_hit(in) : (uint8_t)(in->engine[PK_GB_HIT] < PK_GV_HITS ? in->engine[PK_GB_HIT] : 0);
     v->gv_hard = (float)in->engine[PK_GB_HARD] / 255.0f;
     v->gv_damp = (float)in->engine[PK_GB_DAMP] / 255.0f;
     v->gv_live = 0xFF;
     v->gv_fresh = 1;
+    if (v->gv_hit < PK_GV_BOW)
+        return;
+    /* held: the body's resonances instead, Hz and how strong, for a small one: a violin's, a sax's, a flute's */
+    static const float hz[3][HELD_TONES] = {{290.0f, 520.0f, 1100.0f, 2700.0f},
+                                            {600.0f, 1200.0f, 2100.0f, 3400.0f},
+                                            {700.0f, 1500.0f, 3000.0f, 5000.0f}};
+    static const float gain[3][HELD_TONES] = {{0.4f, 0.7f, 0.8f, 2.8f},
+                                              {0.6f, 1.2f, 1.0f, 0.8f},
+                                              {0.15f, 0.12f, 0.1f, 0.05f}};
+    const int body = v->gv_hit - PK_GV_BOW;
+    const float size = pk_exp2f(1.9f * (0.125f - (float)in->engine[PK_GB_MATERIAL] / 255.0f));
+    for (int k = 0; k < HELD_TONES; k++) {
+        const float f = hz[body][k] * size / (float)v->rate;
+        v->gv_turn[k] = 2.0f * pk_sin_quarter(PK_PI * f);
+        v->gv_keep[k] = pk_expf(-2.0f * PK_PI * 0.22f * f);
+        v->gv_in[k] = gain[body][k] * (1.0f - v->gv_keep[k]);
+    }
+    v->gv_fresh = 0;
+    v->gv_set1 = -9.0f;                                    /* (its brightness: worked out at the first block) */
+    v->td_env = 1.0f;                                      /* the start's scratch or chiff: gone in a tenth of a second */
+    v->td_env_mul = pk_expf(-16.0f / (0.04f * (float)v->rate));
+    const float spot = (float)in->engine[PK_GB_PLACE] / 255.0f, level = v->gv_hit == PK_GV_BOW ? 0.7f : v->gv_hit == PK_GV_REED ? 0.55f : 1.0f;
+    v->gv_breath = v->gv_hit == PK_GV_AIR ? 0.03f + 0.25f * spot : level * (v->gv_hit == PK_GV_REED ? 0.01f + 0.12f * spot
+                                                                                                     : 0.02f + 0.05f * v->gv_hard);
+    /* a bow's saw, less itself from where it is bowed (it lacks the tones still there); a reed's, open part of the cycle */
+    v->saws = 2;
+    v->sh_l[0] = level;
+    v->sh_l[1] = v->gv_hit == PK_GV_BOW ? -0.4f * level : -level;
+    v->sh_ph[1] = turns(v->gv_hit == PK_GV_BOW ? 0.04f + 0.3f * spot : 0.5f - 0.32f * v->gv_hard);
 }
 
 static void ceph_start(PkVoice *v, const PkInstrument *in)
@@ -560,7 +601,7 @@ void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain
     v->rand_state = rand_state;
     if (!in || in->type == PK_NONE || in->type >= PK_TYPES)
         return;
-    v->type = in->type;
+    v->type = in->type == PK_WINDS ? PK_GROVE : in->type;   /* (WINDS is played as a GROVE: pk_winds_hit; its settings lie the same) */
     v->rate = rate ? rate : 44100u;
     v->tables = tables;
     v->fine = (float)in->fine / 128.0f;
@@ -572,7 +613,7 @@ void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain
         tidal_start(v, in);
     } else if (in->type == PK_BREAK) {
         break_start(v, in);
-    } else if (in->type == PK_GROVE) {
+    } else if (v->type == PK_GROVE) {
         grove_start(v, in);
     } else if (in->type == PK_CEPH) {
         ceph_start(v, in);
@@ -769,12 +810,14 @@ static void start_dc(PkVoice *v)
 /* SHARK's next 16 frames. Between its jumps a saw is a straight line, and so is a sum of them: one ramp for them all,
  * with each saw's jumps (down by 2) and their polyBLEP, a frame either side, put in where they fall. So a frame costs
  * the same for nine saws as for one, and a jump comes once a cycle. */
-static void shark_block(PkVoice *v)
+static PK_INLINE void saws_block(PkVoice *v, const int stereo)
 {
     float l0 = 0.0f, r0 = 0.0f, dl = 0.0f, dr = 0.0f;       /* the ramps: where they start, their step */
     float drop[2][16], *const l = v->sh_out[0], *const r = v->sh_out[1];
     for (int i = 0; i < 16; i++)
-        drop[0][i] = drop[1][i] = l[i] = r[i] = 0.0f;
+        drop[0][i] = l[i] = 0.0f;
+    for (int i = 0; stereo && i < 16; i++)
+        drop[1][i] = r[i] = 0.0f;
     for (int k = 0; k < v->saws; k++) {
         const uint32_t d = v->sh_dph[k];
         const float gl = v->sh_l[k], gr = v->sh_r[k], inv = 1.0f / (float)d;
@@ -783,14 +826,17 @@ static void shark_block(PkVoice *v)
         const float y = (float)(int32_t)(ph ^ 0x80000000u) * (1.0f / 2147483648.0f);   /* 2t - 1 */
         const float step = (float)d * (1.0f / 2147483648.0f);
         l0 += y * gl;
-        r0 += y * gr;
+        if (stereo)
+            r0 += y * gr;
         dl += step * gl;
-        dr += step * gr;
+        if (stereo)
+            dr += step * gr;
         uint32_t at = 0;
         if (ph < d) {                                        /* the frame after a jump */
             const float x = (float)ph * inv, b = 1.0f - x - x + x * x;
             l[0] += b * gl;
-            r[0] += b * gr;
+            if (stereo)
+                r[0] += b * gr;
         }
         for (;;) {
             const uint32_t left = ph ? 0u - ph : 0xFFFFFFFFu;
@@ -803,25 +849,38 @@ static void shark_block(PkVoice *v)
             ph += n * d;
             const float x = (float)(0u - ph) * inv, b = x + x - x * x - 1.0f;
             l[at] += b * gl;
-            r[at] += b * gr;
+            if (stereo)
+                r[at] += b * gr;
             if (++at > 15u)
                 break;
             ph += d;
             const float z = (float)ph * inv, c = 1.0f - z - z + z * z;
             l[at] += c * gl;
-            r[at] += c * gr;
+            if (stereo)
+                r[at] += c * gr;
             drop[0][at] += 2.0f * gl;
-            drop[1][at] += 2.0f * gr;
+            if (stereo)
+                drop[1][at] += 2.0f * gr;
         }
     }
     for (int i = 0; i < 16; i++) {
         l0 -= drop[0][i];
-        r0 -= drop[1][i];
         l[i] += l0;
-        r[i] += r0;
         l0 += dl;
-        r0 += dr;
+        if (stereo) {
+            r0 -= drop[1][i];
+            r[i] += r0;
+            r0 += dr;
+        }
     }
+}
+
+static void shark_block(PkVoice *v)
+{
+    if (v->stereo)
+        saws_block(v, 1);
+    else
+        saws_block(v, 0);
 }
 
 /* CRUSH: fewer levels; F, two (the sign) */
@@ -987,11 +1046,77 @@ static void grove_strike(PkVoice *v)
     v->gv_noise_mul = v->gv_hit == PK_GV_BRUSH ? pk_expf(-1.0f / burst) : 1.0f;
 }
 
+/* WINDS held (BOW, REED, AIR), its next 16 frames: the note's wave, as bright as it is played, and through the body. A
+ * bow's and a reed's are two saws apart (SHARK's way of making them, nearly free between their jumps) */
+static void held_block(PkVoice *v)
+{
+    float *const out = v->sh_out[0];
+    const float h = unit(v->gv_hard + v->mod_eng1);
+    if (v->gv_set1 != v->mod_eng1 || v->gv_set2 != v->mod_eng2) {
+        v->gv_set1 = v->mod_eng1;
+        v->gv_set2 = v->mod_eng2;
+        v->gv_bright = 2.0f * PK_PI * pk_exp2f(2.2f + 4.5f * h - 3.5f * unit(v->gv_damp + v->mod_eng2));
+    }
+    const float cut = v->inc * v->gv_bright, c = cut / (1.0f + cut);
+    float dry = 0.42f;
+    if (v->gv_hit == PK_GV_AIR) {                          /* nearly a sine: its second and third overtones by its powers */
+        const float a = 0.35f * h, b = 0.5f * h * h;
+        for (int i = 0; i < 16; i++) {
+            const float s = sin_phase(v->ph);
+            out[i] = s + a * (s * s - 0.5f) - b * s * (s * s - 0.75f);
+            v->ph += v->dph;
+        }
+        dry = 0.65f;
+    } else {
+        v->sh_dph[0] = v->sh_dph[1] = v->dph;
+        shark_block(v);
+    }
+    const float breath = v->gv_breath * (1.0f + 3.0f * v->td_env) * (1.0f / 2147483648.0f);
+    v->td_env *= v->td_env_mul;
+    float lp = v->gv_lp;
+    uint32_t white = v->white;
+    if (!v->gv_live) {                                     /* (the picture: no body) */
+        for (int i = 0; i < 16; i++) {
+            lp += c * (out[i] - lp);
+            out[i] = lp;
+        }
+        v->gv_lp = lp;
+        return;
+    }
+    const float t0 = v->gv_turn[0], t1 = v->gv_turn[1], t2 = v->gv_turn[2], t3 = v->gv_turn[3];
+    const float k0 = v->gv_keep[0], k1 = v->gv_keep[1], k2 = v->gv_keep[2], k3 = v->gv_keep[3];
+    const float g0 = v->gv_in[0], g1 = v->gv_in[1], g2 = v->gv_in[2], g3 = v->gv_in[3];
+    float x0 = v->gv_x[0], x1 = v->gv_x[1], x2 = v->gv_x[2], x3 = v->gv_x[3];
+    float y0 = v->gv_y[0], y1 = v->gv_y[1], y2 = v->gv_y[2], y3 = v->gv_y[3];
+    for (int i = 0; i < 16; i++) {
+        lp += c * (out[i] - lp);
+        white = white * 1664525u + 1013904223u;
+        const float u = lp + (float)(int32_t)white * breath;
+        x0 = (x0 - t0 * y0) * k0 + g0 * u;
+        x1 = (x1 - t1 * y1) * k1 + g1 * u;
+        x2 = (x2 - t2 * y2) * k2 + g2 * u;
+        x3 = (x3 - t3 * y3) * k3 + g3 * u;
+        y0 += t0 * x0;
+        y1 += t1 * x1;
+        y2 += t2 * x2;
+        y3 += t3 * x3;
+        out[i] = dry * u + x0 + x1 + x2 + x3;
+    }
+    v->gv_x[0] = x0, v->gv_x[1] = x1, v->gv_x[2] = x2, v->gv_x[3] = x3;
+    v->gv_y[0] = y0, v->gv_y[1] = y1, v->gv_y[2] = y2, v->gv_y[3] = y3;
+    v->gv_lp = lp;
+    v->white = white;
+}
+
 /* GROVE's next 16 frames: each tone a point going round a circle that shrinks (as exact at 30 Hz as at 10 kHz). A tone
  * that has died away is passed over from then on */
 static void grove_block(PkVoice *v)
 {
     float *const out = v->sh_out[0], noise[16];
+    if (v->gv_hit >= PK_GV_BOW) {
+        held_block(v);
+        return;
+    }
     if (v->gv_fresh)
         grove_strike(v);
     else if (v->gv_damped != v->mod_eng2)
@@ -1217,6 +1342,11 @@ static void voice_modulate(PkVoice *v)
     {
         float src[PK_MX_SOURCES];
         src[PK_SRC_LFO1] = lfo_shape_at(v->lfo_shape, v->lfo_ph, v->lfo_held);
+        if (v->type == PK_GROVE && v->gv_hit >= PK_GV_BOW) {   /* (a player's vibrato: not from the first moment) */
+            src[PK_SRC_LFO1] *= v->gv_rise;
+            v->gv_rise += 32.0f / (float)v->rate;
+            v->gv_rise = v->gv_rise < 1.0f ? v->gv_rise : 1.0f;
+        }
         src[PK_SRC_LFO2] = lfo_shape_at(v->lfo2_shape, v->lfo2_ph, v->lfo2_held);
         src[PK_SRC_ENV2] = env2;
         src[PK_SRC_KEY] = v->key;
@@ -1441,6 +1571,19 @@ void pk_voice_cycle(const PkInstrument *in, const int16_t *tables, float *out, i
                 y += (2.0f * p - 1.0f) * (v.sh_l[k] + v.sh_r[k]);
             }
             out[i] = crushed(&v, y);
+        }
+        return;
+    }
+    if (v.type == PK_GROVE && v.gv_hit >= PK_GV_BOW) {     /* held: its wave, without the body or the breath */
+        v.inc = 2.0f / (float)points;
+        v.dph = (uint32_t)(int32_t)(v.inc * 4294967296.0f);
+        v.gv_live = 0;
+        v.gv_lp = v.gv_breath = 0.0f;
+        for (int i = -points; i < points; i += 16) {       /* (two cycles first, for the lowpass to settle) */
+            held_block(&v);
+            for (int k = 0; k < 16; k++)
+                if (i + k >= 0 && i + k < points)
+                    out[i + k] = crushed(&v, v.sh_out[0][k]);
         }
         return;
     }

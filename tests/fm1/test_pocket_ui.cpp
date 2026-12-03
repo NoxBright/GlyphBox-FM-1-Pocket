@@ -957,6 +957,37 @@ TEST_CASE("pocket ui: CEPH's table on INSTRUMENT, the rest on DETAIL; WARP is ch
     CHECK(in.engine[PK_CP_WARP] == PK_CW_SYNC); // (the last)
 }
 
+TEST_CASE("pocket ui: WINDS' SOUND sets the instrument up; another engine after it is not left with its vibrato")
+{
+    Rig r;
+    r.turn(PK_E_TAB, 2);
+    for (int k = 0; k < 8; ++k) {
+        r.turn(PK_E_K1, 1); // instrument 08, an empty slot
+    }
+    PkInstrument& in = r.song->instruments[8];
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, 20); // the last engine
+    CHECK(in.type == PK_WINDS);
+    CHECK(in.engine[PK_WD_SOUND] == PK_WD_FLUTE);
+    CHECK(in.attack != 0);
+    CHECK(in.volume == 0xC0);
+    CHECK(in.matrix[PK_SRC_LFO1][PK_DST_PITCH] != 0);
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, 2);
+    CHECK(in.engine[PK_WD_SOUND] == PK_WD_VIOLIN);
+    r.turn(PK_E_ROW, -1);
+    r.turn(PK_E_K1, -1); // CEPH: its own envelope and no vibrato
+    CHECK(in.type == PK_CEPH);
+    CHECK(in.attack == 0);
+    CHECK(in.matrix[PK_SRC_LFO1][PK_DST_PITCH] == 0);
+    in.attack = 0x30; // one set by hand stays, both ways
+    r.turn(PK_E_K1, 1);
+    CHECK(in.type == PK_WINDS);
+    CHECK(in.attack == 0x30);
+    r.turn(PK_E_K1, -1);
+    CHECK(in.attack == 0x30);
+}
+
 TEST_CASE("pocket ui: PLAY plays the song row or the phrase on screen, or stops")
 {
     Rig r;
@@ -1170,6 +1201,12 @@ TEST_CASE("pocket ui: every screen matches its golden image")
         r.ui.position = 0;
         r.turn(PK_E_TAB, -1);
         checkGolden("instrument_ceph", r.screen());
+        r.song->instruments[3] = pk_instrument(PK_WINDS, "WINDS");
+        pk_winds_sound(&r.song->instruments[3], PK_WD_CELLO);
+        checkGolden("instrument_winds", r.screen());
+        r.turn(PK_E_TAB, 1);
+        checkGolden("detail_winds", r.screen());
+        r.turn(PK_E_TAB, -1);
         r.turn(PK_E_ROW, -2);
         r.turn(PK_E_TAB, 1);
         r.turn(PK_E_TAB, -1);

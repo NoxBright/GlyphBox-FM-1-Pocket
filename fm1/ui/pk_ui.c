@@ -657,6 +657,9 @@ static const char *const HELP[] = {
     "SINE BENT INTO 7 SHAPES (SHAPE).",
     "GROVE: A STRUCK BODY (HIT: BY WHAT).",
     "CEPH: A WAVETABLE SYNTH (TABLE).",
+    "WINDS: FLUTE, SAX, VIOLIN, CELLO,",
+    "GUITAR, PIANO (SOUND: IT SETS UP THE",
+    "ENVELOPE AND THE VIBRATO TOO).",
     "THE LAST TWO ROWS HAVE FOUR VALUES,",
     "ON K1-K4:",
     "FLT    THE FILTER: MODE, CUTOFF, RESO,",
@@ -693,6 +696,9 @@ static const char *const HELP[] = {
     "TABLE), WARP (BND BENT, RIP RIPPLED,",
     "SQZ SQUEEZED, SYN SYNCED), AMOUNT (HOW",
     "FAR IT WARPS).",
+    "WINDS: WIND, K1-K4 TONE (BRIGHT), MUTE,",
+    "BODY (ITS SIZE), PLACE (WHERE IT IS",
+    "BOWED OR STRUCK, OR HOW BREATHY).",
     "SWEEP: THE PITCH SLIDES. EDIT: THE",
     "MATRIX.",
     "",
@@ -706,7 +712,8 @@ static const char *const HELP[] = {
     "SHARK'S DETUNE AND SPREAD, TIDAL'S",
     "INDEX AND RATIO, BREAK'S AMOUNT AND",
     "SHAPE, GROVE'S HARD AND DAMP, CEPH'S",
-    "POSITION AND WARP).",
+    "POSITION AND WARP, WINDS' TONE AND",
+    "MUTE).",
     "ALGO AND PRESET MOVE; K1 THE AMOUNT,",
     "+/- (THE FIRST CLICK: 40); REC CLEARS",
     "IT. AT +7F: PITCH 12 SEMITONES, CUTOFF",
@@ -1482,6 +1489,7 @@ static const EngineUi ENGINE_UI[PK_ENGINES] = {
     {"SHAPE", "K1 THE SHAPE IT BENDS TO", "PD", "K1 AMOUNT  K2 DECAY  K3 FLOOR", PK_BR_SHAPES, 3, 0, 0, 0},
     {"HIT", "K1 WHAT STRIKES IT", "BODY", "K1 HARD  K2 DAMP  K3 MATERIAL  K4 PLACE", PK_GV_HITS, 4, 0, 0, 0},
     {"TABLE", "K1 THE WAVETABLE", "WT", "K1 POSITION  K2 WARP  K3 AMOUNT", PK_CP_TABLES, 3, 0, 2, PK_CW_WARPS},
+    {"SOUND", "K1 THE INSTRUMENT (SETS IT ALL UP)", "WIND", "K1 TONE  K2 MUTE  K3 BODY  K4 PLACE", PK_WD_SOUNDS, 4, 0, 0, 0},
 };
 
 /* the engine's first setting as text, and turned */
@@ -1508,6 +1516,9 @@ static void engine_first(char *out, const PkInstrument *in)
         static const char *const names[PK_CP_TABLES] = {"RISE", "PULSE", "VOWEL", "ORGAN", "GLASS", "TEAR", "FOLD", "COMB"};
         out[0] = 0;
         cat(out, names[in->engine[PK_CP_TABLE] % PK_CP_TABLES]);
+    } else if (in->type == PK_WINDS) {
+        out[0] = 0;
+        cat(out, pk_winds_name(in->engine[PK_WD_SOUND]));
     } else {
         wave_name(out, in);
     }
@@ -2347,6 +2358,8 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
                     /* a new engine starts from its defaults: its own settings and the matrix's engine rows; what
                      * every engine shares (envelope, filter, LFOs, the matrix's other rows) and the name stay */
                     const PkInstrument fresh = pk_instrument(type, 0);
+                    if (in->type == PK_WINDS)
+                        pk_winds_shared(in, 0);
                     in->type = type;
                     in->shape = fresh.shape;
                     in->sweep = 0;
@@ -2355,6 +2368,8 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
                     for (int k = 0; k < PK_MX_SOURCES; k++)
                         in->matrix[k][PK_DST_ENG1] = in->matrix[k][PK_DST_ENG2] = 0;
                     pk_instrument_fill(in);            /* (an empty slot: those at their defaults too) */
+                    if (type == PK_WINDS)
+                        pk_winds_shared(in, 1);
                 }
             }
             return 1;
@@ -2365,7 +2380,10 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
             }
             if (ENGINE_UI[pk_engine_of(in->type)].firsts) {
                 const int last = ENGINE_UI[pk_engine_of(in->type)].firsts - 1;
+                const uint8_t was = in->engine[0];
                 in->engine[0] = (uint8_t)ui_clamp(ui_clamp(in->engine[0], 0, last) + k1, 0, last);
+                if (in->type == PK_WINDS && in->engine[0] != was)
+                    pk_winds_sound(in, in->engine[0]);
                 return 1;
             }
             set_wave(in, ui_clamp(wave_index(in) + k1, 0, WAVES_WAVES - 1));

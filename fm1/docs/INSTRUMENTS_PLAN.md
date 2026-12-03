@@ -217,6 +217,15 @@ sends miss half their audio blocks, guard and all. **Measure each engine's step 
 - **Load** (as an FM-1 is, 8 tracks at 140 BPM, each a warped table): 58.3 %, as WAVES is.
 - **Memory:** the image is 467,760 B of a slot of 581,564: about 111 KB are left for SWARM. .data+.bss 78,652 B.
 
+### WINDS as built (2026-12-03)
+
+- **Six sounds, not in the first plan:** FLUTE, SAX, VIOLIN, CELLO, GUITAR, PIANO (SOUND, on INS); TONE, MUTE, BODY and PLACE
+  on DTL; its matrix rows TONE and MUTE. Choosing one sets the envelope, LFO 1 and the pitch's start too.
+- **The first four are held:** the note's own wave (two saws apart, or nearly a sine) and its breath through four
+  resonances of a body; LFO 1 comes in over the first half second. GUITAR and PIANO ring as GROVE does.
+- **In tune** within a cent, notes 36-96.
+- **Load** (as an FM-1 is, 8 tracks at 140 BPM, with the vibrato): VIOLIN 72 %, SAX 73 %.
+
 ## Each engine's step
 
 1. A decision record: controls, ranges, defaults, its two matrix rows.

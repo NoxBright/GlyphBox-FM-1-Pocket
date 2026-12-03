@@ -89,9 +89,73 @@ PkInstrument pk_instrument(uint8_t type, const char *name)
     in.env2_r = 0x20;
     in.lfo2_rate = 0x80;
     in.pitch_time = 0x40;
+    if (type == PK_WINDS)
+        pk_winds_sound(&in, PK_WD_FLUTE);
     for (int i = 0; i < PK_NAME && name && name[i]; i++)
         in.name[i] = name[i];
     return in;
+}
+
+/* (PIANO's BODY is a hair off a string's: its tones a little sharp, as a piano's are) */
+static const struct {
+    char name[7];
+    uint8_t hit, engine[4];                      /* how it is played; TONE, MUTE, BODY, PLACE */
+    uint8_t attack, release, lfo_rate;
+    int8_t vibrato, tremolo, key_mute, pitch;    /* LFO 1 > PITCH and VOLUME, KEY > MUTE, the pitch's start */
+} WINDS[PK_WD_SOUNDS] = {
+    {"FLUTE", PK_GV_AIR, {0x58, 0x00, 0x40, 0x50}, 0x18, 0x18, 0xB7, 0x09, 0x20, 0, 0},
+    {"SAX", PK_GV_REED, {0x98, 0x10, 0x80, 0x30}, 0x12, 0x18, 0xB5, 0x0D, 0, 0, -1},
+    {"VIOLIN", PK_GV_BOW, {0x98, 0x10, 0x20, 0x30}, 0x15, 0x24, 0xBB, 0x10, 0, 0, 0},
+    {"CELLO", PK_GV_BOW, {0x80, 0x18, 0xB0, 0x38}, 0x1C, 0x2A, 0xB5, 0x10, 0, 0, 0},
+    {"GUITAR", PK_GV_PLUCK, {0xA0, 0x28, 0x00, 0x48}, 0, 0x28, 0, 0, 0, 0x28, 0},
+    {"PIANO", PK_GV_MALLET, {0xB0, 0x18, 0x01, 0x28}, 0, 0x24, 0, 0, 0, 0x38, 0},
+};
+
+static int winds_sound(const PkInstrument *in) { return in->engine[PK_WD_SOUND] % PK_WD_SOUNDS; }
+const char *pk_winds_name(int sound) { return WINDS[(unsigned)sound % PK_WD_SOUNDS].name; }
+uint8_t pk_winds_hit(const PkInstrument *in) { return WINDS[winds_sound(in)].hit; }
+
+void pk_winds_sound(PkInstrument *in, int sound)
+{
+    if (in->type != PK_WINDS || sound < 0 || sound >= PK_WD_SOUNDS)
+        return;
+    in->engine[PK_WD_SOUND] = (uint8_t)sound;
+    for (int k = 0; k < 4; k++)
+        in->engine[PK_WD_TONE + k] = WINDS[sound].engine[k];
+    in->attack = WINDS[sound].attack;
+    in->decay = in->repeat = 0;
+    in->sustain = 0xFF;
+    in->release = WINDS[sound].release;
+    in->lfo_shape = in->lfo_sync = 0;
+    in->lfo_rate = WINDS[sound].lfo_rate;
+    for (int d = 0; d < PK_MX_DESTS; d++)
+        in->matrix[PK_SRC_LFO1][d] = 0;
+    in->matrix[PK_SRC_LFO1][PK_DST_PITCH] = WINDS[sound].vibrato;
+    in->matrix[PK_SRC_LFO1][PK_DST_VOLUME] = WINDS[sound].tremolo;
+    in->matrix[PK_SRC_KEY][PK_DST_ENG2] = WINDS[sound].key_mute;
+    in->pitch_amt = WINDS[sound].pitch;
+    in->pitch_time = 0x20;
+}
+
+void pk_winds_shared(PkInstrument *in, int entering)
+{
+    const int k = winds_sound(in);
+    const int8_t *const lfo = in->matrix[PK_SRC_LFO1];
+    int clear = 1;
+    for (int d = 0; d < PK_MX_DESTS; d++)
+        clear = clear && (d == PK_DST_PITCH || d == PK_DST_VOLUME || !lfo[d]);
+    if (entering) {
+        if (clear && !lfo[PK_DST_PITCH] && !lfo[PK_DST_VOLUME] && !in->attack && !in->decay && in->sustain == 0xFF &&
+            !in->release && !in->pitch_amt)
+            pk_winds_sound(in, k);
+    } else if (clear && lfo[PK_DST_PITCH] == WINDS[k].vibrato && lfo[PK_DST_VOLUME] == WINDS[k].tremolo &&
+               in->attack == WINDS[k].attack && !in->decay && in->sustain == 0xFF && in->release == WINDS[k].release &&
+               in->pitch_amt == WINDS[k].pitch) {
+        in->matrix[PK_SRC_LFO1][PK_DST_PITCH] = in->matrix[PK_SRC_LFO1][PK_DST_VOLUME] = 0;
+        in->attack = in->release = in->lfo_rate = 0;
+        in->pitch_amt = 0;
+        in->pitch_time = 0x40;
+    }
 }
 
 void pk_instrument_fill(PkInstrument *in)

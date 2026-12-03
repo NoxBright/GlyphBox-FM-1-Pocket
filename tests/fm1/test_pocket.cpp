@@ -1032,6 +1032,57 @@ TEST_CASE("pocket CEPH: the engine tells where in the table a sounding note is (
     CHECK(pk_engine_position(e.get(), 3) >= 250);
 }
 
+TEST_CASE("pocket WINDS: its sounds in tune, held or dying away; any block size; the vibrato comes in; GROVE has no new hits")
+{
+    CHECK(pk_engine_of(PK_WINDS) == PK_ENG_WINDS);
+    CHECK(std::string(pk_engine_name(PK_ENG_WINDS)) == "WINDS");
+    CHECK(PK_GV_HITS == 4);
+    for (int sound = 0; sound < PK_WD_SOUNDS; ++sound) {
+        PkInstrument in = pk_instrument(PK_WINDS, "W");
+        in.volume = 0x55;
+        pk_winds_sound(&in, sound);
+        INFO(std::string(pk_winds_name(sound)));
+        CHECK(in.engine[PK_WD_SOUND] == sound);
+        CHECK(in.volume == 0x55);
+        const bool held = sound <= PK_WD_CELLO;
+        PkInstrument still = in; // without its vibrato: the note's own pitch
+        still.matrix[PK_SRC_LFO1][PK_DST_PITCH] = still.matrix[PK_SRC_LFO1][PK_DST_VOLUME] = 0;
+        for (const int note : {45, 57, 69}) {
+            const auto o = pocketNote(still, static_cast<std::uint8_t>(note), 44100);
+            CHECK(energy(o, 8820, 17640) > 20.0);
+            CHECK((energy(o, 70560, 88200) > 0.8 * energy(o, 17640, 35280)) == held);
+            CHECK(*std::max_element(o.begin(), o.end()) < 0.8f);
+            // in tune: a cycle on, it is nearly the same (the breath apart); not at another time
+            const double cycle = 44100.0 / (440.0 * std::pow(2.0, (note - 57) / 12.0));
+            auto apart = [&](double frames) {
+                double d = 0.0, e = 0.0;
+                for (std::size_t i = 20000; i < 24000; ++i) {
+                    const double at = static_cast<double>(i) + frames;
+                    const auto k = static_cast<std::size_t>(at);
+                    const double f = at - static_cast<double>(k), y = o[2 * k] + (o[2 * k + 2] - o[2 * k]) * f;
+                    d += (y - o[2 * i]) * (y - o[2 * i]);
+                    e += static_cast<double>(o[2 * i]) * o[2 * i];
+                }
+                return d / e;
+            };
+            CHECK(apart(cycle) < 0.5);
+            CHECK(apart(1.4 * cycle) > 0.8);
+        }
+        PkVoice v{};
+        pk_voice_start(&v, &in, 57, 0.7f, 44100, waves().data(), 22050.0f);
+        std::vector<float> whole(2 * 8000, 0.0f);
+        pk_voice_render(&v, whole.data(), 1000);
+        const float early = std::fabs(v.mod_pitch);
+        pk_voice_render(&v, whole.data() + 2000, 7000);
+        CHECK(whole == pocketNote(in, 57, 8000));
+        if (held) {
+            CHECK(early < 0.05f); // (the vibrato is hardly there yet)
+            CHECK(v.gv_rise > 0.1f);
+            CHECK(v.gv_rise < 0.5f);
+        }
+    }
+}
+
 TEST_CASE("pocket SHARK: 1 to 9 saws, DETUNE, MIX and SPREAD; its matrix rows; any block size")
 {
     const PkInstrument shark = pk_instrument(PK_SHARK, "SHARK"); // seven saws, the desktop's defaults
