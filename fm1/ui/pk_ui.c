@@ -738,6 +738,7 @@ static const char *const HELP[] = {
     "K1-K4 A STEP A CLICK. ALGO LEFT: BACK.",
     "A TRACK IS HEARD IN THE DELAY ONLY AS",
     "IT SENDS: SEND'S FIRST CLICK IS 80.",
+    "THE KEYS GO THROUGH THE TRACK'S TOO.",
     "TIME: 20-500 MS; SEL ON IT: A NOTE",
     "VALUE AT THE TEMPO (SYNC). A NEW TIME",
     "GLIDES, AS A TAPE'S WOULD.",
@@ -1247,11 +1248,6 @@ static void draw_fx_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s
         const int x = text(c, 0, c->y0, name, 2, PK_C_TITLE) + 12;
         const char tr[3] = {'T', (char)('1' + t), 0};
         text(c, x, c->y0, tr, 2, PK_C_LABEL);
-        if (ui->fx_detail == FXD_DELAY) {
-            hex2(u, m->send[t]);
-            text(c, x + 36, c->y0 + 4, "SEND", 1, PK_C_LABEL);
-            text(c, x + 66, c->y0, u, 2, m->send[t] ? PK_C_VALUE : PK_C_EMPTY);
-        }
         return;
     }
     if (i >= 1 && i <= 10) {
@@ -1295,19 +1291,18 @@ static void draw_fx_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s
             knob_line(c, 3, "OUTPUT", m->drive_out[t], u, on);
         }
     } else {
-        if (k == 0) {
-            delay_time_text(u, m);
-            knob_line(c, 0, m->delay_sync ? "SYNC" : "TIME", m->delay_time, u, 1);
+        if (k == 0) {                                  /* the track's own; the rest is every track's (RETURN: the overview) */
+            send_pct(u, m->send[t]);
+            knob_line(c, 0, "SEND", m->send[t], m->send[t] ? u : "OFF", m->send[t] != 0);
         } else if (k == 1) {
-            short_pct(u, m->delay_feedback, 95.0f);
-            knob_line(c, 1, "FEEDBK", m->delay_feedback, u, 1);
+            delay_time_text(u, m);
+            knob_line(c, 1, m->delay_sync ? "SYNC" : "TIME", m->delay_time, u, 1);
         } else if (k == 2) {
-            short_hz(u, pk_fx_tone_hz(m->delay_tone));
-            knob_line(c, 2, "TONE", m->delay_tone, u, 1);
+            short_pct(u, m->delay_feedback, 95.0f);
+            knob_line(c, 2, "FEEDBK", m->delay_feedback, u, 1);
         } else {
-            const float g = pk_volume_gain(m->delay_return);
-            short_db(u, g > 0.0f ? 6.0206f * pk_log2f(g) : -120.0f);
-            knob_line(c, 3, "RETURN", m->delay_return, u, 1);
+            short_hz(u, pk_fx_tone_hz(m->delay_tone));
+            knob_line(c, 3, "TONE", m->delay_tone, u, 1);
         }
     }
 }
@@ -2227,6 +2222,9 @@ static uint8_t turn_delay_time(const PkMix *m, int clicks, int by)
     return (uint8_t)((note * 255 + 5) / 11);
 }
 
+/* a SEND turned: from 00 the first click up is 80 (under ~60 it is hardly heard) */
+static uint8_t turn_send(uint8_t send, int clicks, int by) { return send == 0 && clicks > 0 ? 0x80 : clamp_byte(send + by); }
+
 static int command_index(uint8_t cmd)
 {
     for (int i = 0; i < PK_COMMANDS; i++)
@@ -2421,10 +2419,10 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
             return 1;
         }
         if (ui->fx_detail == FXD_DELAY) {
-            m->delay_time = turn_delay_time(m, k1, k1);
-            m->delay_feedback = clamp_byte(m->delay_feedback + k2);
-            m->delay_tone = clamp_byte(m->delay_tone + k3);
-            m->delay_return = clamp_byte(m->delay_return + k4);
+            m->send[t] = turn_send(m->send[t], k1, k1);
+            m->delay_time = turn_delay_time(m, k2, k2);
+            m->delay_feedback = clamp_byte(m->delay_feedback + k3);
+            m->delay_tone = clamp_byte(m->delay_tone + k4);
             return 1;
         }
         if (!k1)
@@ -2435,9 +2433,7 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
         case FX_RESO: m->resonance[t] = clamp_byte(m->resonance[t] + accel(k1)); break;
         case FX_DRIVE: m->drive[t] = clamp_byte(m->drive[t] + accel(k1)); break;
         case FX_TONE: m->tone[t] = clamp_byte(m->tone[t] + accel(k1)); break;
-        case FX_SEND:                           /* from 00 the first click up: 80 (a send under ~60 is hardly heard) */
-            m->send[t] = m->send[t] == 0 && k1 > 0 ? 0x80 : clamp_byte(m->send[t] + accel(k1));
-            break;
+        case FX_SEND: m->send[t] = turn_send(m->send[t], k1, accel(k1)); break;
         case FX_TIME: m->delay_time = turn_delay_time(m, k1, accel(k1)); break;
         case FX_FEEDBACK: m->delay_feedback = clamp_byte(m->delay_feedback + accel(k1)); break;
         case FX_DTONE: m->delay_tone = clamp_byte(m->delay_tone + accel(k1)); break;
@@ -2624,6 +2620,14 @@ static int play_target(const PkUi *ui)
     return from == PK_SCR_SONG ? PK_SCR_SONG : PK_SCR_PHRASE;
 }
 
+/* the track a key's note is heard through: the one the screen is about */
+static uint8_t key_track(const PkUi *ui)
+{
+    if ((ui->screen == PK_PG_FX || ui->screen == PK_PG_MIXER) && ui->page_col < PK_TRACKS)
+        return ui->page_col;
+    return ui->tab == PK_SCR_SONG ? ui->song_track : ui->track;
+}
+
 PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
 {
     PkUiOut out;
@@ -2727,6 +2731,7 @@ PkUiOut pk_ui_input(PkUi *ui, PkSong *s, const PkSeq *seq, const PkInput *in)
         ui->last_note = (uint8_t)note;
         out.note = (int16_t)note;
         out.instrument = inst;
+        out.note_track = key_track(ui);
         ui->sounding_key = in->key_down;
     }
     return out;

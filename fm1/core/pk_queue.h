@@ -28,7 +28,7 @@ enum { PK_QUEUE_SIZE = 16 };              /* a power of two */
 
 typedef struct {
     uint8_t kind;                         /* PK_REQ_* */
-    uint8_t track;                        /* PHRASE: the track */
+    uint8_t track;                        /* PHRASE, NOTE: the track */
     uint8_t id;                           /* SONG: the row; PHRASE: the phrase */
     uint8_t instrument;                   /* NOTE: the instrument */
     int16_t note;                         /* NOTE: the note */

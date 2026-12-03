@@ -19,8 +19,6 @@
 /* ----------------------------------------------------------------- engine --- */
 static PkSong song;
 static PkEngine engine;
-static PkVoice audition;                         /* the keys' note */
-static uint8_t audition_instrument;
 _Static_assert(sizeof CEPH == 2u * PK_CEPH_LEN, "tools/gen_ceph.py makes the voice's tables");
 _Static_assert(sizeof WAVES == 2u * PK_WAVES_LEN, "tools/gen_waves.py makes the engine's tables");
 static int16_t delay_line[2 * PK_DELAY_FRAMES(44100)] PLAT_POOL;   /* the delay bus (500 ms, stereo) */
@@ -41,13 +39,10 @@ static void take_requests(void)
         case PK_REQ_SONG: pk_seq_play(&engine.seq, &song, r.id); break;
         case PK_REQ_PHRASE: pk_seq_play_phrase(&engine.seq, &song, r.track, r.id); break;
         case PK_REQ_NOTE:
-            if (r.note >= 0 && r.note < PK_NOTES && r.instrument < PK_INSTRUMENTS) {
-                audition_instrument = r.instrument;
-                pk_voice_restart(&audition, &song.instruments[r.instrument], (uint8_t)r.note, pk_volume_gain(0xC0),
-                                 44100u, WAVES, 44100.0f * 60.0f / (float)song.tempo);
-            }
+            if (r.note >= 0)
+                pk_engine_key(&engine, &song, r.track, r.instrument, (uint8_t)r.note);
             break;
-        case PK_REQ_RELEASE: pk_voice_release(&audition); break;
+        case PK_REQ_RELEASE: pk_engine_key_release(&engine); break;
         default: break;
         }
     }
@@ -66,7 +61,6 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
     if (n > APP_BLOCK)
         n = APP_BLOCK;
     pk_engine_render(&engine, &song, mix, n);
-    pk_voice_render(&audition, mix, n);
     const float gain = (float)master_q12 / 4096.0f * 8388607.0f;   /* 1.0 is 24-bit full scale */
     for (uint32_t i = 0; i < 2u * n; i++) {
         float v = mix[i] * gain;
@@ -81,7 +75,6 @@ void app_panic(void)
 {
     pk_seq_stop(&engine.seq);
     pk_engine_panic(&engine);
-    audition.active = 0;
 }
 
 /* ------------------------------------------------------------------ songs --- */
@@ -103,7 +96,6 @@ static int load_slot(int slot)
     const uint32_t f = plat_lock();
     pk_seq_stop(&engine.seq);
     pk_engine_panic(&engine);
-    audition.active = 0;
     pk_queue_new_song(&gb_requests);             /* a play or note still queued was for the old song */
     const int rc = pk_song_read(&song, bytes, n);
     plat_unlock(f);
@@ -282,7 +274,6 @@ static void input(void)
         f = plat_lock();                         /* the interrupt kept out while the song changes */
         pk_seq_stop(&engine.seq);
         pk_engine_panic(&engine);                /* the old song's notes and echoes gone */
-        audition.active = 0;
         pk_queue_new_song(&gb_requests);         /* a play or note still queued was for the old song */
         pk_song_clear(&song);
         for (int i = 0; i < PK_INSTRUMENTS; i++)
@@ -300,7 +291,7 @@ static void input(void)
     else if (out.play == PK_DO_PHRASE && !replaced)
         gb_send(PK_REQ_PHRASE, out.track, out.id, -1, 0);
     if (out.note >= 0 && !replaced)
-        gb_send(PK_REQ_NOTE, 0, 0, out.note, out.instrument);
+        gb_send(PK_REQ_NOTE, out.note_track, 0, out.note, out.instrument);
     plat_leds(buttons | (pk_seq_playing(&engine.seq) ? 1u << B_PLAY : 0u), keys);
 }
 
@@ -355,8 +346,7 @@ void app_frame(void)
         engine.peak[t] = 0;
         ui.meter[t] = (uint8_t)(peak > fall ? peak : fall);
     }
-    const int key = audition_instrument == ui.instrument ? pk_voice_position(&audition) : -1;   /* the keys' note first */
-    ui.position = (uint16_t)(1 + (key >= 0 ? key : pk_engine_position(&engine, ui.instrument)));
+    ui.position = (uint16_t)(1 + pk_engine_position(&engine, ui.instrument));
     /* every line drawn into the strip, sent only when its pixels changed (a whole screen takes ~80 ms on the SPI) */
     for (int line = 0; line < PK_UI_LINES; line++) {
         const int h = pk_ui_line_h(line);

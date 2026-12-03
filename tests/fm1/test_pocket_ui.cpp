@@ -574,10 +574,14 @@ TEST_CASE("pocket ui: FX in detail: ALGO right opens the field's effect, K1-K4 a
     r.turn(PK_E_K2, 1);
     r.turn(PK_E_K3, 1);
     r.turn(PK_E_K4, -1);
+    CHECK(m.send[2] == 0x80); // (from 00: a send that is heard)
     CHECK(m.delay_time == 0xC9);
     CHECK(m.delay_feedback == 0x81);
-    CHECK(m.delay_tone == 0xC1);
-    CHECK(m.delay_return == 0xBF);
+    CHECK(m.delay_tone == 0xBF);
+    r.turn(PK_E_K1, -1);
+    CHECK(m.send[2] == 0x7F);
+    CHECK(r.key(0, true).note_track == 2); // the keys: through the track chosen here
+    r.key(0, false);
     r.press(PK_B_FX); // FX again: back to the tab; opened again, the overview
     r.press(PK_B_FX);
     CHECK(r.ui.fx_detail == 0);

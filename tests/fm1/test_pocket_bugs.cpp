@@ -349,3 +349,29 @@ TEST_CASE("pocket bugs: a held note that has died away costs nothing more, and i
         CHECK(end < 1e-4f);
     }
 }
+
+TEST_CASE("pocket bugs: a note played by hand goes through its track: its send to the delay, its volume; muted, it is heard")
+{
+    auto play = [](int track, auto&& set) { // a key held 50 ms; a second
+        Played p;
+        std::vector<std::int16_t> line(2 * PK_DELAY_FRAMES(kRate));
+        pk_engine_set_delay(p.e.get(), line.data(), PK_DELAY_FRAMES(kRate));
+        p.s->instruments[0] = pk_instrument(PK_PULSE, "K");
+        set(p.s->mix);
+        std::vector<float> out(2 * kRate);
+        pk_engine_key(p.e.get(), p.s.get(), track, 0, 60);
+        pk_engine_render(p.e.get(), p.s.get(), out.data(), 2205);
+        pk_engine_key_release(p.e.get());
+        pk_engine_render(p.e.get(), p.s.get(), out.data() + 2 * 2205, kRate - 2205);
+        return out;
+    };
+    const auto dry = play(3, [](PkMix&) {});
+    const auto sent = play(3, [](PkMix& m) { m.send[3] = 0x80; });
+    const auto other = play(2, [](PkMix& m) { m.send[3] = 0x80; });
+    CHECK(power(dry, 0, 2205) > 0.0);
+    CHECK(power(dry, 10000, 20000) == 0.0);
+    CHECK(power(sent, 10000, 20000) > 1e-5); // the echo, a quarter of a second on
+    CHECK(power(other, 10000, 20000) == 0.0);
+    CHECK(power(play(3, [](PkMix& m) { m.volume[3] = 0; }), 100, kRate) == 0.0);
+    CHECK(power(play(3, [](PkMix& m) { m.mute = 1u << 3; }), 0, 2205) > 0.5 * power(dry, 0, 2205));
+}

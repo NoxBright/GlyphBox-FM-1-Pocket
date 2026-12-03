@@ -227,6 +227,8 @@ void pk_engine_panic(PkEngine *e)
         e->tracks[t].send = 0.0f;
         e->tracks[t].f_set = e->tracks[t].d_set = 0;   /* the filter and drive start from rest */
     }
+    e->keys.active = 0;
+    e->keys.pop[0] = e->keys.pop[1] = 0.0f;
     /* the delay: emptied in O(1) (a 500 ms line is too much to clear in the audio interrupt) */
     PkDelay *d = &e->delay;
     d->filled = 0;
@@ -245,8 +247,23 @@ void pk_engine_overload(PkEngine *e)
 
 static float level_gain(uint8_t level) { return level == 0xFF ? 1.0f : (float)level / 255.0f; }
 
+void pk_engine_key(PkEngine *e, const PkSong *s, int track, uint8_t instrument, uint8_t note)
+{
+    if (track < 0 || track >= PK_TRACKS || instrument >= PK_INSTRUMENTS || note >= PK_NOTES)
+        return;
+    const PkInstrument *const in = &s->instruments[instrument];
+    e->keys_track = (uint8_t)track;
+    e->keys_instrument = instrument;
+    pk_voice_restart(&e->keys, in, note, pk_volume_gain(in->volume), e->rate, e->tables,
+                     (float)e->rate * 60.0f / (float)(s->tempo ? s->tempo : 120));
+}
+
+void pk_engine_key_release(PkEngine *e) { pk_voice_release(&e->keys); }
+
 int pk_engine_position(const PkEngine *e, uint8_t instrument)
 {
+    if (e->keys_instrument == instrument && pk_voice_position(&e->keys) >= 0)
+        return pk_voice_position(&e->keys);              /* (the keys' first) */
     for (int t = 0; t < PK_TRACKS; t++) {
         const PkTrackVoices *const tv = &e->tracks[t];
         const PkVoice *const v = &tv->voice[tv->main];
@@ -329,9 +346,21 @@ void pk_engine_render(PkEngine *e, const PkSong *s, float *out, uint32_t frames)
             PkTrackVoices *tv = &e->tracks[t];
             for (uint32_t i = 0; i < 2u * n; i++)
                 e->track[i] = 0.0f;
+            int keys = e->keys_track == t && (e->keys.active || e->keys.pop[0] != 0.0f || e->keys.pop[1] != 0.0f);
+            if (keys && (s->mix.mute & (1u << t))) {     /* a muted track: what is played by hand is heard, as it is */
+                float l, r;
+                pk_strip_gains(s->mix.volume[t], s->mix.pan[t], &l, &r);
+                pk_voice_render(&e->keys, e->track, n);
+                for (uint32_t i = 0; i < n; i++) {
+                    e->mix[2u * i] += e->track[2u * i] * l;
+                    e->mix[2u * i + 1u] += e->track[2u * i + 1u] * r;
+                    e->track[2u * i] = e->track[2u * i + 1u] = 0.0f;
+                }
+                keys = 0;
+            }
             /* each of this track's events at its frame: the voices render up to it, then it applies */
             uint32_t at = 0;
-            int sounds = tv->voice[0].active || tv->voice[1].active;
+            int sounds = tv->voice[0].active || tv->voice[1].active || keys;
             for (int k = 0; k < count; k++) {
                 if (e->events[k].track != t)
                     continue;
@@ -354,6 +383,8 @@ void pk_engine_render(PkEngine *e, const PkSong *s, float *out, uint32_t frames)
             }
             if (at < n)
                 render_voices(e, e->track + 2u * at, n - at, t);
+            if (keys)
+                pk_voice_render(&e->keys, e->track, n);
             filter(tv, &s->mix, t, e->track, n, e->rate);
             drive(tv, &s->mix, t, e->track, n, e->rate);
             /* the strip, gliding over the block to the mixer's gains (no zipper as they change) */

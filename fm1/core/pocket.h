@@ -446,6 +446,8 @@ typedef struct {
     PkDelay delay;
     PkEvent events[PK_ENGINE_EVENTS];
     uint8_t peak[PK_TRACKS];  /* each track's peak since the mixer last looked, 0-255 */
+    PkVoice keys;             /* a note played by hand, through a track's strip; its instrument */
+    uint8_t keys_track, keys_instrument;
     uint32_t lean;            /* frames left of the 10 s after an overload: a replaced note is cut, not released */
 } PkEngine;
 
@@ -453,6 +455,10 @@ void pk_engine_init(PkEngine *e, uint32_t rate, const int16_t *tables);
 /* A block took nearly all its time (the app's overload hook, in the audio interrupt): the notes already fading out
  * are cut in 1.5 ms, and for 10 s so is each note a new one replaces. Held notes are left alone. */
 void pk_engine_overload(PkEngine *e);
+/* A note played by hand (the keys'), heard through a track as the song's are: its filter, drive, volume, pan and send
+ * (a muted track: without them, at its volume), until it is let go */
+void pk_engine_key(PkEngine *e, const PkSong *s, int track, uint8_t instrument, uint8_t note);
+void pk_engine_key_release(PkEngine *e);
 /* Where in its wavetable a sounding note of this CEPH instrument is now (with what moves it), 0-255, or -1: none */
 int pk_engine_position(const PkEngine *e, uint8_t instrument);
 /* Renders `frames` stereo frames of the song as floats (full scale 1.0), adding nothing: out is overwritten. */

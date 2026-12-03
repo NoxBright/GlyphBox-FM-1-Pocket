@@ -226,13 +226,15 @@ Each track's filter, drive and send, and the one delay every track shares.
 |---|---|---|
 | FILTER | Mode (OFF, LOW, HIGH, BAND), cutoff 20 Hz–20 kHz, resonance 0–100 % | The response, 20 Hz–20 kHz, +18 to −30 dB, the cutoff marked |
 | DRIVE | Amount 0–36 dB (`00` = off), tone 500 Hz–20 kHz, mix 0–100 %, output −24–0 dB | What comes out for an input from −1 to 1, against a straight line |
-| DELAY | Time 20–500 ms across the knob, or with **SYNC** (SEL on TIME, or on the delay's own screen) a note value at the song's tempo, 1/1 to 1/64 with dotted and triplet ones, at most 500 ms; feedback 0–95 %; tone 500 Hz–20 kHz (in the feedback); return | The echoes over two seconds at this track's send |
+| DELAY | Send (this track's); time 20–500 ms across the knob, or with **SYNC** (SEL on TIME, or on the delay's own screen) a note value at the song's tempo, 1/1 to 1/64 with dotted and triplet ones, at most 500 ms; feedback 0–95 %; tone 500 Hz–20 kHz (in the feedback). RETURN, how loud the echoes are, is on the overview | The echoes over two seconds at this track's send |
 
 A track is heard in the delay only as much as it sends to it: SEND is the desktop's volume curve, so `40` sends 2.5 %
 and `80` 25 %, and the FX page shows the share. Its first click up from `00` goes straight to `80`. A new TIME glides,
 as a tape delay's would (about 60 ms, never faster than a quarter of the playing speed): the echoes bend in pitch
-instead of chirping. The Pocket's TIME spreads 20–500 ms over the whole knob (the desktop's runs on to 1000 ms), so a
-song saved before this has its delay at a different time.
+instead of chirping. The Pocket's TIME spreads 20–500 ms over the whole knob (the desktop's runs on to 1000 ms).
+
+Notes played on the keys go through the effects and the mixer strip of the track the screen is about (on SONG, the one
+under the cursor; on FX and MIXER, the one chosen there). On a muted track they are still heard, without its effects.
 
 A track goes through its filter, then its drive, then its mixer strip; the send to the delay is taken after the
 strip (post-fader). The delay's echoes join the master. The maximum delay time is 500 ms.

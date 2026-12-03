@@ -82,7 +82,8 @@ typedef struct {
     uint8_t track;                  /* the phrase preview's track */
     uint8_t id;                     /* PK_DO_SONG: the row; PK_DO_PHRASE: the phrase */
     int16_t note;                   /* >= 0: sound this note now ... */
-    uint8_t instrument;             /* ... with this instrument */
+    uint8_t instrument;             /* ... with this instrument ... */
+    uint8_t note_track;             /* ... through this track's filter, drive, strip and send */
     uint8_t release;                /* 1: release the sounding audition (the app sends it before a new note) */
     uint8_t edited;                 /* the song changed */
     uint8_t save;                   /* 1 + the slot to save the song to */
