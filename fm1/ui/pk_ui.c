@@ -375,6 +375,9 @@ static void draw_phrase_line(const Canvas *c, const PkUi *ui, const PkSong *s, c
     text(c, 0, y, t, 2, playing ? PK_C_PLAY : step % 4 == 0 ? PK_C_TEXT : PK_C_LABEL);
     if (playing)
         play_mark2(c, 14, y + 4, PK_C_PLAY);
+    const int cursor = ui->phrase_row == step;            /* the cursor: the whole step, its fields on the knobs */
+    if (cursor)
+        highlight(c, PH_X[0], y, (PH_X[PH_VAL] - PH_X[0]) / 12 + 2, 2, PK_C_CURSOR);
     for (int col = 0; col < PH_COLS; col++) {
         int role = PK_C_VALUE;
         switch (col) {
@@ -406,10 +409,7 @@ static void draw_phrase_line(const Canvas *c, const PkUi *ui, const PkSong *s, c
             role = ps->cmd ? PK_C_TEXT : PK_C_EMPTY;
             break;
         }
-        if (ui->phrase_row == step && ui->phrase_col == col)
-            cursor_text(c, PH_X[col], y, t, 2);
-        else
-            text(c, PH_X[col], y, t, 2, role);
+        text(c, PH_X[col], y, t, 2, cursor ? PK_C_CURSOR_TEXT : role);
     }
     /* the right: the track, the cursor step's command and instrument */
     const PkStep *cur = &s->phrases[ui->phrase].steps[ui->phrase_row];
@@ -623,7 +623,7 @@ static const char *const HELP[] = {
     "SELECT  SONG / PHRASE / INSTRUMENT /",
     "        DETAIL",
     "PRESET  THE CURSOR UP AND DOWN",
-    "ALGO    THE CURSOR LEFT AND RIGHT",
+    "ALGO    LEFT AND RIGHT (PHRASE: NOTE)",
     "K1-K4   CHANGE VALUES, BY SCREEN",
     "SEL     OPEN WHAT IS UNDER THE CURSOR",
     "HOME    THE SONG",
@@ -640,11 +640,13 @@ static const char *const HELP[] = {
     "EMPTIES THE CELL.",
     "",
     "# PHRASE",
-    "K1 NOTE K2 VOLUME K3 COMMAND K4 VALUE",
-    "ON THE INSTRUMENT COLUMN K1 CHOOSES IT.",
+    "THE CURSOR IS A STEP; PRESET MOVES IT.",
+    "ALGO THE NOTE, K1 INSTRUMENT, K2",
+    "VOLUME, K3 COMMAND, K4 ITS VALUE (K1,",
+    "K2 BELOW 00: EMPTY; K3 FIRST: NONE).",
     "THE KEYS WRITE A NOTE, THEN MOVE DOWN;",
     "OCT- OCT+ MOVE THE KEYBOARD.",
-    "REC CLEARS THE FIELD (AN EMPTY NOTE:",
+    "REC CLEARS THE NOTE (AN EMPTY NOTE:",
     "OFF). SEL OPENS THE STEP'S INSTRUMENT.",
     "PLAY LOOPS THIS PHRASE. EDIT CHOOSES,",
     "CLONES, COPIES AND PASTES PHRASES.",
@@ -1921,8 +1923,7 @@ static void move_cursor(PkUi *ui, const PkSong *s, int rows, int cols)
         break;
     case PK_SCR_PHRASE:
         ui->phrase_row = (uint8_t)ui_clamp(ui->phrase_row + rows, 0, PK_STEPS - 1);
-        ui->phrase_col = (uint8_t)ui_clamp(ui->phrase_col + cols, 0, PH_COLS - 1);
-        break;
+        break;                                   /* (ALGO: the note, knobs()) */
     case PK_SCR_INSTRUMENT: {
         const PkInstrument *in = &s->instruments[ui->instrument];
         int row = ui->inst_row;
@@ -2124,7 +2125,8 @@ static const char NAME_CHARS[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
 static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
 {
     const int k1 = enc[PK_E_K1], k2 = enc[PK_E_K2], k3 = enc[PK_E_K3], k4 = enc[PK_E_K4];
-    if (!k1 && !k2 && !k3 && !k4)
+    const int algo = ui->screen == PK_SCR_PHRASE ? enc[PK_E_COL] : 0;   /* (PHRASE: ALGO is the note) */
+    if (!k1 && !k2 && !k3 && !k4 && !algo)
         return 0;
     switch (ui->screen) {
     case PK_SCR_SONG: {
@@ -2142,19 +2144,31 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
     }
     case PK_SCR_PHRASE: {
         PkStep *st = &s->phrases[ui->phrase].steps[ui->phrase_row];
-        if (k1 && ui->phrase_col == PH_INST) {
-            st->instrument = turn_id(st->instrument, k1, ui->last_instrument, PK_INSTRUMENTS);
-            ui->last_instrument = st->instrument;
-        } else if (k1) {
-            st->note = st->note < PK_NOTES ? (uint8_t)ui_clamp(st->note + k1, 0, PK_NOTES - 1) : ui->last_note;
+        /* the cursor is the step: ALGO the note, K1 the instrument, K2 the volume, K3 the command, K4 its value.
+         * An empty field takes the value used last; K1 or K2 turned below 00 empties theirs again */
+        if (algo) {
+            st->note = st->note < PK_NOTES ? (uint8_t)ui_clamp(st->note + algo, 0, PK_NOTES - 1) : ui->last_note;
             ui->last_note = st->note;
             if (st->instrument >= PK_INSTRUMENTS)
                 st->instrument = ui->last_instrument;
         }
+        if (k1) {
+            if (st->instrument < PK_INSTRUMENTS && st->instrument + k1 < 0) {
+                st->instrument = PK_EMPTY;
+            } else {
+                st->instrument = turn_id(st->instrument, k1, ui->last_instrument, PK_INSTRUMENTS);
+                ui->last_instrument = st->instrument;
+            }
+        }
         if (k2) {
-            st->volume = (st->flags & PK_HAS_VOLUME) ? clamp_byte(st->volume + accel(k2)) : ui->last_volume;
-            st->flags |= PK_HAS_VOLUME;
-            ui->last_volume = st->volume;
+            if ((st->flags & PK_HAS_VOLUME) && st->volume + accel(k2) < 0) {
+                st->flags &= (uint8_t)~PK_HAS_VOLUME;
+                st->volume = 0;
+            } else {
+                st->volume = (st->flags & PK_HAS_VOLUME) ? clamp_byte(st->volume + accel(k2)) : ui->last_volume;
+                st->flags |= PK_HAS_VOLUME;
+                ui->last_volume = st->volume;
+            }
         }
         if (k3) {
             const int i = ui_clamp(command_index(st->cmd) + k3, 0, PK_COMMANDS - 1);
@@ -2343,19 +2357,14 @@ static int knobs(PkUi *ui, PkSong *s, const int8_t *enc)
     }
 }
 
-/* REC: the field under the cursor emptied (an empty note: OFF). */
+/* REC: the field under the cursor emptied (PHRASE: the step's note; an empty note: OFF). */
 static int clear(PkUi *ui, PkSong *s)
 {
     switch (ui->screen) {
     case PK_SCR_SONG: s->rows[ui->song_row][ui->song_track] = PK_EMPTY; return 1;
     case PK_SCR_PHRASE: {
         PkStep *st = &s->phrases[ui->phrase].steps[ui->phrase_row];
-        switch (ui->phrase_col) {
-        case PH_NOTE: st->note = st->note == PK_NOTE_EMPTY ? PK_NOTE_OFF : PK_NOTE_EMPTY; break;
-        case PH_INST: st->instrument = PK_EMPTY; break;
-        case PH_VOL: st->flags &= (uint8_t)~PK_HAS_VOLUME; st->volume = 0; break;
-        default: st->cmd = PK_CMD_NONE; st->cmd_value = 0; break;
-        }
+        st->note = st->note == PK_NOTE_EMPTY ? PK_NOTE_OFF : PK_NOTE_EMPTY;   /* the note (the rest: their knobs) */
         return 1;
     }
     case PK_PG_MATRIX: {

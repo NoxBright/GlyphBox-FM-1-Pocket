@@ -233,7 +233,7 @@ TEST_CASE("pocket ui: SEL opens a song cell's phrase (an empty cell gets a new o
     CHECK(r.song->rows[3][5] == PK_EMPTY);
 }
 
-TEST_CASE("pocket ui: on PHRASE, K1 the note, K2 the volume, K3 the command, K4 its value; keys write notes")
+TEST_CASE("pocket ui: on PHRASE the cursor is a step: ALGO the note, K1-K4 instrument, volume, command, value")
 {
     Rig r;
     r.turn(PK_E_COL, 5);
@@ -248,32 +248,43 @@ TEST_CASE("pocket ui: on PHRASE, K1 the note, K2 the volume, K3 the command, K4 
     CHECK(r.ui.phrase_row == 1);
     CHECK(r.key(7, false).release == 1);
     r.turn(PK_E_ROW, -1);
-    r.turn(PK_E_K1, 3);
+    r.turn(PK_E_COL, 3); // ALGO: the note, a semitone a click
     CHECK(ph.steps[0].note == 51);
-    r.turn(PK_E_K2, 1); // an empty volume takes C0 first
+    CHECK(r.ui.phrase_row == 0);
+    r.turn(PK_E_K1, 1); // K1: the instrument
+    CHECK(ph.steps[0].instrument == 3);
+    r.turn(PK_E_K2, 1); // K2: the volume; an empty one takes C0 first
     CHECK((ph.steps[0].flags & PK_HAS_VOLUME) != 0);
     CHECK(ph.steps[0].volume == 0xC0);
     r.turn(PK_E_K2, -3); // a quick turn: eight a detent
     CHECK(ph.steps[0].volume == 0xC0 - 24);
-    r.turn(PK_E_K3, 1);
+    r.turn(PK_E_K3, 1); // K3: the command
     CHECK(ph.steps[0].cmd == PK_CMD_ARPEGGIO);
-    r.turn(PK_E_K4, 1);
+    r.turn(PK_E_K4, 1); // K4: its value
     CHECK(ph.steps[0].cmd_value == 1);
     r.turn(PK_E_K3, 10);
     CHECK(ph.steps[0].cmd == PK_CMD_VIBRATO);
-    // on the instrument column K1 chooses the instrument
-    r.turn(PK_E_COL, 1);
-    r.turn(PK_E_K1, 1);
-    CHECK(ph.steps[0].instrument == 3);
-    // REC clears the field; on an empty note it writes OFF
-    r.turn(PK_E_COL, -1);
+    // below 00: the instrument and the volume empty again; the command turned to its first: none
+    r.turn(PK_E_K1, -1);
+    r.turn(PK_E_K1, -1);
+    r.turn(PK_E_K1, -1);
+    r.turn(PK_E_K1, -1);
+    CHECK(ph.steps[0].instrument == PK_EMPTY);
+    for (int i = 0; i < 7; ++i) { // A8 down 24 a turn: 00 after seven
+        r.turn(PK_E_K2, -3);
+    }
+    CHECK((ph.steps[0].flags & PK_HAS_VOLUME) != 0);
+    CHECK(ph.steps[0].volume == 0);
+    r.turn(PK_E_K2, -1); // below 00: empty
+    CHECK((ph.steps[0].flags & PK_HAS_VOLUME) == 0);
+    r.turn(PK_E_K3, -20);
+    CHECK(ph.steps[0].cmd == PK_CMD_NONE);
+    CHECK(ph.steps[0].cmd_value == 0);
+    // REC clears the note; on an empty note it writes OFF
     r.press(PK_B_REC);
     CHECK(ph.steps[0].note == PK_NOTE_EMPTY);
     r.press(PK_B_REC);
     CHECK(ph.steps[0].note == PK_NOTE_OFF);
-    r.turn(PK_E_COL, 3);
-    r.press(PK_B_REC);
-    CHECK(ph.steps[0].cmd == PK_CMD_NONE);
     // OCT+ raises the keyboard
     r.press(PK_B_OCTUP);
     CHECK(r.key(0, true).note == 4 * 12 + 5);
@@ -772,8 +783,7 @@ TEST_CASE("pocket ui: every screen matches its golden image")
     {
         Rig r;
         r.press(PK_B_SEL);
-        r.turn(PK_E_ROW, 4);
-        r.turn(PK_E_COL, 3);
+        r.turn(PK_E_ROW, 4); // the cursor: step 4, the whole of it
         PkUiOut o{};
         o.play = PK_DO_PHRASE;
         r.play(o, 4725 * 6 + 10);

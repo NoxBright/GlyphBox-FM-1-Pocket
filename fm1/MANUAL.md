@@ -28,7 +28,7 @@ boot of a development build, the demo opens instead.
 |---|---|
 | **SELECT** knob | The four tabs: SONG, PHRASE, INSTRUMENT, DETAIL (DTL). From a page: back to the tab. On FX: the track. |
 | **PRESET** knob | The cursor up and down (on HELP: scrolls). |
-| **ALGO** knob | The cursor left and right. On FX: into an effect in detail (right) and out (left). |
+| **ALGO** knob | The cursor left and right. On PHRASE: the step's note. On FX: into an effect in detail (right) and out (left). |
 | **K1–K4** | Change values. What each does depends on the screen (below). |
 | **SEL** | Opens what is under the cursor: a song cell's phrase, a step's instrument. On PROJECT and EDIT: does the row. |
 | **HOME** | The SONG tab. |
@@ -80,10 +80,12 @@ The cells of the song: 8 tracks across, 16 rows at a time. The row numbers on th
 The 16 steps of one phrase: note, instrument, volume, command and its value. On the right: the track, the command
 under the cursor and the step's instrument.
 
-- **K1** the note (on the instrument column: the instrument), **K2** the volume, **K3** the command, **K4** its value.
-  An empty field takes the value used last.
+- The cursor is a whole step (**PRESET** moves it). Its five fields are on the knobs: **ALGO** the note (a semitone a
+  click), **K1** the instrument, **K2** the volume, **K3** the command, **K4** its value. An empty field takes the
+  value used last; **K1** or **K2** turned below `00` empties theirs again, and **K3** turned to its first is no
+  command.
 - Note keys write a note (with the last instrument, on an empty step) and move down.
-- **REC** clears the field; on an empty note it writes `OFF`.
+- **REC** clears the step's note; on an empty note it writes `OFF`.
 - **SEL** opens the step's instrument on INSTRUMENT.
 - **PLAY** loops the phrase on its track.
 
