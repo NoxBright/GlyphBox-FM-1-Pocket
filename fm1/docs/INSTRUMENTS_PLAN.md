@@ -195,6 +195,16 @@ sends miss half their audio blocks, guard and all. **Measure each engine's step 
   is taken out exactly. A RESO on a 7 kHz note: 29 dB.
 - **Load** (as an FM-1 is, 8 tracks at 140 BPM): 62.2 %.
 
+### GROVE as built (2026-12-03)
+
+- **Eight ringing tones** a note, struck (MALLET, PLUCK) or driven by noise (BRUSH, BREATH: HIT, on INS); HARD, DAMP,
+  MATERIAL and PLACE on DTL; its matrix rows HARD and DAMP. MATERIAL runs from a string's tones through a bar's and a bell's
+  to a drum's.
+- **In tune** within half a cent, notes 12-108; about as loud as the other engines. Tones above hearing are left out.
+- **Load** (as an FM-1 is, 8 tracks at 140 BPM): 54.5 %; 71.8 % at its hardest (BREATH on a string: every tone rings on).
+  A tone that has died away costs nothing.
+- **Memory:** its tones take 230 B a voice; no delay line (the plan's worry) is needed.
+
 ## Each engine's step
 
 1. A decision record: controls, ranges, defaults, its two matrix rows.

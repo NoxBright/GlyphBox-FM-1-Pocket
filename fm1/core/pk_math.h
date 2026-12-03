@@ -30,6 +30,19 @@ static inline float pk_exp2f(float x)
 
 static inline float pk_expf(float x) { return pk_exp2f(x * 1.44269504f); }
 
+/* sqrt(x), x >= 0: the exponent halved, then Newton (rel. error < 1e-6) */
+static inline float pk_sqrtf(float x)
+{
+    if (x <= 0.0f)
+        return 0.0f;
+    union { float f; uint32_t u; } b;
+    b.f = x;
+    b.u = (b.u >> 1) + 0x1FBD1DF5u;
+    b.f = 0.5f * (b.f + x / b.f);
+    b.f = 0.5f * (b.f + x / b.f);
+    return 0.5f * (b.f + x / b.f);
+}
+
 /* log2(x), x > 0 (for the screens' scales: abs. error < 1e-4) */
 static inline float pk_log2f(float x)
 {

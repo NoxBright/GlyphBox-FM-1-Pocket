@@ -269,6 +269,18 @@ static void tidal_tune(PkVoice *v)
     v->td_to = (top <= 0.0f ? 0.0f : rad < top ? rad : top) * (1.0f / (2.0f * PK_PI));
 }
 
+/* GROVE's tones' turn a frame, at this pitch; those past the top of hearing are out */
+static void grove_tune(PkVoice *v)
+{
+    for (int k = 0; k < PK_GROVE_TONES; k++) {
+        const float f = v->inc * v->gv_ratio[k];
+        if (f < 0.42f)
+            v->gv_turn[k] = 2.0f * pk_sin_quarter(PK_PI * f);
+        else
+            v->gv_live &= (uint8_t)~(1u << k);
+    }
+}
+
 static void update_increment(PkVoice *v)
 {
     const float semis = v->note + v->pitch + v->sweep + v->lfo_pitch;
@@ -282,6 +294,10 @@ static void update_increment(PkVoice *v)
     }
     if (v->type == PK_TIDAL) {
         tidal_tune(v);
+        return;
+    }
+    if (v->type == PK_GROVE) {
+        grove_tune(v);
         return;
     }
     float top = inc;
@@ -350,13 +366,13 @@ static uint32_t next_rng(uint32_t x)
 
 const char *pk_engine_name(uint8_t engine)
 {
-    static const char *const names[PK_ENGINES] = {"NONE", "WAVES", "SHARK", "TIDAL", "BREAK"};
+    static const char *const names[PK_ENGINES] = {"NONE", "WAVES", "SHARK", "TIDAL", "BREAK", "GROVE"};
     return names[engine < PK_ENGINES ? engine : 0];
 }
 
 uint8_t pk_engine_type(uint8_t engine)
 {
-    static const uint8_t types[PK_ENGINES] = {PK_NONE, PK_PULSE, PK_SHARK, PK_TIDAL, PK_BREAK};
+    static const uint8_t types[PK_ENGINES] = {PK_NONE, PK_PULSE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE};
     return types[engine < PK_ENGINES ? engine : 0];
 }
 
@@ -368,6 +384,8 @@ const char *pk_engine_dest_name(uint8_t type, int which)
         return which ? "RATIO" : "INDEX";
     if (type == PK_BREAK)
         return which ? "SHAPE" : "AMOUNT";
+    if (type == PK_GROVE)
+        return which ? "DAMP" : "HARD";
     if (pk_engine_of(type) != PK_ENG_WAVES)
         return 0;
     if (which == 0)
@@ -441,6 +459,34 @@ static void break_start(PkVoice *v, const PkInstrument *in)
     v->bk_at = 0u - 32u;                                   /* (its first cycle works itself out) */
 }
 
+/* GROVE's materials: their tones' pitches to the lowest, and how much sooner the higher ones die */
+static const float GROVE_TONES[4][PK_GROVE_TONES] = {
+    {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f},                     /* a string */
+    {1.0f, 2.756f, 5.404f, 8.933f, 13.34f, 18.64f, 24.81f, 31.87f},       /* a free bar */
+    {1.0f, 1.2f, 1.5f, 2.0f, 2.5f, 2.67f, 3.0f, 4.0f},                    /* a bell */
+    {1.0f, 1.594f, 2.136f, 2.296f, 2.653f, 2.918f, 3.156f, 3.501f}};      /* a drum's skin */
+static const float GROVE_LOSS[4] = {0.25f, 0.45f, 0.15f, 0.8f};
+
+static void grove_start(PkVoice *v, const PkInstrument *in)
+{
+    const float m = (float)in->engine[PK_GB_MATERIAL] * (3.0f / 255.0f), place = 0.05f + 0.45f * (float)in->engine[PK_GB_PLACE] / 255.0f;
+    const int a = m < 2.999f ? (int)m : 2;
+    const float t = m - (float)a;
+    for (int k = 0; k < PK_GROVE_TONES; k++) {
+        const float lo = GROVE_TONES[a][k], hi = GROVE_TONES[a + 1][k];
+        v->gv_ratio[k] = lo * pk_exp2f(t * pk_log2f(hi / lo));
+        const float s = pk_sin_turnf(0.5f * place * (float)(k + 1));       /* how much a tone moves where it is struck */
+        v->gv_part[k] = s < 0.0f ? -s : s;
+    }
+    v->gv_ratio[0] = 1.0f;
+    v->gv_loss = GROVE_LOSS[a] + t * (GROVE_LOSS[a + 1] - GROVE_LOSS[a]);
+    v->gv_hit = (uint8_t)(in->engine[PK_GB_HIT] < PK_GV_HITS ? in->engine[PK_GB_HIT] : 0);
+    v->gv_hard = (float)in->engine[PK_GB_HARD] / 255.0f;
+    v->gv_damp = (float)in->engine[PK_GB_DAMP] / 255.0f;
+    v->gv_live = 0xFF;
+    v->gv_fresh = 1;
+}
+
 static void tidal_start(PkVoice *v, const PkInstrument *in)
 {
     v->td_ratio = pk_tidal_ratio(in) * pk_exp2f((float)(int8_t)in->engine[PK_TD_FINE] / (127.0f * 12.0f));
@@ -486,6 +532,8 @@ void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain
         tidal_start(v, in);
     } else if (in->type == PK_BREAK) {
         break_start(v, in);
+    } else if (in->type == PK_GROVE) {
+        grove_start(v, in);
     } else {
         v->sub = (float)in->engine[PK_WV_SUB] / 255.0f;
         const float det = (float)in->engine[PK_WV_DETUNE] / 255.0f;
@@ -738,6 +786,86 @@ static float tidal(PkVoice *v)
     return sin_phase(v->ph + turns(v->td_now * v->td_env * m));
 }
 
+/* GROVE's losses a frame, at its DAMP now: each tone's own, the higher the sooner */
+static void grove_damp(PkVoice *v)
+{
+    const float d = unit(v->gv_damp + v->mod_eng2), frames = 3.0f * pk_exp2f(-7.5f * d) * (float)v->rate;
+    v->gv_damped = v->mod_eng2;
+    for (int k = 0; k < PK_GROVE_TONES; k++)
+        v->gv_keep[k] = pk_expf(-2.0f * (1.0f + v->gv_loss * (v->gv_ratio[k] - 1.0f)) / frames);
+}
+
+/* GROVE struck: the tones set going (MALLET, PLUCK), or a noise let into them (BRUSH a burst, BREATH while it is held) */
+static void grove_strike(PkVoice *v)
+{
+    const float h = unit(v->gv_hard + v->mod_eng1), soft = 1.6f * (1.0f - h) * (1.0f - h) + 0.03f;
+    float part[PK_GROVE_TONES], sum = 1.0e-6f;
+    v->gv_fresh = 0;
+    grove_damp(v);
+    for (int k = 0; k < PK_GROVE_TONES; k++) {
+        const float r = v->gv_ratio[k];
+        const float p = v->gv_part[k] * (v->gv_hit == PK_GV_PLUCK ? pk_exp2f(-(0.2f + 1.4f * (1.0f - h)) * pk_log2f(r))
+                                                                  : pk_expf(-soft * (r - 1.0f)));
+        part[k] = v->gv_live >> k & 1u ? p : 0.0f;
+        sum += part[k];
+    }
+    const float burst = (0.003f + 0.06f * (1.0f - h)) * (float)v->rate;       /* BRUSH's: 3 .. 63 ms */
+    for (int k = 0; k < PK_GROVE_TONES; k++) {
+        const float a = 1.2f * part[k] / sum;
+        if (v->gv_hit < PK_GV_BRUSH)
+            v->gv_x[k] = a;
+        else if (v->gv_hit == PK_GV_BRUSH)
+            v->gv_in[k] = a * 1.9f * pk_sqrtf(1.0f / burst);
+        else                                               /* as loud whatever it loses */
+            v->gv_in[k] = a * 1.73f * pk_sqrtf(1.0f - v->gv_keep[k]);
+    }
+    v->gv_noise = v->gv_hit >= PK_GV_BRUSH ? 1.0f : 0.0f;
+    v->gv_noise_mul = v->gv_hit == PK_GV_BRUSH ? pk_expf(-1.0f / burst) : 1.0f;
+}
+
+/* GROVE's next 16 frames: each tone a point going round a circle that shrinks (as exact at 30 Hz as at 10 kHz). A tone
+ * that has died away is passed over from then on */
+static void grove_block(PkVoice *v)
+{
+    float *const out = v->sh_out[0], noise[16];
+    if (v->gv_fresh)
+        grove_strike(v);
+    else if (v->gv_damped != v->mod_eng2)
+        grove_damp(v);
+    const int driven = v->gv_noise > 1.0e-4f;
+    for (int i = 0; i < 16; i++) {
+        out[i] = 0.0f;
+        if (driven) {
+            v->white = xorshift(v->white);
+            noise[i] = (float)(int32_t)v->white * (1.0f / 2147483648.0f) * v->gv_noise;
+            v->gv_noise *= v->gv_noise_mul;
+        }
+    }
+    for (int k = 0; k < PK_GROVE_TONES; k++) {
+        if (!(v->gv_live >> k & 1u))
+            continue;
+        const float turn = v->gv_turn[k], keep = v->gv_keep[k], in = v->gv_in[k];
+        float x = v->gv_x[k], y = v->gv_y[k];
+        if (driven) {
+            for (int i = 0; i < 16; i++) {
+                x = (x - turn * y) * keep + in * noise[i];
+                y += turn * x;
+                out[i] += y;
+            }
+        } else {
+            for (int i = 0; i < 16; i++) {
+                x = (x - turn * y) * keep;
+                y += turn * x;
+                out[i] += y;
+            }
+            if (x * x + y * y < 1.0e-9f)
+                v->gv_live &= (uint8_t)~(1u << k);
+        }
+        v->gv_x[k] = x;
+        v->gv_y[k] = y;
+    }
+}
+
 #define BREAK_RING 0.18f                                  /* a RESO rings at most at this share of the rate */
 #define BREAK_STEEP 3.0f                                  /* a half turn of the sine takes at least so many frames */
 
@@ -962,6 +1090,9 @@ static void voice_modulate(PkVoice *v)
         } else if (v->type == PK_BREAK) {                      /* BREAK's: all of AMOUNT; SHAPE through them all */
             v->mod_eng1 = eng1;
             v->mod_eng2 = eng2;
+        } else if (v->type == PK_GROVE) {                      /* GROVE's: all of HARD (as it is struck), all of DAMP */
+            v->mod_eng1 = eng1;
+            v->mod_eng2 = eng2;
         }
         v->mod_vol_to = vol;
         v->mod_vol_step = (vol - v->mod_vol) * (1.0f / 16.0f);
@@ -1022,6 +1153,10 @@ void pk_voice_render(PkVoice *v, float *out, unsigned frames)
                 shark_block(v);
             y = v->sh_out[0][(v->tick16 - 1u) & 15u];
             yr = v->sh_out[1][(v->tick16 - 1u) & 15u];
+        } else if (v->type == PK_GROVE) {
+            if (every16)
+                grove_block(v);
+            y = v->sh_out[0][(v->tick16 - 1u) & 15u];
         } else {
             y = oscillator(v);
         }
@@ -1106,6 +1241,21 @@ void pk_voice_cycle(const PkInstrument *in, const int16_t *tables, float *out, i
                 y += (2.0f * p - 1.0f) * (v.sh_l[k] + v.sh_r[k]);
             }
             out[i] = crushed(&v, y);
+        }
+        return;
+    }
+    if (v.type == PK_GROVE) {                              /* struck: five cycles, dying away over the picture */
+        v.inc = 5.0f / (float)points;
+        grove_tune(&v);
+        for (int i = 0; i < points; i++) {
+            if ((i & 15) == 0) {
+                if (i == 0)
+                    grove_strike(&v);
+                for (int k = 0; k < PK_GROVE_TONES; k++)
+                    v.gv_keep[k] = pk_expf(-6.0f * (1.0f + v.gv_loss * (v.gv_ratio[k] - 1.0f)) / (float)points);
+                grove_block(&v);
+            }
+            out[i] = crushed(&v, v.sh_out[0][i & 15]);
         }
         return;
     }

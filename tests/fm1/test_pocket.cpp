@@ -893,6 +893,63 @@ TEST_CASE("pocket BREAK: a sine bent into seven shapes; AMOUNT, DECAY and FLOOR;
     CHECK(whole == pocketNote(turning, 45, 8000));
 }
 
+TEST_CASE("pocket GROVE: struck, it rings and dies away; DAMP, HARD, MATERIAL, PLACE; a breath is held")
+{
+    PkInstrument in = pk_instrument(PK_GROVE, "GROVE");
+    CHECK(std::string(pk_engine_name(pk_engine_of(PK_GROVE))) == "GROVE");
+    in.engine[PK_GB_MATERIAL] = 0; // a string
+    const auto rings = pocketNote(in, 45, 44100);
+    CHECK(energy(rings, 0, 8820) > 100.0 * energy(rings, 79380, 88200)); // gone a second later
+    CHECK(energy(rings, 79380, 88200) > 0.0);
+    PkInstrument damped = in, soft = in, hard = in, middle = in;
+    damped.engine[PK_GB_DAMP] = 0xE0;
+    CHECK(energy(pocketNote(damped, 45, 44100), 22050, 44100) < 0.01 * energy(rings, 22050, 44100));
+    soft.engine[PK_GB_HARD] = 0;
+    hard.engine[PK_GB_HARD] = 0xFF;
+    auto bright = [&](const PkInstrument& i) { // the high tones' share
+        const auto o = pocketNote(i, 45, 11025);
+        return edges(o, 100, 11000) / energy(o, 200, 22000, 0);
+    };
+    CHECK(bright(hard) > 4.0 * bright(soft));
+    // struck in the middle, a string's even tones are silent: it repeats, upside down, every half cycle (220 Hz)
+    hard.engine[PK_GB_PLACE] = 0xFF;
+    const auto odd = pocketNote(hard, 45, 11025);
+    double same = 0.0, all = 0.0;
+    for (std::size_t i = 2000; i < 4000; ++i) {
+        same += (odd[2 * i] + odd[2 * (i + 100)]) * (odd[2 * i] + odd[2 * (i + 100)]);
+        all += odd[2 * i] * odd[2 * i];
+    }
+    CHECK(same < 0.05 * all);
+    // each strike sounds, and starts from silence (no click)
+    for (int hit = 0; hit < PK_GV_HITS; ++hit) {
+        PkInstrument t = in;
+        t.engine[PK_GB_HIT] = static_cast<std::uint8_t>(hit);
+        const auto o = pocketNote(t, 45, 44100);
+        INFO("hit ", hit);
+        CHECK(energy(o, 0, 8820) > 1.0);
+        CHECK(std::fabs(o[0]) < 0.06f);
+        CHECK((energy(o, 79380, 88200) > 0.1 * energy(o, 0, 8820)) == (hit == PK_GV_BREATH)); // a breath goes on
+    }
+    // the matrix: HARD and DAMP all the way are FF
+    PkInstrument moved = soft, set = soft;
+    moved.env2_s = 0xFF;
+    moved.matrix[PK_SRC_ENV2][PK_DST_ENG1] = moved.matrix[PK_SRC_ENV2][PK_DST_ENG2] = 127;
+    set.engine[PK_GB_HARD] = set.engine[PK_GB_DAMP] = 0xFF;
+    double ref = 0.0;
+    CHECK(shareOff(pocketNote(moved, 45, 8000), pocketNote(set, 45, 8000), ref) < 1e-6);
+    // a bent note (a slide) keeps ringing, in tune; a tone above hearing is left out and the rest go on
+    PkVoice v{};
+    pk_voice_start(&v, &in, 45, 0.7f, 44100, waves().data(), 22050.0f);
+    std::vector<float> whole(2 * 8000, 0.0f);
+    pk_voice_render(&v, whole.data(), 8000);
+    CHECK(whole == pocketNote(in, 45, 8000)); // the same in any block size (pocketNote's are 97 frames)
+    pk_voice_set_note(&v, 108);
+    std::fill(whole.begin(), whole.end(), 0.0f);
+    pk_voice_render(&v, whole.data(), 8000);
+    CHECK(energy(whole, 0, 16000) > 0.0);
+    CHECK(*std::max_element(whole.begin(), whole.end()) < 1.0f);
+}
+
 TEST_CASE("pocket SHARK: 1 to 9 saws, DETUNE, MIX and SPREAD; its matrix rows; any block size")
 {
     const PkInstrument shark = pk_instrument(PK_SHARK, "SHARK"); // seven saws, the desktop's defaults

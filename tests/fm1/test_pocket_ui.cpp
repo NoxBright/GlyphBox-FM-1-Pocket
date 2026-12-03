@@ -886,6 +886,28 @@ TEST_CASE("pocket ui: BREAK's shape on INSTRUMENT, the rest on DETAIL")
     CHECK(in.engine[PK_BK_FLOOR] == 0x7F);
 }
 
+TEST_CASE("pocket ui: GROVE's hit on INSTRUMENT, the body on DETAIL")
+{
+    Rig r;
+    r.turn(PK_E_TAB, 2);
+    PkInstrument& in = r.song->instruments[0];
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, 4);
+    CHECK(in.type == PK_GROVE);
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, 50);
+    CHECK(in.engine[PK_GB_HIT] == PK_GV_BREATH);
+    r.turn(PK_E_TAB, 1);
+    r.turn(PK_E_K1, 1);
+    r.turn(PK_E_K2, -1);
+    r.turn(PK_E_K3, 1);
+    r.turn(PK_E_K4, -1);
+    CHECK(in.engine[PK_GB_HARD] == 0x61);
+    CHECK(in.engine[PK_GB_DAMP] == 0x5F);
+    CHECK(in.engine[PK_GB_MATERIAL] == 0x56);
+    CHECK(in.engine[PK_GB_PLACE] == 0x5F);
+}
+
 TEST_CASE("pocket ui: PLAY plays the song row or the phrase on screen, or stops")
 {
     Rig r;
@@ -1071,6 +1093,11 @@ TEST_CASE("pocket ui: every screen matches its golden image")
         r.turn(PK_E_TAB, -1);
         r.song->instruments[3].engine[PK_BK_SHAPE] = PK_BR_SAW;
         checkGolden("instrument_break", r.screen());
+        r.song->instruments[3] = pk_instrument(PK_GROVE, "GROVE");
+        checkGolden("instrument_grove", r.screen());
+        r.turn(PK_E_TAB, 1);
+        checkGolden("detail_grove", r.screen());
+        r.turn(PK_E_TAB, -1);
         r.turn(PK_E_ROW, -2);
         r.turn(PK_E_TAB, 1);
         r.turn(PK_E_TAB, -1);

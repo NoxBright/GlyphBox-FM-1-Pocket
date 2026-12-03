@@ -68,16 +68,17 @@ const char *pk_command_name(uint8_t cmd);   /* "ARPEGGIO" .. */
 
 /* Instrument types: the desktop's chip instruments. PULSE, WAVE and NOISE are the kinds of one engine, WAVES (its
  * WAVE control picks one): an instrument changes kind without changing engine. */
-enum { PK_NONE = 0, PK_PULSE, PK_WAVE, PK_NOISE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_TYPES };
+enum { PK_NONE = 0, PK_PULSE, PK_WAVE, PK_NOISE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE, PK_TYPES };
 /* The engines, and an instrument type's engine */
-enum { PK_ENG_NONE = 0, PK_ENG_WAVES, PK_ENG_SHARK, PK_ENG_TIDAL, PK_ENG_BREAK, PK_ENGINES };
+enum { PK_ENG_NONE = 0, PK_ENG_WAVES, PK_ENG_SHARK, PK_ENG_TIDAL, PK_ENG_BREAK, PK_ENG_GROVE, PK_ENGINES };
 static inline uint8_t pk_engine_of(uint8_t type)
 {
-    return type >= PK_PULSE && type <= PK_NOISE ? PK_ENG_WAVES : type == PK_SHARK ? PK_ENG_SHARK
-           : type == PK_TIDAL                        ? PK_ENG_TIDAL : type == PK_BREAK ? PK_ENG_BREAK : PK_ENG_NONE;
+    /* (past WAVES' three kinds, an engine a type, in the same order) */
+    return type >= PK_PULSE && type <= PK_NOISE ? PK_ENG_WAVES
+           : type >= PK_SHARK && type < PK_TYPES ? (uint8_t)(type - PK_SHARK + PK_ENG_SHARK) : PK_ENG_NONE;
 }
 uint8_t pk_engine_type(uint8_t engine);       /* the type an engine starts as (WAVES: a pulse) */
-const char *pk_engine_name(uint8_t engine);   /* "NONE", "WAVES", "SHARK", "TIDAL", "BREAK" */
+const char *pk_engine_name(uint8_t engine);   /* "NONE", "WAVES", "SHARK", "TIDAL", "BREAK", "GROVE" */
 /* An engine's own settings: a block of this many bytes in each instrument. WAVES': SUB (a square an octave down,
  * its level), DETUNE (a second oscillator, up to a semitone apart: PULSE and WAVE), FOLD (a sine wavefolder), and
  * the pulse's duty kept while another kind is chosen (00: never set). */
@@ -92,6 +93,12 @@ enum { PK_SH_MAX = 9 };
  * the index dies away; 00 it does not), FINE (the modulator a little off, signed, up to a semitone) */
 enum { PK_TD_RATIO, PK_TD_INDEX, PK_TD_FEEDBACK, PK_TD_DECAY, PK_TD_FINE };
 enum { PK_TD_RATIOS = 16 };
+/* GROVE's, a struck body: what strikes it (PK_GV_*), how HARD (a soft one leaves out the high tones), DAMP (3 s .. 16 ms),
+ * MATERIAL (its tones': a string's, 55 a bar's, AA a bell's, FF a drum's, and between) and PLACE (where: 00 the edge, all
+ * its tones; FF the middle, every other one) */
+enum { PK_GB_HIT, PK_GB_HARD, PK_GB_DAMP, PK_GB_MATERIAL, PK_GB_PLACE };
+enum { PK_GV_MALLET, PK_GV_PLUCK, PK_GV_BRUSH, PK_GV_BREATH, PK_GV_HITS };
+enum { PK_GROVE_TONES = 8 };
 /* BREAK's, phase distortion: one sine, read unevenly into a SHAPE (PK_BR_*), by AMOUNT (00 the sine; the RESOs, how many
  * cycles ring in each). DECAY (00 it stays) takes the amount down to FLOOR of itself. */
 enum { PK_BK_SHAPE, PK_BK_AMOUNT, PK_BK_DECAY, PK_BK_FLOOR };
@@ -307,10 +314,16 @@ typedef struct {
     /* SHARK: each saw's phase and step and its level in each channel; DETUNE, SPREAD and MIX as set (0..1) */
     uint8_t saws, stereo;           /* stereo: the two channels differ, so the filter runs on each */
     uint32_t sh_ph[PK_SH_MAX], sh_dph[PK_SH_MAX];
-    float sh_out[2][16];            /* its next 16 frames, left and right (right: only in stereo) */
+    float sh_out[2][16];            /* its (and GROVE's) next 16 frames, left and right (right: only in stereo) */
     float sh_l[PK_SH_MAX], sh_r[PK_SH_MAX], sh_detune, sh_spread, sh_mix, mod_eng1, mod_eng2;
     /* TIDAL (its modulator's phase: ph2): the ratio, the index as set (0..1), as it is to be and as it is (in turns:
      * it glides there), its envelope, the feedback and the modulator's last two values */
+    /* GROVE: each tone's pitch to the note's, its part of a strike, its state (a decaying circle) and what turns and shrinks
+     * it a frame, the noise let into it; a bit per tone still ringing. The noise's level and its step */
+    float gv_ratio[PK_GROVE_TONES], gv_part[PK_GROVE_TONES], gv_x[PK_GROVE_TONES], gv_y[PK_GROVE_TONES];
+    float gv_turn[PK_GROVE_TONES], gv_keep[PK_GROVE_TONES], gv_in[PK_GROVE_TONES];
+    float gv_hard, gv_damp, gv_loss, gv_noise, gv_noise_mul, gv_damped;
+    uint8_t gv_hit, gv_live, gv_fresh;
     /* BREAK (its amount's envelope: td_env): as set; then the cycle's own, worked out as it starts: the phase bends twice
      * (a slope up to y1, then from x2 another up to y2), or a RESO's rings and window; its average, taken out */
     uint32_t bk_at;

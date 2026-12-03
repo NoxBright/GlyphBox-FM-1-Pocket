@@ -604,8 +604,10 @@ static const char *const HELP[] = {
     "NOISES (WAVE). SHARK: A SUPERSAW, 1 TO",
     "9 SAWS (SAWS). TIDAL: FM, TWO SINES",
     "(RATIO: THE SECOND'S PITCH). BREAK: A",
-    "SINE BENT INTO 7 SHAPES (SHAPE). THE",
-    "LAST TWO ROWS HAVE FOUR VALUES, K1-K4:",
+    "SINE BENT INTO 7 SHAPES (SHAPE).",
+    "GROVE: A STRUCK BODY (HIT: BY WHAT).",
+    "THE LAST TWO ROWS HAVE FOUR VALUES,",
+    "ON K1-K4:",
     "FLT    THE FILTER: MODE, CUTOFF, RESO,",
     "       KEY (HIGHER NOTES BRIGHTER).",
     "PITCH  A DROP OR RISE AT THE START",
@@ -632,6 +634,10 @@ static const char *const HELP[] = {
     "BREAK: PD, K1-K3 AMOUNT (HOW FAR IT",
     "BENDS), DECAY (THE AMOUNT FALLS; 00 IT",
     "STAYS), FLOOR (HOW MUCH OF IT IS LEFT).",
+    "GROVE: BODY, K1-K4 HARD (A SOFT HIT IS",
+    "DULL), DAMP (HOW SOON IT DIES AWAY),",
+    "MATERIAL (00 STRING, 55 BAR, AA BELL,",
+    "FF DRUM), PLACE (WHERE IT IS STRUCK).",
     "SWEEP: THE PITCH SLIDES. EDIT: THE",
     "MATRIX.",
     "",
@@ -644,7 +650,7 @@ static const char *const HELP[] = {
     "ENGINE'S OWN: WAVES' DUTY AND FOLD,",
     "SHARK'S DETUNE AND SPREAD, TIDAL'S",
     "INDEX AND RATIO, BREAK'S AMOUNT AND",
-    "SHAPE).",
+    "SHAPE, GROVE'S HARD AND DAMP).",
     "ALGO AND PRESET MOVE; K1 THE AMOUNT,",
     "+/- (THE FIRST CLICK: 40); REC CLEARS",
     "IT. AT +7F: PITCH 12 SEMITONES, CUTOFF",
@@ -1415,6 +1421,7 @@ static const EngineUi ENGINE_UI[PK_ENGINES] = {
     {"SAWS", "K1 HOW MANY SAWS", "SAWS", "K1 DETUNE  K2 MIX  K3 SPREAD", 0, 3, 0},
     {"RATIO", "K1 THE MODULATOR'S PITCH", "FM", "K1 INDEX  K2 FEEDBK  K3 DECAY  K4 FINE", PK_TD_RATIOS, 4, 8},
     {"SHAPE", "K1 THE SHAPE IT BENDS TO", "PD", "K1 AMOUNT  K2 DECAY  K3 FLOOR", PK_BR_SHAPES, 3, 0},
+    {"HIT", "K1 WHAT STRIKES IT", "BODY", "K1 HARD  K2 DAMP  K3 MATERIAL  K4 PLACE", PK_GV_HITS, 4, 0},
 };
 
 /* the engine's first setting as text, and turned */
@@ -1433,6 +1440,10 @@ static void engine_first(char *out, const PkInstrument *in)
         static const char *const names[PK_BR_SHAPES] = {"SAW", "SQUARE", "PULSE", "HALF", "RESO 1", "RESO 2", "RESO 3"};
         out[0] = 0;
         cat(out, names[in->engine[PK_BK_SHAPE] % PK_BR_SHAPES]);
+    } else if (in->type == PK_GROVE) {
+        static const char *const names[PK_GV_HITS] = {"MALLET", "PLUCK", "BRUSH", "BREATH"};
+        out[0] = 0;
+        cat(out, names[in->engine[PK_GB_HIT] % PK_GV_HITS]);
     } else {
         wave_name(out, in);
     }
