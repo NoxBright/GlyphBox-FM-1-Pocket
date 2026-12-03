@@ -216,6 +216,7 @@ static int read_step(const PkSong *s, int track, PkTrack *t, PkEvent *e)
 /* A new note: pitch and level fresh; arpeggio, vibrato and tremolo stop unless the step starts them again. */
 static void start_note(PkTrack *t, const PkEvent *e)
 {
+    t->note_instrument = e->instrument;
     t->base_note = e->note;
     t->pitch = 0;
     t->level = 0xFF;
@@ -254,7 +255,7 @@ static int tick_commands(PkTrack *t, PkEvent *e)
         e->action = PK_ACT_ON;
         e->retrigger = 1;
         e->note = t->base_note;
-        e->instrument = t->instrument;
+        e->instrument = t->note_instrument = t->instrument;
         if (!e->has_volume && t->note_volume >= 0) {
             e->has_volume = 1;               /* the step's volume column, not full volume again */
             e->volume = (uint8_t)t->note_volume;
@@ -385,9 +386,10 @@ static void tick(PkSeq *q, const PkSong *s, uint32_t frame)
         int any = play_now;
         if (play_now) {
             if (e.action == PK_ACT_ON) {
-                /* 0G, or the instrument's own glide (its EDIT page) when the step has no 0G */
+                /* 0G, or the instrument's own glide (from a note of its own) when the step has no 0G */
                 const uint8_t glide = e.cmd == PK_CMD_GLIDE ? e.cmd_value
-                                      : t->instrument < PK_INSTRUMENTS ? s->instruments[t->instrument].glide : 0;
+                                      : t->instrument < PK_INSTRUMENTS && t->instrument == t->note_instrument
+                                            ? s->instruments[t->instrument].glide : 0;
                 if (glide > 0 && t->note_on) {
                     /* the voice stays; its pitch moves from the old note to the new one */
                     t->pitch = (int16_t)clampi((t->base_note - e.note) * 16 + t->pitch, -MAX_PITCH, MAX_PITCH);

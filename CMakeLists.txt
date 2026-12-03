@@ -36,6 +36,7 @@ endif()
 add_executable(fm1_pocket_tests
     tests/fm1/main.cpp
     tests/fm1/ceph_tables.cpp
+    tests/fm1/test_pocket_bugs.cpp
     tests/fm1/test_pocket.cpp
     tests/fm1/test_pocket_ui.cpp
     tests/fm1/test_pocket_file.cpp)

@@ -218,8 +218,11 @@ void pk_engine_init(PkEngine *e, uint32_t rate, const int16_t *tables)
 void pk_engine_panic(PkEngine *e)
 {
     for (int t = 0; t < PK_TRACKS; t++) {
-        e->tracks[t].voice[0].active = 0;
-        e->tracks[t].voice[1].active = 0;
+        for (int k = 0; k < 2; k++) {
+            PkVoice *const v = &e->tracks[t].voice[k];
+            v->active = 0;
+            v->pop[0] = v->pop[1] = 0.0f;
+        }
         e->tracks[t].send = 0.0f;
         e->tracks[t].f_set = e->tracks[t].d_set = 0;   /* the filter and drive start from rest */
     }
@@ -246,8 +249,8 @@ int pk_engine_position(const PkEngine *e, uint8_t instrument)
     for (int t = 0; t < PK_TRACKS; t++) {
         const PkTrackVoices *const tv = &e->tracks[t];
         const PkVoice *const v = &tv->voice[tv->main];
-        if (v->active && v->type == PK_CEPH && tv->instrument == instrument)
-            return (int)(v->cp_pos * (255.0f / (float)(PK_CP_FRAMES - 1)) + 0.5f);
+        if (tv->instrument == instrument && pk_voice_position(v) >= 0)
+            return pk_voice_position(v);
     }
     return -1;
 }
@@ -258,7 +261,7 @@ static void apply(PkEngine *e, const PkSong *s, const PkEvent *ev)
     PkVoice *main = &tv->voice[tv->main];
     switch (ev->action) {
     case PK_ACT_ON:
-        if (ev->legato && main->active && !pk_voice_releasing(main)) {
+        if (ev->legato && main->active && !pk_voice_releasing(main) && !pk_voice_silent(main)) {
             pk_voice_set_note(main, ev->note);     /* 0G: the same voice, the new note */
             if (ev->has_volume)
                 tv->column_gain = pk_volume_gain(ev->volume);
@@ -272,17 +275,18 @@ static void apply(PkEngine *e, const PkSong *s, const PkEvent *ev)
                 pk_voice_release(main);
             main = &tv->voice[tv->main];
         }
-        main->active = 0;
-        if (ev->instrument >= PK_INSTRUMENTS)
+        if (ev->instrument >= PK_INSTRUMENTS) {
+            pk_voice_restart(main, 0, 0, 0.0f, e->rate, 0, 0.0f);
             break;                               /* no instrument chosen yet: silence */
+        }
         {
             const PkInstrument *in = &s->instruments[ev->instrument];
             tv->column_gain = ev->has_volume ? pk_volume_gain(ev->volume) : 1.0f;
             tv->level = ev->level;
             tv->instrument = ev->instrument;
             tv->instrument_gain = pk_volume_gain(in->volume);
-            pk_voice_start(main, in, ev->note, tv->instrument_gain * tv->column_gain * level_gain(ev->level),
-                           e->rate, e->tables, (float)e->rate * 60.0f / (float)(s->tempo ? s->tempo : 120));
+            pk_voice_restart(main, in, ev->note, tv->instrument_gain * tv->column_gain * level_gain(ev->level),
+                             e->rate, e->tables, (float)e->rate * 60.0f / (float)(s->tempo ? s->tempo : 120));
         }
         break;
     case PK_ACT_OFF:

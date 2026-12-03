@@ -243,6 +243,7 @@ typedef struct {
 typedef struct {
     uint8_t active, started, note_on;
     uint8_t instrument;
+    uint8_t note_instrument;  /* the sounding note's */
     uint8_t row, phrase_step, phrase;
     int16_t ticks_left;
     int16_t preview_phrase;  /* >= 0: phrase preview */
@@ -312,6 +313,7 @@ typedef struct {
     uint32_t white;
     float lowpass, lowpass_coef, pink[3], brown, metal[6], crackle, crackle_decay;
     uint32_t tick16;
+    float last[2], pop[2];          /* the last frame; what a note cut off by this one left, dying away (no click) */
     PkEnvelope env;
     float gain, gain_target, gain_step, fade, fade_step;
     float lfo_pitch, duty_base;     /* the pitch offset applied now (the shaper's and the matrix's); the duty set */
@@ -336,7 +338,7 @@ typedef struct {
     float gv_ratio[PK_GROVE_TONES], gv_part[PK_GROVE_TONES], gv_x[PK_GROVE_TONES], gv_y[PK_GROVE_TONES];
     float gv_turn[PK_GROVE_TONES], gv_keep[PK_GROVE_TONES], gv_in[PK_GROVE_TONES];
     float gv_hard, gv_damp, gv_loss, gv_noise, gv_noise_mul, gv_damped;
-    uint8_t gv_hit, gv_live, gv_fresh;
+    uint8_t gv_hit, gv_live, gv_high, gv_fresh;   /* (high: a bit per tone past the top of hearing now) */
     /* BREAK (its amount's envelope: td_env): as set; then the cycle's own, worked out as it starts: the phase bends twice
      * (a slope up to y1, then from x2 another up to y2), or a RESO's rings and window; its average, taken out */
     uint32_t bk_at;
@@ -366,6 +368,11 @@ typedef struct {
 /* `beat_frames`: a beat at the tempo, for an LFO synced to it (rate * 60 / tempo). */
 void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain, uint32_t rate,
                     const int16_t *tables, float beat_frames);
+/* ... on a voice that may still be sounding (a zeroed one, or one started before): what it cuts off does not click */
+void pk_voice_restart(PkVoice *v, const PkInstrument *in, uint8_t note, float gain, uint32_t rate,
+                      const int16_t *tables, float beat_frames);
+int pk_voice_silent(const PkVoice *v);  /* held, but died away: nothing more will be heard of it */
+int pk_voice_position(const PkVoice *v);   /* CEPH: where in its wavetable it is now (with what moves it), 0-255; else -1 */
 void pk_voice_release(PkVoice *v);      /* the envelope's release, or the 5 ms de-click */
 void pk_voice_cut(PkVoice *v);          /* out in 1.5 ms, whatever its release */
 void pk_voice_set_pitch(PkVoice *v, float semitones);   /* an offset on the note (commands) */

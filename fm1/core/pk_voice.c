@@ -269,15 +269,17 @@ static void tidal_tune(PkVoice *v)
     v->td_to = (top <= 0.0f ? 0.0f : rad < top ? rad : top) * (1.0f / (2.0f * PK_PI));
 }
 
-/* GROVE's tones' turn a frame, at this pitch; those past the top of hearing are out */
+/* GROVE's tones' turn a frame, at this pitch; those past the top of hearing are out until it is lower */
 static void grove_tune(PkVoice *v)
 {
     for (int k = 0; k < PK_GROVE_TONES; k++) {
         const float f = v->inc * v->gv_ratio[k];
-        if (f < 0.42f)
+        if (f < 0.42f) {
             v->gv_turn[k] = 2.0f * pk_sin_quarter(PK_PI * f);
-        else
-            v->gv_live &= (uint8_t)~(1u << k);
+            v->gv_high &= (uint8_t)~(1u << k);
+        } else {
+            v->gv_high |= (uint8_t)(1u << k);
+        }
     }
 }
 
@@ -609,11 +611,35 @@ void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain
     start_dc(v);
 }
 
+void pk_voice_restart(PkVoice *v, const PkInstrument *in, uint8_t note, float gain, uint32_t rate,
+                      const int16_t *tables, float beat_frames)
+{
+    const float l = v->pop[0] + (v->active ? v->last[0] : 0.0f), r = v->pop[1] + (v->active ? v->last[1] : 0.0f);
+    pk_voice_start(v, in, note, gain, rate, tables, beat_frames);
+    v->pop[0] = l;
+    v->pop[1] = r;
+}
+
+int pk_voice_silent(const PkVoice *v)
+{
+    return !v->active || (v->env.stage == ENV_SUSTAIN && v->env.level <= 0.0f) ||
+           (v->type == PK_GROVE && !v->gv_fresh && !v->gv_live);
+}
+
+int pk_voice_position(const PkVoice *v)
+{
+    return v->active && v->type == PK_CEPH ? (int)(v->cp_pos * (255.0f / (float)(PK_CP_FRAMES - 1)) + 0.5f) : -1;
+}
+
 void pk_voice_release(PkVoice *v)
 {
     if (!v->active || v->env.stage == ENV_RELEASE || v->fade_step > 0.0f)
         return;
     env_release(&v->env2);
+    if (v->env2.release_frames <= 0.0f) {                  /* (no release: down at once) */
+        v->env2.level = 0.0f;
+        v->env2.stage = ENV_DONE;
+    }
     if (v->env.release_frames > 0.0f) {
         env_release(&v->env);
     } else {
@@ -849,8 +875,8 @@ static void ceph_fill(const PkVoice *v, uint32_t ph, uint32_t dph, float pos, fl
                 const uint64_t q = (uint64_t)p * (uint32_t)(b * 65536.0f) >> 16;
                 at[i] = (uint32_t)q;
                 if (v->cp_warp == PK_CW_SYNC) {                                /* several of it, faded into the next start */
-                    const float f = 6.0f - 6.0f / 4294967296.0f * (float)p;
-                    w[i] = f < 1.0f ? f : 1.0f;
+                    const float f = 6.0f - 6.0f / 4294967296.0f * (float)p, s = 8.0f * (b - 1.0f);
+                    w[i] = f < 1.0f ? 1.0f - (s < 1.0f ? s : 1.0f) * (1.0f - f) : 1.0f;
                 } else if (q >> 32) {                      /* SQUEEZE: the whole of it sooner, then at rest (a frame starts at 0) */
                     at[i] = 0;
                     w[i] = 0.0f;
@@ -927,6 +953,8 @@ static void grove_damp(PkVoice *v)
 static void grove_strike(PkVoice *v)
 {
     const float h = unit(v->gv_hard + v->mod_eng1), soft = 1.6f * (1.0f - h) * (1.0f - h) + 0.03f;
+    /* the tones the note itself has (the pitch may only be starting high) */
+    const float inc = 440.0f * pk_exp2f((v->note - 57.0f) / 12.0f) / (float)v->rate;
     float part[PK_GROVE_TONES], sum = 1.0e-6f;
     v->gv_fresh = 0;
     grove_damp(v);
@@ -934,7 +962,7 @@ static void grove_strike(PkVoice *v)
         const float r = v->gv_ratio[k];
         const float p = v->gv_part[k] * (v->gv_hit == PK_GV_PLUCK ? pk_exp2f(-(0.2f + 1.4f * (1.0f - h)) * pk_log2f(r))
                                                                   : pk_expf(-soft * (r - 1.0f)));
-        part[k] = v->gv_live >> k & 1u ? p : 0.0f;
+        part[k] = inc * r < 0.42f ? p : 0.0f;
         sum += part[k];
     }
     const float burst = (0.003f + 0.06f * (1.0f - h)) * (float)v->rate;       /* BRUSH's: 3 .. 63 ms */
@@ -974,7 +1002,13 @@ static void grove_block(PkVoice *v)
             continue;
         const float turn = v->gv_turn[k], keep = v->gv_keep[k], in = v->gv_in[k];
         float x = v->gv_x[k], y = v->gv_y[k];
-        if (driven) {
+        if (v->gv_high >> k & 1u) {                        /* (unheard, but dying away all the same) */
+            float over = keep * keep;
+            over *= over;
+            over *= over;                                  /* 8 frames' loss: both x and y, half of it each */
+            x *= over;
+            y *= over;
+        } else if (driven) {
             for (int i = 0; i < 16; i++) {
                 x = (x - turn * y) * keep + in * noise[i];
                 y += turn * x;
@@ -1137,11 +1171,6 @@ static float voice_filter(PkVoice *v, float x, int coefs, int channel)
 {
     if (coefs) {
         const float oct = v->flt_oct + v->mod_oct;
-        if (v->mod_reso != 0.0f) {
-            float r = v->flt_reso + v->mod_reso;
-            r = r < 0.0f ? 0.0f : r > 1.0f ? 1.0f : r;
-            v->flt_k = 2.0f - 1.9f * r;
-        }
         float hz = 20.0f * pk_exp2f(oct > 0.0f ? oct : 0.0f);
         const float top = 0.45f * (float)v->rate;
         hz = hz < top ? hz : top;
@@ -1203,7 +1232,10 @@ static void voice_modulate(PkVoice *v)
         }
         v->mod_pitch = pitch;
         v->mod_oct = oct;
-        v->mod_reso = reso;
+        if (reso != v->mod_reso) {
+            v->mod_reso = reso;
+            v->flt_k = 2.0f - 1.9f * (v->flt_reso + reso < 0.0f ? 0.0f : v->flt_reso + reso > 1.0f ? 1.0f : v->flt_reso + reso);
+        }
         v->mod_duty = 0.5f * eng1;                             /* WAVES' ENG 1: half a pulse's duty at full */
         v->mod_fold = eng2;                                    /* ENG 2: all of FOLD */
         if (v->type == PK_SHARK) {                             /* SHARK's: all of DETUNE, all of SPREAD */
@@ -1243,8 +1275,20 @@ static void voice_modulate(PkVoice *v)
 
 void pk_voice_render(PkVoice *v, float *out, unsigned frames)
 {
+    if (v->pop[0] != 0.0f || v->pop[1] != 0.0f)
+        for (unsigned i = 0; i < frames; i++) {
+            v->pop[0] *= 0.98f;                                /* (a third of it left after 1 ms) */
+            v->pop[1] *= 0.98f;
+            if (v->pop[0] * v->pop[0] + v->pop[1] * v->pop[1] < 1.0e-12f) {
+                v->pop[0] = v->pop[1] = 0.0f;
+                break;
+            }
+            out[2 * i] += v->pop[0];
+            out[2 * i + 1] += v->pop[1];
+        }
     if (!v->active)
         return;
+    float last_l = 0.0f, last_r = 0.0f;
     for (unsigned i = 0; i < frames; i++) {
         /* every 16th frame of the note, whatever the blocks: the same sound in any block size */
         const int every16 = (v->tick16++ & 15u) == 0;
@@ -1252,6 +1296,8 @@ void pk_voice_render(PkVoice *v, float *out, unsigned frames)
         if (v->sweep_per_frame != 0.0f) {
             v->sweep += v->sweep_per_frame;
             repitch = every16;
+            if (every16)                                       /* (twice the keyboard: past it, the pitch's sums end) */
+                v->sweep = v->sweep > 240.0f ? 240.0f : v->sweep < -240.0f ? -240.0f : v->sweep;
         }
         float pitch = 0.0f;                                    /* the shaper's: the desktop's pitchNow_ */
         if (v->penv != 0.0f) {
@@ -1331,6 +1377,8 @@ void pk_voice_render(PkVoice *v, float *out, unsigned frames)
         }
         out[2 * i] += l;
         out[2 * i + 1] += r;
+        last_l = l;
+        last_r = r;
         if (v->env.stage == ENV_DONE) {
             v->active = 0;
             return;
@@ -1343,6 +1391,10 @@ void pk_voice_render(PkVoice *v, float *out, unsigned frames)
                 return;
             }
         }
+    }
+    if (frames) {
+        v->last[0] = last_l;
+        v->last[1] = last_r;
     }
 }
 

@@ -19,7 +19,8 @@
 /* ----------------------------------------------------------------- engine --- */
 static PkSong song;
 static PkEngine engine;
-static PkVoice audition;
+static PkVoice audition;                         /* the keys' note */
+static uint8_t audition_instrument;
 _Static_assert(sizeof CEPH == 2u * PK_CEPH_LEN, "tools/gen_ceph.py makes the voice's tables");
 _Static_assert(sizeof WAVES == 2u * PK_WAVES_LEN, "tools/gen_waves.py makes the engine's tables");
 static int16_t delay_line[2 * PK_DELAY_FRAMES(44100)] PLAT_POOL;   /* the delay bus (500 ms, stereo) */
@@ -40,9 +41,11 @@ static void take_requests(void)
         case PK_REQ_SONG: pk_seq_play(&engine.seq, &song, r.id); break;
         case PK_REQ_PHRASE: pk_seq_play_phrase(&engine.seq, &song, r.track, r.id); break;
         case PK_REQ_NOTE:
-            if (r.note >= 0 && r.note < PK_NOTES && r.instrument < PK_INSTRUMENTS)
-                pk_voice_start(&audition, &song.instruments[r.instrument], (uint8_t)r.note, pk_volume_gain(0xC0),
-                               44100u, WAVES, 44100.0f * 60.0f / (float)song.tempo);
+            if (r.note >= 0 && r.note < PK_NOTES && r.instrument < PK_INSTRUMENTS) {
+                audition_instrument = r.instrument;
+                pk_voice_restart(&audition, &song.instruments[r.instrument], (uint8_t)r.note, pk_volume_gain(0xC0),
+                                 44100u, WAVES, 44100.0f * 60.0f / (float)song.tempo);
+            }
             break;
         case PK_REQ_RELEASE: pk_voice_release(&audition); break;
         default: break;
@@ -352,7 +355,8 @@ void app_frame(void)
         engine.peak[t] = 0;
         ui.meter[t] = (uint8_t)(peak > fall ? peak : fall);
     }
-    ui.position = (uint16_t)(1 + pk_engine_position(&engine, ui.instrument));
+    const int key = audition_instrument == ui.instrument ? pk_voice_position(&audition) : -1;   /* the keys' note first */
+    ui.position = (uint16_t)(1 + (key >= 0 ? key : pk_engine_position(&engine, ui.instrument)));
     /* every line drawn into the strip, sent only when its pixels changed (a whole screen takes ~80 ms on the SPI) */
     for (int line = 0; line < PK_UI_LINES; line++) {
         const int h = pk_ui_line_h(line);

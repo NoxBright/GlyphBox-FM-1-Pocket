@@ -2172,8 +2172,8 @@ static void turn_target(PkInstrument *in, int src, int clicks)
     const int dir = clicks > 0 ? 1 : -1;
     for (int n = clicks < 0 ? -clicks : clicks; n > 0; n--) {
         int next = to + dir;
-        while (next >= 0 && next < PK_MX_DESTS && !dest_here(in, next))
-            next += dir;
+        while (next >= 0 && next < PK_MX_DESTS && (!dest_here(in, next) || (next != from && in->matrix[src][next])))
+            next += dir;                                   /* (nor one it moves already: that amount is its own) */
         if (next >= -1 && next < PK_MX_DESTS)
             to = next;
     }
@@ -2191,8 +2191,10 @@ static int turn_route(PkInstrument *in, int src, int k1, int k2)
     if (k1)
         turn_target(in, src, k1);
     const int t = source_target(in, src, 0);
-    if (k2 && t >= 0)
-        in->matrix[src][t] = (int8_t)ui_clamp(in->matrix[src][t] + accel(k2), -127, 127);
+    if (k2 && t >= 0) {                                    /* (past 0, which would be no target: OFF is K1's) */
+        const int a = ui_clamp(in->matrix[src][t] + accel(k2), -127, 127);
+        in->matrix[src][t] = (int8_t)(a ? a : k2 > 0 ? 1 : -1);
+    }
     return k1 || (k2 && t >= 0);
 }
 
