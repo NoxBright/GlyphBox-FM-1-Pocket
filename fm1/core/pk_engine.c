@@ -210,6 +210,7 @@ void pk_engine_init(PkEngine *e, uint32_t rate, const int16_t *tables)
     e->tables = tables;
     for (int t = 0; t < PK_TRACKS; t++) {
         e->tracks[t].level = 0xFF;
+        e->tracks[t].column_gain = 1.0f;
         pk_strip_gains(0xC0, 0x80, &e->tracks[t].gain_l, &e->tracks[t].gain_r);
     }
     pk_seq_init(&e->seq, rate);
@@ -281,7 +282,8 @@ static void apply(PkEngine *e, const PkSong *s, const PkEvent *ev)
         }
         {
             const PkInstrument *in = &s->instruments[ev->instrument];
-            tv->column_gain = ev->has_volume ? pk_volume_gain(ev->volume) : 1.0f;
+            if (ev->has_volume || !ev->legato)       /* (a glide's: the line's own volume goes on) */
+                tv->column_gain = ev->has_volume ? pk_volume_gain(ev->volume) : 1.0f;
             tv->level = ev->level;
             tv->instrument = ev->instrument;
             tv->instrument_gain = pk_volume_gain(in->volume);

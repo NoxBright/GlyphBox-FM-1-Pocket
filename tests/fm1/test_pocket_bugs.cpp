@@ -1,5 +1,6 @@
 // What the bug pass after 0.2 beta found: each of these failed before its fix.
 #include "../../fm1/core/pocket.h"
+#include "../../fm1/core/pk_file.h"
 #include "../../fm1/ui/pk_ui.h"
 
 #include <doctest.h>
@@ -238,4 +239,113 @@ TEST_CASE("pocket bugs: a key's own note tells where in the table it is (DETAIL'
     run(v, 100);
     CHECK(pk_voice_position(&v) == 0xFF);
     CHECK(pk_voice_position(&other) == -1);
+}
+
+// ---- the code review's, after the bug pass
+
+TEST_CASE("pocket bugs: a song saved by 0.1 keeps its delay's time (the knob's curve is another now)")
+{
+    auto s = std::make_unique<PkSong>(), back = std::make_unique<PkSong>();
+    pk_song_clear(s.get());
+    for (const int was : {0, 0x40, 0xA0, 0xC0, 0xFF}) {
+        s->mix.delay_time = static_cast<std::uint8_t>(was);
+        std::vector<std::uint8_t> bytes;
+        pk_song_write(s.get(), [](void* c, const std::uint8_t* b, std::uint32_t n) {
+            auto* v = static_cast<std::vector<std::uint8_t>*>(c);
+            v->insert(v->end(), b, b + n);
+        }, &bytes);
+        REQUIRE(pk_song_read(back.get(), bytes.data(), static_cast<std::uint32_t>(bytes.size())) == 0);
+        CHECK(back->mix.delay_time == was); // (saved now: as it is)
+        bytes.pop_back(); // as 0.1 wrote the mix: no delay sync at its end
+        bytes[6] = 86;
+        REQUIRE(pk_song_read(back.get(), bytes.data(), static_cast<std::uint32_t>(bytes.size())) == 0);
+        const float ms = std::min(500.0f, 20.0f * std::pow(2.0f, 5.6438562f * static_cast<float>(was) / 255.0f));
+        INFO("byte ", was);
+        CHECK(pk_fx_delay_ms(back->mix.delay_time) == doctest::Approx(ms).epsilon(0.01));
+    }
+}
+
+TEST_CASE("pocket bugs: a gliding GROVE note is heard after a high one that has died away")
+{
+    Played p;
+    PkInstrument& in = p.s->instruments[0];
+    in = pk_instrument(PK_GROVE, "G"); // a bar: its highest tones are past hearing up here
+    in.glide = 0x20;
+    in.engine[PK_GB_DAMP] = 0xFF;
+    p.note(0, 84, 0);
+    p.note(8, 72, 0);
+    const auto o = p.play(4410 * 9);
+    CHECK(power(o, 4410 * 8, 4410 * 8 + 1500) > 0.1 * power(o, 0, 1500));
+}
+
+TEST_CASE("pocket bugs: a glide from a note that has died away keeps the line's volume")
+{
+    Played p;
+    PkInstrument& in = p.s->instruments[0];
+    in = pk_instrument(PK_PULSE, "P");
+    in.decay = 0x18;
+    in.sustain = 0;
+    in.glide = 0xFF;
+    p.note(0, 45, 0);
+    p.s->phrases[0].steps[0].volume = 0x40;
+    p.s->phrases[0].steps[0].flags = PK_HAS_VOLUME;
+    p.note(8, 45, 0);
+    const auto o = p.play(4410 * 9);
+    CHECK(power(o, 4410 * 8, 4410 * 8 + 1500) / power(o, 0, 1500) == doctest::Approx(1.0).epsilon(0.1));
+}
+
+TEST_CASE("pocket bugs: a target turned into another stays the one being turned")
+{
+    PkUi ui;
+    auto s = std::make_unique<PkSong>();
+    PkSeq q;
+    pk_song_clear(s.get());
+    pk_seq_init(&q, kRate);
+    pk_ui_init(&ui, nullptr, tables().data(), 0);
+    PkInstrument& in = s->instruments[0];
+    in = pk_instrument(PK_PULSE, "T");
+    in.matrix[PK_SRC_LFO1][PK_DST_PITCH] = 40;
+    in.matrix[PK_SRC_LFO1][PK_DST_VOLUME] = 33;
+    ui.tab = PK_SCR_INSTRUMENT;
+    PkInput i{};
+    i.key_down = -1;
+    i.pressed = 1u << PK_B_LFO;
+    pk_ui_input(&ui, s.get(), &q, &i);
+    i.pressed = 0;
+    i.enc[PK_E_ROW] = 1;
+    pk_ui_input(&ui, s.get(), &q, &i);
+    i.enc[PK_E_ROW] = 0;
+    i.enc[PK_E_K1] = 1;
+    for (int k = 0; k < 9; ++k) {
+        pk_ui_input(&ui, s.get(), &q, &i);
+    }
+    CHECK(in.matrix[PK_SRC_LFO1][PK_DST_VOLUME] == 33);
+    CHECK(in.matrix[PK_SRC_LFO1][PK_DST_RESO] == 40); // as far as the other lets it
+}
+
+TEST_CASE("pocket bugs: a held note that has died away costs nothing more, and is nowhere in its table")
+{
+    for (const int type : {PK_PULSE, PK_CEPH, PK_GROVE}) {
+        PkInstrument in = pk_instrument(static_cast<std::uint8_t>(type), "H");
+        if (type == PK_GROVE) {
+            in.engine[PK_GB_DAMP] = 0xFF;
+        } else {
+            in.decay = 0x18;
+            in.sustain = 0;
+        }
+        in.flt_mode = PK_FILTER_LOW; // (its ringing heard to the end)
+        in.flt_reso = 0xFF;
+        in.flt_cutoff = 0x80;
+        PkVoice v = start(in, 45);
+        const auto o = run(v, 2 * kRate);
+        INFO("type ", type);
+        CHECK(pk_voice_position(&v) == -1);
+        CHECK(!pk_voice_active(&v));
+        CHECK(power(o, 0, 2000) > 0.0);
+        float end = 0.0f; // the last sound before the silence: too little to click
+        for (const float y : o) {
+            end = y != 0.0f ? std::fabs(y) : end;
+        }
+        CHECK(end < 1e-4f);
+    }
 }

@@ -1621,7 +1621,7 @@ static void draw_route(const Canvas *c, const PkInstrument *in, int src, int sel
         const char n[4] = {' ', '+', (char)('0' + more), 0};
         cat(v, n);
     }
-    text(c, 72, c->y0, v, 2, t >= 0 ? PK_C_NAME : PK_C_EMPTY);
+    text(c, 48, c->y0, v, 2, t >= 0 ? PK_C_NAME : PK_C_EMPTY);   /* (room for POSITION +1 before the amount) */
     if (t >= 0) {
         signed_hex(v, in->matrix[src][t]);
         text(c, 192, c->y0, v, 2, PK_C_VALUE);
@@ -2172,8 +2172,10 @@ static void turn_target(PkInstrument *in, int src, int clicks)
     const int dir = clicks > 0 ? 1 : -1;
     for (int n = clicks < 0 ? -clicks : clicks; n > 0; n--) {
         int next = to + dir;
-        while (next >= 0 && next < PK_MX_DESTS && (!dest_here(in, next) || (next != from && in->matrix[src][next])))
-            next += dir;                                   /* (nor one it moves already: that amount is its own) */
+        while (next >= 0 && next < PK_MX_DESTS && !dest_here(in, next))
+            next += dir;
+        if (next >= 0 && next < PK_MX_DESTS && next != from && in->matrix[src][next])
+            break;                                         /* one it moves already: no further (past it, TO would show that one) */
         if (next >= -1 && next < PK_MX_DESTS)
             to = next;
     }

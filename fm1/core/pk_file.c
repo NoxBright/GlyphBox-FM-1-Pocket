@@ -308,6 +308,10 @@ int pk_song_read(PkSong *s, const uint8_t *in, uint32_t n)
     m->mute = p[64];
     m->master = p[65];
     m->delay_time = p[66];
+    if (ml < 87u) {                                       /* (0.1's curve: 20 x 50^(v/FF) ms, up to 500; now 20 x 25^(v/FF)) */
+        const unsigned v = ((unsigned)p[66] * 12153u + 5000u) / 10000u;
+        m->delay_time = (uint8_t)(v < 255u ? v : 255u);
+    }
     m->delay_feedback = p[67];
     m->delay_tone = p[68];
     m->delay_return = p[69];

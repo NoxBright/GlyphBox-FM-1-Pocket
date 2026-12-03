@@ -311,6 +311,7 @@ TEST_CASE("pocket file: a song saved before the drive's mix and output (a 70-byt
     }
     CHECK(b->mix.delay_sync == 0);
     b->mix.delay_sync = a->mix.delay_sync;
+    b->mix.delay_time = a->mix.delay_time; // (its curve was another: test_pocket_bugs.cpp)
     CHECK(same(*a, *b)); // all else as saved
 }
 
@@ -325,6 +326,7 @@ TEST_CASE("pocket file: a song saved before the delay's SYNC (an 86-byte mix) re
     REQUIRE(pk_song_read(b.get(), old.data(), static_cast<std::uint32_t>(old.size())) == 0);
     CHECK(b->mix.delay_sync == 0);
     b->mix.delay_sync = 1;
+    b->mix.delay_time = a->mix.delay_time; // (its curve was another: test_pocket_bugs.cpp)
     CHECK(same(*a, *b));
 }
 

@@ -626,9 +626,17 @@ int pk_voice_silent(const PkVoice *v)
            (v->type == PK_GROVE && !v->gv_fresh && !v->gv_live);
 }
 
+/* ... and its filter has rung out too: the voice can stop. (A crush to two levels is never 0, GROVE's neither.) */
+static int voice_over(const PkVoice *v)
+{
+    const float *const a = v->flt_ic[0], *const b = v->flt_ic[1];
+    return pk_voice_silent(v) && !(v->type == PK_GROVE && v->crush_levels == 15) &&
+           a[0] * a[0] + a[1] * a[1] + b[0] * b[0] + b[1] * b[1] < 1.0e-10f;
+}
+
 int pk_voice_position(const PkVoice *v)
 {
-    return v->active && v->type == PK_CEPH ? (int)(v->cp_pos * (255.0f / (float)(PK_CP_FRAMES - 1)) + 0.5f) : -1;
+    return v->type == PK_CEPH && !pk_voice_silent(v) ? (int)(v->cp_pos * (255.0f / (float)(PK_CP_FRAMES - 1)) + 0.5f) : -1;
 }
 
 void pk_voice_release(PkVoice *v)
@@ -1020,9 +1028,9 @@ static void grove_block(PkVoice *v)
                 y += turn * x;
                 out[i] += y;
             }
-            if (x * x + y * y < 1.0e-9f)
-                v->gv_live &= (uint8_t)~(1u << k);
         }
+        if (!driven && x * x + y * y < 1.0e-9f)
+            v->gv_live &= (uint8_t)~(1u << k);
         v->gv_x[k] = x;
         v->gv_y[k] = y;
     }
@@ -1292,6 +1300,10 @@ void pk_voice_render(PkVoice *v, float *out, unsigned frames)
     for (unsigned i = 0; i < frames; i++) {
         /* every 16th frame of the note, whatever the blocks: the same sound in any block size */
         const int every16 = (v->tick16++ & 15u) == 0;
+        if (every16 && voice_over(v)) {
+            v->active = 0;
+            return;
+        }
         int repitch = 0;
         if (v->sweep_per_frame != 0.0f) {
             v->sweep += v->sweep_per_frame;

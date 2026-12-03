@@ -945,6 +945,17 @@ TEST_CASE("pocket ui: PLAY plays the song row or the phrase on screen, or stops"
     CHECK(o.id == 0);
 }
 
+TEST_CASE("pocket ui: the longest target on a TO row, with another, leaves room for its amount")
+{
+    Rig r;
+    r.turn(PK_E_TAB, 2);
+    r.song->instruments[0] = pk_instrument(PK_CEPH, "CEPH");
+    r.song->instruments[0].matrix[PK_SRC_LFO1][PK_DST_ENG1] = 0x40;
+    r.song->instruments[0].matrix[PK_SRC_LFO1][PK_DST_ENG2] = 0x20;
+    r.press(PK_B_LFO);
+    checkGolden("lfo_two_targets", r.screen());
+}
+
 TEST_CASE("pocket ui: every screen matches its golden image")
 {
     {
