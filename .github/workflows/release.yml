@@ -1,4 +1,4 @@
-# A version tag (v0.2.2) builds that release's firmware and publishes it, with its notes (fm1/docs/releases/0.2.2.md).
+# A version tag (v0.3) builds that release's firmware and publishes it, with its notes (fm1/docs/releases/0.3.md).
 # Earlier releases stay as they are. Other tags (v0.2-beta) publish nothing.
 name: Release
 
