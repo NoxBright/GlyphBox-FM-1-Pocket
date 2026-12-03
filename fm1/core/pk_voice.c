@@ -281,6 +281,28 @@ static void grove_tune(PkVoice *v)
     }
 }
 
+static const int16_t *ceph_tables;
+void pk_ceph_tables(const int16_t *tables) { ceph_tables = tables; }
+
+/* CEPH's position and bend now, and the brightest of a frame's that stays clean: a warp reads parts of the frame faster than
+ * the note, by up to `steep`, which is held to what high notes have room for */
+static void ceph_tune(PkVoice *v)
+{
+    static const uint16_t at[PK_CP_BANDS] = {0, 512, 768, 896, 1024, 1088, 1152};
+    static const uint8_t bits[PK_CP_BANDS] = {9, 8, 7, 7, 6, 6, 6};
+    const float a = unit(v->cp_amount + v->mod_eng2), most = 0.1f / v->inc;
+    float steep = 1.0f + a * (v->cp_warp == PK_CW_BEND ? 1.0f : v->cp_warp == PK_CW_RIP ? 2.0f : v->cp_warp == PK_CW_SQUEEZE ? 5.0f : 7.0f);
+    steep = steep < most ? steep : most > 1.0f ? most : 1.0f;
+    v->cp_bend_to = steep;
+    v->cp_pos_to = unit(v->cp_position + v->mod_eng1) * (float)(PK_CP_FRAMES - 1);
+    const float room = steep < 2.0f ? 0.7f - 0.25f * steep : 0.2f;   /* (a warp's own overtones need some) */
+    int band = 0;
+    while (band < PK_CP_BANDS - 1 && (float)(128 >> band) * v->inc * steep >= room)
+        band++;
+    v->cp_at = at[band];
+    v->cp_bits = bits[band];
+}
+
 static void update_increment(PkVoice *v)
 {
     const float semis = v->note + v->pitch + v->sweep + v->lfo_pitch;
@@ -298,6 +320,10 @@ static void update_increment(PkVoice *v)
     }
     if (v->type == PK_GROVE) {
         grove_tune(v);
+        return;
+    }
+    if (v->type == PK_CEPH) {
+        ceph_tune(v);
         return;
     }
     float top = inc;
@@ -366,13 +392,13 @@ static uint32_t next_rng(uint32_t x)
 
 const char *pk_engine_name(uint8_t engine)
 {
-    static const char *const names[PK_ENGINES] = {"NONE", "WAVES", "SHARK", "TIDAL", "BREAK", "GROVE"};
+    static const char *const names[PK_ENGINES] = {"NONE", "WAVES", "SHARK", "TIDAL", "BREAK", "GROVE", "CEPH"};
     return names[engine < PK_ENGINES ? engine : 0];
 }
 
 uint8_t pk_engine_type(uint8_t engine)
 {
-    static const uint8_t types[PK_ENGINES] = {PK_NONE, PK_PULSE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE};
+    static const uint8_t types[PK_ENGINES] = {PK_NONE, PK_PULSE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE, PK_CEPH};
     return types[engine < PK_ENGINES ? engine : 0];
 }
 
@@ -386,6 +412,8 @@ const char *pk_engine_dest_name(uint8_t type, int which)
         return which ? "SHAPE" : "AMOUNT";
     if (type == PK_GROVE)
         return which ? "DAMP" : "HARD";
+    if (type == PK_CEPH)
+        return which ? "WARP" : "POSITION";
     if (pk_engine_of(type) != PK_ENG_WAVES)
         return 0;
     if (which == 0)
@@ -487,6 +515,16 @@ static void grove_start(PkVoice *v, const PkInstrument *in)
     v->gv_fresh = 1;
 }
 
+static void ceph_start(PkVoice *v, const PkInstrument *in)
+{
+    const uint32_t t = in->engine[PK_CP_TABLE] & (PK_CP_TABLES - 1u);
+    v->cp_table = ceph_tables ? ceph_tables + t * PK_CP_FRAMES * PK_CP_FRAME : 0;
+    v->cp_position = (float)in->engine[PK_CP_POSITION] / 255.0f;
+    v->cp_amount = (float)in->engine[PK_CP_AMOUNT] / 255.0f;
+    v->cp_warp = (uint8_t)(in->engine[PK_CP_WARP] < PK_CW_WARPS ? in->engine[PK_CP_WARP] : 0);
+    v->cp_fresh = 1;
+}
+
 static void tidal_start(PkVoice *v, const PkInstrument *in)
 {
     v->td_ratio = pk_tidal_ratio(in) * pk_exp2f((float)(int8_t)in->engine[PK_TD_FINE] / (127.0f * 12.0f));
@@ -534,6 +572,8 @@ void pk_voice_start(PkVoice *v, const PkInstrument *in, uint8_t note, float gain
         break_start(v, in);
     } else if (in->type == PK_GROVE) {
         grove_start(v, in);
+    } else if (in->type == PK_CEPH) {
+        ceph_start(v, in);
     } else {
         v->sub = (float)in->engine[PK_WV_SUB] / 255.0f;
         const float det = (float)in->engine[PK_WV_DETUNE] / 255.0f;
@@ -784,6 +824,94 @@ static float tidal(PkVoice *v)
     v->td_now += 0.05f * (v->td_to - v->td_now);           /* (the matrix moves it every 16 frames: no steps) */
     v->td_env = v->td_env * v->td_env_mul + 1.0e-20f;      /* (never so small that it slows) */
     return sin_phase(v->ph + turns(v->td_now * v->td_env * m));
+}
+
+/* 16 frames of CEPH's wave from a phase: warped, then the two frames around its position, mixed. Position and bend step to
+ * `pos` (within the two) and `bend` */
+static void ceph_fill(const PkVoice *v, uint32_t ph, uint32_t dph, float pos, float bend, float *out)
+{
+    uint32_t at[16];
+    float w[16];
+    const int fades = v->cp_warp >= PK_CW_SQUEEZE && v->cp_bend + bend > 2.0002f;
+    for (int i = 0; i < 16; i++, ph += dph)
+        at[i] = ph;
+    if (v->cp_bend + bend > 2.0002f) {
+        const float step = (bend - v->cp_bend) * (1.0f / 16.0f);
+        float b = v->cp_bend;
+        for (int i = 0; i < 16; i++) {
+            const uint32_t p = at[i];
+            b += step;
+            if (v->cp_warp == PK_CW_BEND) {
+                at[i] = p + turns((b - 1.0f) * 0.1591549f * sin_phase(p));
+            } else if (v->cp_warp == PK_CW_RIP) {
+                at[i] = p + turns((b - 1.0f) * 0.0530516f * sin_phase(3u * p));
+            } else {
+                const uint64_t q = (uint64_t)p * (uint32_t)(b * 65536.0f) >> 16;
+                at[i] = (uint32_t)q;
+                if (v->cp_warp == PK_CW_SYNC) {                                /* several of it, faded into the next start */
+                    const float f = 6.0f - 6.0f / 4294967296.0f * (float)p;
+                    w[i] = f < 1.0f ? f : 1.0f;
+                } else if (q >> 32) {                      /* SQUEEZE: the whole of it sooner, then at rest (a frame starts at 0) */
+                    at[i] = 0;
+                    w[i] = 0.0f;
+                } else {                                   /* (a smooth start and stop, the more it is squeezed) */
+                    const float x = 2.0f / 4294967296.0f * (float)at[i] - 1.0f;
+                    w[i] = 1.0f - (b < 2.0f ? b - 1.0f : 1.0f) * x * x;
+                }
+            }
+        }
+    }
+    int f = (int)(v->cp_pos < pos ? v->cp_pos : pos);
+    f = f < PK_CP_FRAMES - 2 ? f : PK_CP_FRAMES - 2;
+    const int16_t *const a = v->cp_table + (uint32_t)f * PK_CP_FRAME + v->cp_at, *const b = a + PK_CP_FRAME;
+    const uint32_t bits = v->cp_bits, last = (1u << bits) - 1u;
+    const float step = (pos - v->cp_pos) * (1.0f / 16.0f);
+    float mix = v->cp_pos - (float)f;
+    for (int i = 0; i < 16; i++) {
+        const uint32_t k = at[i] >> (32u - bits), n = (k + 1u) & last;
+        const float t = (float)((at[i] << bits) >> 16) * (1.0f / 65536.0f);
+        const float y = (float)a[k] + (float)(a[n] - a[k]) * t, z = (float)b[k] + (float)(b[n] - b[k]) * t;
+        mix += step;
+        out[i] = (y + (z - y) * mix) * (1.0f / 16384.0f);
+    }
+    if (fades)
+        for (int i = 0; i < 16; i++)
+            out[i] *= w[i];
+}
+
+static void ceph_block(PkVoice *v)
+{
+    float *const out = v->sh_out[0];
+    if (!v->cp_table) {
+        for (int i = 0; i < 16; i++)
+            out[i] = 0.0f;
+        return;
+    }
+    if (v->cp_fresh) {                                     /* (no glide into the note, nor its offset's thump) */
+        v->cp_fresh = 0;
+        v->cp_pos = v->cp_pos_to;
+        v->cp_bend = v->cp_bend_to;
+        v->cp_dc = 0.0f;
+        if (v->cp_warp == PK_CW_SYNC)
+            for (uint32_t k = 0; k < 4u; k++) {
+                ceph_fill(v, k << 30, 1u << 26, v->cp_pos, v->cp_bend, out);
+                for (int i = 0; i < 16; i++)
+                    v->cp_dc += out[i] * (1.0f / 64.0f);
+            }
+    }
+    float pos = v->cp_pos + 0.3f * (v->cp_pos_to - v->cp_pos);
+    const float below = pk_floorf(v->cp_pos), least = below < v->cp_pos ? below : below - 1.0f;
+    pos = pos > below + 1.0f ? below + 1.0f : pos < least ? least : pos;   /* (no further than the next frame of the table) */
+    const float bend = v->cp_bend + 0.3f * (v->cp_bend_to - v->cp_bend);
+    ceph_fill(v, v->ph, v->dph, pos, bend, out);
+    v->ph += v->dph << 4;
+    v->cp_pos = pos;
+    v->cp_bend = bend;
+    if (v->cp_warp == PK_CW_SYNC)
+        for (int i = 0; i < 16; i++) {
+            v->cp_dc += 0.003f * (out[i] - v->cp_dc);
+            out[i] -= v->cp_dc;
+        }
 }
 
 /* GROVE's losses a frame, at its DAMP now: each tone's own, the higher the sooner */
@@ -1090,6 +1218,10 @@ static void voice_modulate(PkVoice *v)
         } else if (v->type == PK_BREAK) {                      /* BREAK's: all of AMOUNT; SHAPE through them all */
             v->mod_eng1 = eng1;
             v->mod_eng2 = eng2;
+        } else if (v->type == PK_CEPH) {                       /* CEPH's: all of POSITION, all of WARP's amount */
+            v->mod_eng1 = eng1;
+            v->mod_eng2 = eng2;
+            ceph_tune(v);
         } else if (v->type == PK_GROVE) {                      /* GROVE's: all of HARD (as it is struck), all of DAMP */
             v->mod_eng1 = eng1;
             v->mod_eng2 = eng2;
@@ -1156,6 +1288,10 @@ void pk_voice_render(PkVoice *v, float *out, unsigned frames)
         } else if (v->type == PK_GROVE) {
             if (every16)
                 grove_block(v);
+            y = v->sh_out[0][(v->tick16 - 1u) & 15u];
+        } else if (v->type == PK_CEPH) {
+            if (every16)
+                ceph_block(v);
             y = v->sh_out[0][(v->tick16 - 1u) & 15u];
         } else {
             y = oscillator(v);
@@ -1265,6 +1401,8 @@ void pk_voice_cycle(const PkInstrument *in, const int16_t *tables, float *out, i
     v.dph = (uint32_t)(int32_t)(v.inc * 4294967296.0f);
     v.dph2 = (uint32_t)(int32_t)(v.inc * v.td_ratio * 4294967296.0f);   /* (TIDAL's modulator) */
     v.td_env_mul = 1.0f;
+    if (v.type == PK_CEPH)
+        ceph_tune(&v);
     v.detune = 0.0f;                                       /* (a cycle: the second oscillator would not repeat) */
     if (v.type == PK_WAVE && v.tables) {
         int level = PK_WAVE_LEVELS - 1;
@@ -1276,6 +1414,8 @@ void pk_voice_cycle(const PkInstrument *in, const int16_t *tables, float *out, i
         v.lowpass_coef = 1.0f;
     }
     for (int i = 0; i < points; i++) {
-        out[i] = crushed(&v, oscillator(&v));
+        if (v.type == PK_CEPH && (i & 15) == 0)
+            ceph_block(&v);
+        out[i] = crushed(&v, v.type == PK_CEPH ? v.sh_out[0][i & 15] : oscillator(&v));
     }
 }

@@ -205,6 +205,16 @@ sends miss half their audio blocks, guard and all. **Measure each engine's step 
   A tone that has died away costs nothing.
 - **Memory:** its tones take 230 B a voice; no delay line (the plan's worry) is needed.
 
+### CEPH as built (2026-12-03)
+
+- **Eight tables of eight waves**, GlyphBox's own (`app/tools/gen_ceph.py`): TABLE on INS; POSITION, WARP (BEND, RIP,
+  SQUEEZE, SYNC) and AMOUNT on DTL; its matrix rows POSITION and WARP. Two neighbouring waves are read and mixed.
+- **Its tables are in the flash**, 155,648 B, read from there as it plays: no copy in RAM is needed.
+- **Clean:** each wave is kept at seven brightnesses. The worst of all tables and positions, notes 33-105: what falls where
+  no overtone belongs is 30 dB down or more; warped, 32 dB, but 26 dB for SQUEEZE and 28 dB for SYNC at the top.
+- **Load** (as an FM-1 is, 8 tracks at 140 BPM, each a warped table): 58.3 %, as WAVES is.
+- **Memory:** the image is 467,760 B of a slot of 581,564: about 111 KB are left for SWARM. .data+.bss 78,652 B.
+
 ## Each engine's step
 
 1. A decision record: controls, ranges, defaults, its two matrix rows.
@@ -236,6 +246,5 @@ sends miss half their audio blocks, guard and all. **Measure each engine's step 
    - One 12-byte engine block per instrument.
    - The matrix's two engine rows are cleared on a change; the five shared rows stay.
 5. **SWARM's source:** decided when we get to SWARM (it's last).
-6. **CEPH's tables:** decided as generated at boot, on a wrong premise (that the flash was short: it is the RAM that
-   was). Tables read from the flash work (above) and there are about 280 KB of it left. **To confirm in CEPH's step:
-   keep them in the flash.**
+6. **CEPH's tables:** in the flash. (First decided as generated at boot, on a wrong premise: that the flash was short.
+   It was the RAM.)

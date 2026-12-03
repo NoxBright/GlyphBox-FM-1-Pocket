@@ -7,6 +7,7 @@
 #include "torrent.inc"                   /* TORRENT[95][7], from assets/torrent_6x7.h (fm1.toml gen) */
 #include "banner.inc"                    /* BANNER, from assets/glyphbox-banner.png (fm1.toml gen) */
 #include "waves.inc"                     /* WAVES: the WAVE shapes' tables, read from the flash (fm1.toml gen) */
+#include "ceph.inc"                      /* CEPH: its wavetables, the same */
 #include "../core/pocket.h"
 #include "../ui/pk_ui.h"
 #include "../core/pk_file.h"
@@ -19,6 +20,7 @@
 static PkSong song;
 static PkEngine engine;
 static PkVoice audition;
+_Static_assert(sizeof CEPH == 2u * PK_CEPH_LEN, "tools/gen_ceph.py makes the voice's tables");
 _Static_assert(sizeof WAVES == 2u * PK_WAVES_LEN, "tools/gen_waves.py makes the engine's tables");
 static int16_t delay_line[2 * PK_DELAY_FRAMES(44100)] PLAT_POOL;   /* the delay bus (500 ms, stereo) */
 static float mix[2u * APP_BLOCK];
@@ -152,6 +154,7 @@ void app_init(void)
         pk_song_starter(&song);                  /* a release: an empty song, four instruments to start with */
     else
         pk_song_demo(&song);                     /* a dev build: the demo */
+    pk_ceph_tables(CEPH);
     pk_engine_init(&engine, 44100u, WAVES);
     pk_engine_set_delay(&engine, delay_line, PK_DELAY_FRAMES(44100));
     /* the saved song is read in app_boot, not here: app_init runs before fm1-base's power-on checks (REC held: the

@@ -908,6 +908,28 @@ TEST_CASE("pocket ui: GROVE's hit on INSTRUMENT, the body on DETAIL")
     CHECK(in.engine[PK_GB_PLACE] == 0x5F);
 }
 
+TEST_CASE("pocket ui: CEPH's table on INSTRUMENT, the rest on DETAIL; WARP is chosen by name")
+{
+    Rig r;
+    r.turn(PK_E_TAB, 2);
+    PkInstrument& in = r.song->instruments[0];
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, 5);
+    CHECK(in.type == PK_CEPH);
+    r.turn(PK_E_ROW, 1);
+    r.turn(PK_E_K1, 50);
+    CHECK(in.engine[PK_CP_TABLE] == PK_CP_TABLES - 1);
+    r.turn(PK_E_TAB, 1);
+    r.turn(PK_E_K1, 1);
+    r.turn(PK_E_K2, 1);
+    r.turn(PK_E_K3, 1);
+    CHECK(in.engine[PK_CP_POSITION] == 0x61);
+    CHECK(in.engine[PK_CP_WARP] == PK_CW_RIP);
+    CHECK(in.engine[PK_CP_AMOUNT] == 1);
+    r.turn(PK_E_K2, 50);
+    CHECK(in.engine[PK_CP_WARP] == PK_CW_SYNC); // (the last)
+}
+
 TEST_CASE("pocket ui: PLAY plays the song row or the phrase on screen, or stops")
 {
     Rig r;
@@ -1097,7 +1119,13 @@ TEST_CASE("pocket ui: every screen matches its golden image")
         checkGolden("instrument_grove", r.screen());
         r.turn(PK_E_TAB, 1);
         checkGolden("detail_grove", r.screen());
+        r.song->instruments[3] = pk_instrument(PK_CEPH, "CEPH");
+        r.song->instruments[3].engine[PK_CP_TABLE] = 2;
+        r.song->instruments[3].engine[PK_CP_WARP] = PK_CW_SYNC;
+        r.song->instruments[3].engine[PK_CP_AMOUNT] = 0x40;
+        checkGolden("detail_ceph", r.screen());
         r.turn(PK_E_TAB, -1);
+        checkGolden("instrument_ceph", r.screen());
         r.turn(PK_E_ROW, -2);
         r.turn(PK_E_TAB, 1);
         r.turn(PK_E_TAB, -1);

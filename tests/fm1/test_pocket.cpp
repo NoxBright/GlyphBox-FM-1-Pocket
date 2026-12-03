@@ -950,6 +950,63 @@ TEST_CASE("pocket GROVE: struck, it rings and dies away; DAMP, HARD, MATERIAL, P
     CHECK(*std::max_element(whole.begin(), whole.end()) < 1.0f);
 }
 
+TEST_CASE("pocket CEPH: its tables and POSITION, the WARPs, its matrix rows; any block size")
+{
+    PkInstrument in = pk_instrument(PK_CEPH, "CEPH");
+    CHECK(pk_engine_of(PK_CEPH) == PK_ENG_CEPH);
+    CHECK(std::string(pk_engine_name(PK_ENG_CEPH)) == "CEPH");
+    in.engine[PK_CP_POSITION] = 0; // RISE's first frame is a sine, its last a saw
+    const auto sine = pocketNote(in, 45, 8000);
+    PkInstrument saw = in;
+    saw.engine[PK_CP_POSITION] = 0xFF;
+    CHECK(edges(pocketNote(saw, 45, 8000), 100, 7900) > 4.0 * edges(sine, 100, 7900));
+    // every table at every place, high and low, warped or not: it sounds, with no offset, within its peak
+    for (int table = 0; table < PK_CP_TABLES; ++table) {
+        for (int warp = 0; warp < PK_CW_WARPS; ++warp) {
+            for (const int note : {24, 60, 107}) {
+                PkInstrument t = in;
+                t.engine[PK_CP_TABLE] = static_cast<std::uint8_t>(table);
+                t.engine[PK_CP_POSITION] = static_cast<std::uint8_t>(85 * warp);
+                t.engine[PK_CP_WARP] = static_cast<std::uint8_t>(warp);
+                t.engine[PK_CP_AMOUNT] = 0xC0;
+                const auto o = pocketNote(t, static_cast<std::uint8_t>(note), 8000);
+                double sum = 0.0;
+                for (std::size_t i = 0; i < o.size(); i += 2) {
+                    sum += o[i];
+                }
+                INFO("table ", table, " warp ", warp, " note ", note);
+                CHECK(energy(o, 0, 16000) > 2.0);
+                CHECK(std::fabs(sum / 8000.0) < 0.02);
+                CHECK(*std::max_element(o.begin(), o.end()) < 0.8f);
+            }
+        }
+    }
+    // a WARP of 00 is none, whichever it is; more of it changes the wave
+    for (int warp = PK_CW_BEND; warp < PK_CW_SYNC; ++warp) {
+        PkInstrument t = in;
+        t.engine[PK_CP_WARP] = static_cast<std::uint8_t>(warp);
+        CHECK(pocketNote(t, 45, 4000) == pocketNote(in, 45, 4000));
+        t.engine[PK_CP_AMOUNT] = 0x80;
+        double ref = 0.0;
+        CHECK(shareOff(pocketNote(t, 45, 4000), pocketNote(in, 45, 4000), ref) > 0.02);
+    }
+    // the matrix: POSITION and WARP all the way are FF
+    PkInstrument moved = in, set = in;
+    moved.env2_s = 0xFF;
+    moved.matrix[PK_SRC_ENV2][PK_DST_ENG1] = moved.matrix[PK_SRC_ENV2][PK_DST_ENG2] = 127;
+    set.engine[PK_CP_POSITION] = set.engine[PK_CP_AMOUNT] = 0xFF;
+    double ref = 0.0;
+    CHECK(shareOff(pocketNote(moved, 45, 8000), pocketNote(set, 45, 8000), ref) < 1e-4);
+    // the same in any block size (pocketNote's are 97 frames), gliding through the table as it plays
+    in.env2_a = 0x40;
+    in.matrix[PK_SRC_ENV2][PK_DST_ENG1] = 127;
+    PkVoice v{};
+    pk_voice_start(&v, &in, 45, 0.7f, 44100, waves().data(), 22050.0f);
+    std::vector<float> whole(2 * 8000, 0.0f);
+    pk_voice_render(&v, whole.data(), 8000);
+    CHECK(whole == pocketNote(in, 45, 8000));
+}
+
 TEST_CASE("pocket SHARK: 1 to 9 saws, DETUNE, MIX and SPREAD; its matrix rows; any block size")
 {
     const PkInstrument shark = pk_instrument(PK_SHARK, "SHARK"); // seven saws, the desktop's defaults

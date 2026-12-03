@@ -606,6 +606,7 @@ static const char *const HELP[] = {
     "(RATIO: THE SECOND'S PITCH). BREAK: A",
     "SINE BENT INTO 7 SHAPES (SHAPE).",
     "GROVE: A STRUCK BODY (HIT: BY WHAT).",
+    "CEPH: A WAVETABLE SYNTH (TABLE).",
     "THE LAST TWO ROWS HAVE FOUR VALUES,",
     "ON K1-K4:",
     "FLT    THE FILTER: MODE, CUTOFF, RESO,",
@@ -638,6 +639,10 @@ static const char *const HELP[] = {
     "DULL), DAMP (HOW SOON IT DIES AWAY),",
     "MATERIAL (00 STRING, 55 BAR, AA BELL,",
     "FF DRUM), PLACE (WHERE IT IS STRUCK).",
+    "CEPH: WT, K1-K3 POSITION (WHERE IN THE",
+    "TABLE), WARP (BND BENT, RIP RIPPLED,",
+    "SQZ SQUEEZED, SYN SYNCED), AMOUNT (HOW",
+    "FAR IT WARPS).",
     "SWEEP: THE PITCH SLIDES. EDIT: THE",
     "MATRIX.",
     "",
@@ -650,7 +655,8 @@ static const char *const HELP[] = {
     "ENGINE'S OWN: WAVES' DUTY AND FOLD,",
     "SHARK'S DETUNE AND SPREAD, TIDAL'S",
     "INDEX AND RATIO, BREAK'S AMOUNT AND",
-    "SHAPE, GROVE'S HARD AND DAMP).",
+    "SHAPE, GROVE'S HARD AND DAMP, CEPH'S",
+    "POSITION AND WARP).",
     "ALGO AND PRESET MOVE; K1 THE AMOUNT,",
     "+/- (THE FIRST CLICK: 40); REC CLEARS",
     "IT. AT +7F: PITCH 12 SEMITONES, CUTOFF",
@@ -1414,14 +1420,16 @@ typedef struct {
     uint8_t firsts;                                        /* how many of its first there are (0: it is not just a number) */
     uint8_t knobs;                                         /* how many on DTL's row */
     uint8_t is_signed;                                     /* a bit per knob */
+    uint8_t choice, choices;                               /* a knob that chooses by name (1 + which), of how many */
 } EngineUi;
 static const EngineUi ENGINE_UI[PK_ENGINES] = {
-    {"", "", "", "", 0, 0, 0},
-    {"WAVE", "K1 WAVE", "OSC", "K1 DUTY  K2 SUB  K3 DETUNE  K4 FOLD", 0, 4, 0},
-    {"SAWS", "K1 HOW MANY SAWS", "SAWS", "K1 DETUNE  K2 MIX  K3 SPREAD", 0, 3, 0},
-    {"RATIO", "K1 THE MODULATOR'S PITCH", "FM", "K1 INDEX  K2 FEEDBK  K3 DECAY  K4 FINE", PK_TD_RATIOS, 4, 8},
-    {"SHAPE", "K1 THE SHAPE IT BENDS TO", "PD", "K1 AMOUNT  K2 DECAY  K3 FLOOR", PK_BR_SHAPES, 3, 0},
-    {"HIT", "K1 WHAT STRIKES IT", "BODY", "K1 HARD  K2 DAMP  K3 MATERIAL  K4 PLACE", PK_GV_HITS, 4, 0},
+    {"", "", "", "", 0, 0, 0, 0, 0},
+    {"WAVE", "K1 WAVE", "OSC", "K1 DUTY  K2 SUB  K3 DETUNE  K4 FOLD", 0, 4, 0, 0, 0},
+    {"SAWS", "K1 HOW MANY SAWS", "SAWS", "K1 DETUNE  K2 MIX  K3 SPREAD", 0, 3, 0, 0, 0},
+    {"RATIO", "K1 THE MODULATOR'S PITCH", "FM", "K1 INDEX  K2 FEEDBK  K3 DECAY  K4 FINE", PK_TD_RATIOS, 4, 8, 0, 0},
+    {"SHAPE", "K1 THE SHAPE IT BENDS TO", "PD", "K1 AMOUNT  K2 DECAY  K3 FLOOR", PK_BR_SHAPES, 3, 0, 0, 0},
+    {"HIT", "K1 WHAT STRIKES IT", "BODY", "K1 HARD  K2 DAMP  K3 MATERIAL  K4 PLACE", PK_GV_HITS, 4, 0, 0, 0},
+    {"TABLE", "K1 THE WAVETABLE", "WT", "K1 POSITION  K2 WARP  K3 AMOUNT", PK_CP_TABLES, 3, 0, 2, PK_CW_WARPS},
 };
 
 /* the engine's first setting as text, and turned */
@@ -1444,6 +1452,10 @@ static void engine_first(char *out, const PkInstrument *in)
         static const char *const names[PK_GV_HITS] = {"MALLET", "PLUCK", "BRUSH", "BREATH"};
         out[0] = 0;
         cat(out, names[in->engine[PK_GB_HIT] % PK_GV_HITS]);
+    } else if (in->type == PK_CEPH) {
+        static const char *const names[PK_CP_TABLES] = {"RISE", "PULSE", "VOWEL", "ORGAN", "GLASS", "TEAR", "FOLD", "COMB"};
+        out[0] = 0;
+        cat(out, names[in->engine[PK_CP_TABLE] % PK_CP_TABLES]);
     } else {
         wave_name(out, in);
     }
@@ -1694,6 +1706,11 @@ static void draw_detail_line(const Canvas *c, const PkUi *ui, const PkSong *s, i
         if (pk_engine_of(in->type) != PK_ENG_WAVES) {
             for (int k = 0; k < eu->knobs; k++) {
                 const uint8_t b = in->engine[1 + k];
+                if (eu->choice == 1 + k) {                         /* (CEPH's WARP) */
+                    static const char *const names[PK_CW_WARPS] = {"BND", "RIP", "SQZ", "SYN"};
+                    text(c, 72 + 42 * k, y, names[b % PK_CW_WARPS], 2, PK_C_NAME);
+                    continue;
+                }
                 if (eu->is_signed >> k & 1u)
                     signed_hex(t, (int8_t)b);
                 else
@@ -2064,7 +2081,9 @@ static int turn_detail(PkUi *ui, PkSong *s, const int8_t *enc)
             for (int k = 0; k < eu->knobs; k++) {
                 const int d = enc[PK_E_K1 + k];
                 uint8_t *const b = &in->engine[1 + k];
-                if (d)
+                if (d && eu->choice == 1 + k)
+                    *b = (uint8_t)ui_clamp(*b + d, 0, eu->choices - 1);
+                else if (d)
                     *b = eu->is_signed >> k & 1u ? (uint8_t)(int8_t)ui_clamp((int8_t)*b + accel(d), -127, 127) : clamp_byte(*b + accel(d));
                 any |= d;
             }

@@ -35,6 +35,7 @@ endif()
 
 add_executable(fm1_pocket_tests
     tests/fm1/main.cpp
+    tests/fm1/ceph_tables.cpp
     tests/fm1/test_pocket.cpp
     tests/fm1/test_pocket_ui.cpp
     tests/fm1/test_pocket_file.cpp)
@@ -49,12 +50,15 @@ target_compile_definitions(fm1_pocket_tests PRIVATE
     DOCTEST_CONFIG_USE_STD_HEADERS
     POCKET_GOLDEN_DIR="${PROJECT_SOURCE_DIR}/tests/golden"
     POCKET_GOLDEN_OUT="${CMAKE_CURRENT_BINARY_DIR}/golden_out")
-# The FM-1's copy of the WAVE tables (fm1/app/tools/gen_waves.py), for the test that they are the engine's
-find_package(Python3 COMPONENTS Interpreter)
-if(Python3_FOUND)
-    execute_process(COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/fm1/app/tools/gen_waves.py"
+# The tables the FM-1 reads from its flash, made as its build does: the WAVE ones (for the test that they are the
+# engine's) and CEPH's (its voice has no others)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+foreach(tables waves ceph)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/fm1/app/tools/gen_${tables}.py"
                             "${CMAKE_CURRENT_BINARY_DIR}" COMMAND_ERROR_IS_FATAL ANY)
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS fm1/app/tools/gen_waves.py)
-    target_compile_definitions(fm1_pocket_tests PRIVATE POCKET_WAVES_INC="${CMAKE_CURRENT_BINARY_DIR}/waves.inc")
-endif()
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS fm1/app/tools/gen_${tables}.py)
+endforeach()
+target_compile_definitions(fm1_pocket_tests PRIVATE
+    POCKET_WAVES_INC="${CMAKE_CURRENT_BINARY_DIR}/waves.inc"
+    POCKET_CEPH_INC="${CMAKE_CURRENT_BINARY_DIR}/ceph.inc")
 add_test(NAME fm1_pocket COMMAND fm1_pocket_tests)

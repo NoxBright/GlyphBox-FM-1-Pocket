@@ -68,9 +68,9 @@ const char *pk_command_name(uint8_t cmd);   /* "ARPEGGIO" .. */
 
 /* Instrument types: the desktop's chip instruments. PULSE, WAVE and NOISE are the kinds of one engine, WAVES (its
  * WAVE control picks one): an instrument changes kind without changing engine. */
-enum { PK_NONE = 0, PK_PULSE, PK_WAVE, PK_NOISE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE, PK_TYPES };
+enum { PK_NONE = 0, PK_PULSE, PK_WAVE, PK_NOISE, PK_SHARK, PK_TIDAL, PK_BREAK, PK_GROVE, PK_CEPH, PK_TYPES };
 /* The engines, and an instrument type's engine */
-enum { PK_ENG_NONE = 0, PK_ENG_WAVES, PK_ENG_SHARK, PK_ENG_TIDAL, PK_ENG_BREAK, PK_ENG_GROVE, PK_ENGINES };
+enum { PK_ENG_NONE = 0, PK_ENG_WAVES, PK_ENG_SHARK, PK_ENG_TIDAL, PK_ENG_BREAK, PK_ENG_GROVE, PK_ENG_CEPH, PK_ENGINES };
 static inline uint8_t pk_engine_of(uint8_t type)
 {
     /* (past WAVES' three kinds, an engine a type, in the same order) */
@@ -78,7 +78,7 @@ static inline uint8_t pk_engine_of(uint8_t type)
            : type >= PK_SHARK && type < PK_TYPES ? (uint8_t)(type - PK_SHARK + PK_ENG_SHARK) : PK_ENG_NONE;
 }
 uint8_t pk_engine_type(uint8_t engine);       /* the type an engine starts as (WAVES: a pulse) */
-const char *pk_engine_name(uint8_t engine);   /* "NONE", "WAVES", "SHARK", "TIDAL", "BREAK", "GROVE" */
+const char *pk_engine_name(uint8_t engine);   /* "NONE", "WAVES", "SHARK", "TIDAL", "BREAK", "GROVE", "CEPH" */
 /* An engine's own settings: a block of this many bytes in each instrument. WAVES': SUB (a square an octave down,
  * its level), DETUNE (a second oscillator, up to a semitone apart: PULSE and WAVE), FOLD (a sine wavefolder), and
  * the pulse's duty kept while another kind is chosen (00: never set). */
@@ -93,6 +93,13 @@ enum { PK_SH_MAX = 9 };
  * the index dies away; 00 it does not), FINE (the modulator a little off, signed, up to a semitone) */
 enum { PK_TD_RATIO, PK_TD_INDEX, PK_TD_FEEDBACK, PK_TD_DECAY, PK_TD_FINE };
 enum { PK_TD_RATIOS = 16 };
+/* CEPH's, a wavetable synth: TABLE (one of 8), POSITION (00 its first frame, FF its last), WARP (how a frame is read:
+ * PK_CW_*) and AMOUNT (how far; 00 as it is). Its tables (fm1/app/tools/gen_ceph.py) are the app's to give. */
+enum { PK_CP_TABLE, PK_CP_POSITION, PK_CP_WARP, PK_CP_AMOUNT };
+enum { PK_CW_BEND, PK_CW_RIP, PK_CW_SQUEEZE, PK_CW_SYNC, PK_CW_WARPS };
+enum { PK_CP_TABLES = 8, PK_CP_FRAMES = 8, PK_CP_BANDS = 7, PK_CP_FRAME = 1216 };   /* (a frame: all its brightnesses) */
+#define PK_CEPH_LEN ((uint32_t)PK_CP_TABLES * PK_CP_FRAMES * PK_CP_FRAME)
+void pk_ceph_tables(const int16_t *tables);   /* PK_CEPH_LEN of them, kept by the caller (none: CEPH is silent) */
 /* GROVE's, a struck body: what strikes it (PK_GV_*), how HARD (a soft one leaves out the high tones), DAMP (3 s .. 16 ms),
  * MATERIAL (its tones': a string's, 55 a bar's, AA a bell's, FF a drum's, and between) and PLACE (where: 00 the edge, all
  * its tones; FF the middle, every other one) */
@@ -314,10 +321,16 @@ typedef struct {
     /* SHARK: each saw's phase and step and its level in each channel; DETUNE, SPREAD and MIX as set (0..1) */
     uint8_t saws, stereo;           /* stereo: the two channels differ, so the filter runs on each */
     uint32_t sh_ph[PK_SH_MAX], sh_dph[PK_SH_MAX];
-    float sh_out[2][16];            /* its (and GROVE's) next 16 frames, left and right (right: only in stereo) */
+    float sh_out[2][16];            /* its (and GROVE's, CEPH's) next 16 frames, left and right (right: only in stereo) */
     float sh_l[PK_SH_MAX], sh_r[PK_SH_MAX], sh_detune, sh_spread, sh_mix, mod_eng1, mod_eng2;
     /* TIDAL (its modulator's phase: ph2): the ratio, the index as set (0..1), as it is to be and as it is (in turns:
      * it glides there), its envelope, the feedback and the modulator's last two values */
+    /* CEPH: its table, the brightness read now (where in a frame, its size's bits); POSITION and WARP's bend as set, as they are
+     * to be and as they are (they glide there); its offset, taken out (SYNC's) */
+    const int16_t *cp_table;
+    float cp_position, cp_amount, cp_pos_to, cp_pos, cp_bend_to, cp_bend, cp_dc;
+    uint16_t cp_at;
+    uint8_t cp_bits, cp_warp, cp_fresh;
     /* GROVE: each tone's pitch to the note's, its part of a strike, its state (a decaying circle) and what turns and shrinks
      * it a frame, the noise let into it; a bit per tone still ringing. The noise's level and its step */
     float gv_ratio[PK_GROVE_TONES], gv_part[PK_GROVE_TONES], gv_x[PK_GROVE_TONES], gv_y[PK_GROVE_TONES];

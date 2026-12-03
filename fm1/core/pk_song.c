@@ -58,6 +58,8 @@ PkInstrument pk_instrument(uint8_t type, const char *name)
     in.type = type;
     in.volume = 0xC0;
     in.shape = type == PK_PULSE ? 0x80 : 0;
+    if (type == PK_CEPH)
+        in.engine[PK_CP_POSITION] = 0x60;
     if (type == PK_GROVE) {                      /* a marimba, or near it */
         in.engine[PK_GB_HARD] = 0x60;
         in.engine[PK_GB_DAMP] = 0x60;
